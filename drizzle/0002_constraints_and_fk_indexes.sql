@@ -1,0 +1,17 @@
+CREATE INDEX "alert_events_alert_idx" ON "alert_events" USING btree ("alert_id");--> statement-breakpoint
+CREATE INDEX "alert_events_product_idx" ON "alert_events" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "matches_listing_idx" ON "product_listing_matches" USING btree ("listing_uuid");--> statement-breakpoint
+CREATE INDEX "scan_results_product_idx" ON "scan_results" USING btree ("product_id");--> statement-breakpoint
+CREATE INDEX "scan_results_listing_idx" ON "scan_results" USING btree ("listing_uuid");--> statement-breakpoint
+CREATE INDEX "watchlists_product_idx" ON "watchlists" USING btree ("product_id");--> statement-breakpoint
+ALTER TABLE "api_connections" ADD CONSTRAINT "api_connections_status_check" CHECK ("api_connections"."status" in ('unverified', 'ok', 'failed'));--> statement-breakpoint
+ALTER TABLE "listing_snapshots" ADD CONSTRAINT "listing_snapshots_amounts_check" CHECK (("listing_snapshots"."price" is null or "listing_snapshots"."price" >= 0) and ("listing_snapshots"."shipping" is null or "listing_snapshots"."shipping" >= 0) and ("listing_snapshots"."lifetime_sold_quantity" is null or "listing_snapshots"."lifetime_sold_quantity" >= 0));--> statement-breakpoint
+ALTER TABLE "marketplace_listings" ADD CONSTRAINT "listings_amounts_check" CHECK (("marketplace_listings"."price" is null or "marketplace_listings"."price" >= 0) and ("marketplace_listings"."shipping" is null or "marketplace_listings"."shipping" >= 0) and ("marketplace_listings"."lifetime_sold_quantity" is null or "marketplace_listings"."lifetime_sold_quantity" >= 0) and ("marketplace_listings"."available_quantity" is null or "marketplace_listings"."available_quantity" >= 0));--> statement-breakpoint
+ALTER TABLE "product_listing_matches" ADD CONSTRAINT "matches_confidence_check" CHECK ("product_listing_matches"."match_confidence" between 0 and 100);--> statement-breakpoint
+ALTER TABLE "product_listing_matches" ADD CONSTRAINT "matches_role_check" CHECK ("product_listing_matches"."role" in ('competitor', 'similar', 'excluded'));--> statement-breakpoint
+ALTER TABLE "sales_observations" ADD CONSTRAINT "sales_obs_values_check" CHECK ("sales_observations"."sold_quantity" >= 0 and "sales_observations"."period_end" >= "sales_observations"."period_start" and "sales_observations"."confidence" between 0 and 1);--> statement-breakpoint
+ALTER TABLE "scans" ADD CONSTRAINT "scans_status_check" CHECK ("scans"."status" in ('queued', 'running', 'completed', 'failed', 'cancelled'));--> statement-breakpoint
+ALTER TABLE "scans" ADD CONSTRAINT "scans_counters_check" CHECK ("scans"."total" >= 0 and "scans"."processed" >= 0 and "scans"."matches_found" >= 0 and "scans"."strong_found" >= 0);--> statement-breakpoint
+ALTER TABLE "source_product_snapshots" ADD CONSTRAINT "source_snapshots_amounts_check" CHECK (("source_product_snapshots"."price" is null or "source_product_snapshots"."price" >= 0) and ("source_product_snapshots"."shipping" is null or "source_product_snapshots"."shipping" >= 0) and ("source_product_snapshots"."review_count" is null or "source_product_snapshots"."review_count" >= 0));--> statement-breakpoint
+ALTER TABLE "user_settings" ADD CONSTRAINT "user_settings_data_mode_check" CHECK ("user_settings"."data_mode" in ('auto', 'demo'));--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_auth_provider_check" CHECK ("users"."auth_provider" in ('local', 'supabase'));

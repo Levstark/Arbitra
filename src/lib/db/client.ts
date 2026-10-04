@@ -32,7 +32,11 @@ async function createPostgres(url: string): Promise<Db> {
   const { default: postgres } = await import("postgres");
   const { drizzle } = await import("drizzle-orm/postgres-js");
   // prepare:false keeps us compatible with Supabase's transaction pooler (port 6543).
-  const client = postgres(url, { prepare: false, max: 5, idle_timeout: 20 });
+  // Encrypt the connection to any non-local host unless the URL sets its own sslmode.
+  const host = new URL(url).hostname;
+  const local = ["localhost", "127.0.0.1", "::1"].includes(host);
+  const ssl = /[?&]sslmode=/.test(url) || local ? undefined : ("require" as const);
+  const client = postgres(url, { prepare: false, max: 5, idle_timeout: 20, connect_timeout: 15, ...(ssl ? { ssl } : {}) });
   state.kind = "postgres";
   return drizzle(client, { schema });
 }

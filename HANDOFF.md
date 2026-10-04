@@ -1,8 +1,59 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 4 Oct 2026 (session 4). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 4 Oct 2026 (session 5, Production Phase 2). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
 
-### Session 4: stable baseline checkpointed (latest)
+### Session 5 — Milestone A: production Supabase persistence + auth (DONE, committed)
+Commit **"Production Supabase persistence and auth"** on top of tag `phase1-mvp-baseline`. Milestone B (real eBay UK data) comes next.
+- **Supabase project:** `arbitra`, ref `wifgrmqucsjjdbgisabn`, London (eu-west-2), Free plan, org "Levstark's Org". It's the **only** project; don't create another without asking.
+  - URL: https://wifgrmqucsjjdbgisabn.supabase.co
+- **`.env.local` on the Mac** (never committed):
+  - `AUTH_MODE=supabase`
+  - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (the `sb_publishable_…` key; public)
+  - `DATABASE_URL`: the user's Transaction pooler URI, port 6543. It's a secret; never print it.
+  - `ENCRYPTION_KEY`: generated on the Mac; secret.
+  - eBay keys: still empty.
+- **Migrations** are applied via `npm run db:migrate` and recorded in `drizzle.__drizzle_migrations`:
+  - `0002_constraints_and_fk_indexes`: 11 CHECK constraints (non-negative prices/quantities, valid statuses/roles, match confidence 0–100, sales-observation sanity) plus indexes for the 6 unindexed foreign keys.
+  - `0003_supabase_owner_policies`: Supabase-only (a no-op on PGlite). It sets up:
+    - RLS on every table, with 13 owner-only **SELECT** policies keyed on `(select auth.uid())`.
+    - `anon`: no privileges. `authenticated`: SELECT only.
+    - `sessions` and `api_connections` revoked from `authenticated`.
+    - No policies on the shared marketplace cache (sellers, listings, listing snapshots).
+  - Writes only happen through the Next.js server, which connects as the table owner (bypassing RLS) and scopes every query to `user.id`.
+- **Auth:** Supabase Auth with `@supabase/ssr` cookies (they survive restarts; the proxy refreshes them).
+  - New `/auth/callback` route handles email-confirmation links (PKCE `code` or `token_hash`).
+  - Sign-up sends `emailRedirectTo=<origin>/auth/callback`. If that URL isn't on the project's redirect allow-list, Supabase falls back to the Site URL (`/?code=…`), and the proxy forwards that to `/auth/callback`.
+  - **Open the confirmation email in the same browser you signed up in**, because PKCE stores a verifier cookie there.
+- **Other server changes:**
+  - Postgres connections use `ssl: "require"` for non-local hosts.
+  - Product pages get a real HTTP 404 for other users' or malformed ids. A new `products/[id]/layout.tsx` ownership gate runs before the loading skeleton streams.
+  - API routes map Postgres `22P02` (bad uuid) to 404 instead of 500.
+- **Verified (session 5):**
+  - Checks: typecheck, lint, 50/50 unit tests, `next build` (cloud + Cowork VM). The Phase 1 UI e2e still passes 40/40 in local mode.
+  - `tests/e2e/supabase-persistence.mjs` (new), against `next start` + Supabase in the Cowork VM. Each phase runs on a freshly started server: **setup 7/7, verify-after-restart 6/6, isolation 7/7**.
+    - Covers: sign in, analyse/save, watchlist, setting change, reload, restart, session persistence, sign out.
+    - User B gets 404 on A's product and analysis pages, 404 on every API read/write of A's product, and empty lists. Malformed ids return 404.
+  - Data API with real user JWTs:
+    - A sees only their own rows; B sees 0 of A's.
+    - `anon` is refused on every table; sessions and api_connections are refused for signed-in users.
+    - Inserts and deletes through the API return 403.
+  - Persisted rows confirmed in Supabase: user, product, analysis, watchlist, settings, source snapshot, matches, listings, sellers, scan + scan results.
+  - No secrets in the build output: the DB password and encryption key aren't found anywhere in `.next/`.
+  - Supabase advisors:
+    - Security: only "RLS enabled, no policy" INFO notes on the 5 intentionally server-only tables, plus "leaked password protection disabled" (a dashboard setting).
+    - Performance: only "unused index" on the new empty DB.
+- **E2E test users:** `arbitra-test-a@example.com` and `arbitra-test-b@example.com`, inserted directly into `auth.users` (pre-confirmed, so no emails bounce). Remove them when testing is finished:
+  - app data: `delete from public.users where email like 'arbitra-test-%@example.com'`
+  - auth: `delete from auth.users …`
+  - Status: see Milestone B notes.
+- **How the live tests run (Cowork VM):** the cloud sandbox can't reach Postgres (its proxy only passes TLS), so live tests run in the Cowork VM on the user's Mac, which has direct network access. Secrets stay on the Mac.
+  - Linux `node_modules` live in VM `$HOME/arb`, synced from the Mac folder.
+  - `.env.local` is symlinked there.
+  - Playwright headless Chromium is in `$HOME/pw`, plus `libXdamage` extracted into `$HOME/libs`.
+  - Each `device_bash` call is sandboxed (≤180 s, and background processes die when the call ends), so a test phase starts `next start`, runs, and stops in one call. That makes every phase a real restart.
+- **Local mode still works:** with no `DATABASE_URL`/`AUTH_MODE`, the app falls back to PGlite + local accounts. Old local PGlite data was **not** migrated to Supabase; Supabase starts empty.
+
+### Session 4: stable baseline checkpointed
 - The user confirmed the MVP runs on their Mac at http://localhost:3000 (`npm install && npm run dev` in macOS Terminal).
 - **Git initialised in `~/Desktop/arbitra`** (branch `main`) with one baseline commit, **"Stable Phase 1 MVP before production integrations"**, tagged **`phase1-mvp-baseline`**.
   - The committed source is byte-identical to the copy that passed typecheck, lint, 50/50 unit tests, `next build`, and the 40/40 Playwright UI flow on dev and production.
@@ -154,15 +205,17 @@ There are also `app/(app)/error.tsx`, `app/not-found.tsx`, `app/icon.svg` and `s
   - `drizzle/0000_init.sql`
   - `drizzle/0001_enable_rls.sql`: turns on RLS with **no policies** on every table, so a Supabase publishable key can't read data. The server uses its own DB connection.
 - **Local:** with no `DATABASE_URL`, the app uses embedded Postgres (PGlite) in `./.data/pglite` and **applies migrations automatically**. Tested and working.
-- **Supabase:** nothing has been created or applied on a remote Supabase project yet. The Supabase MCP connector became available at the very end and has **not** been used.
-  - To apply: set `DATABASE_URL` (transaction pooler, port 6543), then run `npm run db:migrate`.
-  - Supabase Auth mode is coded (`src/lib/auth/supabase-server.ts`, `supabase-browser.ts`, `src/proxy.ts`), following Supabase's current SSR guide (`getAll`/`setAll`, `getClaims` in the proxy). It is **untested** because there are no credentials.
+  - `drizzle/0002_constraints_and_fk_indexes.sql`: CHECK constraints plus foreign-key indexes (session 5).
+  - `drizzle/0003_supabase_owner_policies.sql`: owner-only RLS policies and least-privilege grants. Supabase only; it skips itself on PGlite (session 5).
+- **Supabase (session 5): live.** Project `arbitra` (`wifgrmqucsjjdbgisabn`, London). All 4 migrations are applied with `npm run db:migrate`, and auth mode is `supabase`. See the session 5 notes at the top of this file.
+  - To add a migration: edit `schema.ts`, run `npm run db:generate`, then `npm run db:migrate`.
+  - For SQL that drizzle-kit can't express: `npx drizzle-kit generate --custom --name <name>`.
 
 ---
 
 ## 5. MCP servers / connectors available to the session
 
-- **Supabase MCP:** available, not yet used. It could create a project and apply the two migrations.
+- **Supabase MCP:** used in session 5 to create the project, read keys, run read-only checks and run advisors. Destructive SQL through the MCP waits for user confirmation (it timed out once), so test-data cleanup runs from the VM over the app's own `DATABASE_URL` instead.
 - **Context7** (library docs), **Firecrawl** (search/scrape), **TinyFish** (web automation): available, not used for the app.
 - **Remote devices:** the user's Mac (`levinyas-macbook-air-local`) is linked, and **`~/Desktop/arbitra` is connected** and holds the project. The Cowork VM shell (`device_bash`) runs Linux aarch64 with Node 22 and has npm registry access. Don't install `node_modules` into the Mac folder from it (see the top of this file).
 - Claude Docs, memory, Claude in Chrome, Higgsfield, KIE (local MCP): available, not relevant.
@@ -229,7 +282,7 @@ Phase 1 features are all implemented. Before calling it done:
 - [x] **On the Mac:** `npm install && npm run dev` works, and the app is running at http://localhost:3000 (session 4).
 - [x] Git baseline: commit "Stable Phase 1 MVP before production integrations", tag `phase1-mvp-baseline` (session 4).
 - [ ] With the user's free eBay developer keys, test the live Browse flow (Settings → Data sources → Connect eBay). Fix any field-mapping issues in `browseProvider.ts`.
-- [ ] Optional: create a Supabase project (Supabase MCP or dashboard), set `DATABASE_URL`, run `npm run db:migrate`, then test `AUTH_MODE=supabase`.
+- [x] Supabase project created, `DATABASE_URL` set, migrations applied and `AUTH_MODE=supabase` tested (session 5, Milestone A).
 
 Phase 2 is already built and working in demo: scanner with background jobs, seller research, discover, price-history snapshots, watchlist alerts and CSV import. Phase 3 is partly built: Exact Product Match, Alternative Product Finder, and AI explanation (Claude via `ANTHROPIC_API_KEY`, falling back to a rule-based summary). Not started: the browser extension.
 
@@ -241,9 +294,10 @@ Phase 2 is already built and working in demo: scanner with background jobs, sell
 # Node.js 20.9+ (22 LTS recommended): https://nodejs.org
 cd ~/Desktop/arbitra
 npm install
-cp .env.example .env.local   # optional — everything works with no values (demo mode)
 npm run dev                  # http://localhost:3000 → "Create an account"
 ```
+
+Since session 5, `.env.local` points at Supabase (`AUTH_MODE=supabase`). Create your account with your real email, confirm it from the email in the same browser, then sign in. To go back to the zero-setup local mode, comment out `DATABASE_URL` and set `AUTH_MODE=local`.
 
 With no eBay keys you get clearly labelled **DEMO DATA**. Try the sample-product buttons on Analyse, or demo sellers such as `homeharbour_uk` and `pennywise-deals`. To go live, add your eBay App ID and Cert ID in **Settings → Data sources**, or set `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET`.
 

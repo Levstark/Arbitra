@@ -88,6 +88,9 @@ export function toAppError(err: unknown): AppError {
       issues: issues.map((i) => ({ path: i.path.join("."), message: i.message })),
     });
   }
+  // Postgres "invalid input syntax" (e.g. a malformed uuid in a URL) means the item can't exist.
+  const pgCode = (err as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  if (pgCode === "22P02") return new AppError("NOT_FOUND", "Not found.");
   console.error("[unhandled]", err);
   return new AppError("INTERNAL", "An unexpected server error occurred. The details were logged; please try again, and if it keeps happening check the server console.");
 }

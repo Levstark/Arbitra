@@ -15,6 +15,20 @@
       "when": 1791085140345,
       "tag": "0001_enable_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791131196433,
+      "tag": "0002_constraints_and_fk_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791131224371,
+      "tag": "0003_supabase_owner_policies",
+      "breakpoints": true
     }
   ]
 }

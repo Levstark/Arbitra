@@ -1,4 +1,5 @@
 import "server-only";
+import { isUuid } from "@/lib/validation/ids";
 import { and, desc, eq, lt } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import { parseAmazonUrl, type AmazonMarketplace } from "@/lib/domain/amazon-url";
@@ -379,7 +380,16 @@ export function rerun(stored: AnalysisResult, settings: ResearchSettings, overri
   return result;
 }
 
+/** Cheap ownership check (used by the product page layout so other users get a real 404). */
+export async function userOwnsProduct(userId: string, productId: string): Promise<boolean> {
+  if (!isUuid(productId)) return false;
+  const db = await getDb();
+  const [row] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  return Boolean(row);
+}
+
 export async function getProductDetail(userId: string, productId: string, analysisId?: string | null) {
+  if (!isUuid(productId)) return null;
   const db = await getDb();
   const [product] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
   if (!product) return null;

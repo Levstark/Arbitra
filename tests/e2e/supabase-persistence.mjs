@@ -1,0 +1,250 @@
+// Milestone A browser check: Supabase Auth + Postgres persistence + per-user isolation.
+// Run against a server configured with AUTH_MODE=supabase and DATABASE_URL (Supabase), in three phases:
+//   PHASE=setup      user A signs in, analyses a product, saves it to the watchlist, changes a setting, reloads
+//   (restart the server here)
+//   PHASE=verify     reuses A's browser session: still signed in? product, watchlist, setting and history still there?
+//   PHASE=isolation  user B signs in and tries to reach A's data through pages and API routes
+// Env: BASE_URL, USER_A_EMAIL, USER_A_PASSWORD, USER_B_EMAIL, USER_B_PASSWORD, STATE_DIR (default ./.e2e/supabase),
+//      PLAYWRIGHT_MODULE / CHROMIUM_PATH as in ui-flow.mjs. Passwords are never printed.
+import fs from "node:fs";
+import path from "node:path";
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const BASE = process.env.BASE_URL ?? "http://localhost:3000";
+const PHASE = process.env.PHASE ?? "setup";
+const STATE_DIR = path.resolve(process.env.STATE_DIR ?? ".e2e/supabase");
+fs.mkdirSync(STATE_DIR, { recursive: true });
+const STATE_FILE = path.join(STATE_DIR, "state.json");
+const A_SESSION = path.join(STATE_DIR, "user-a-session.json");
+const need = (k) => {
+  const v = process.env[k];
+  if (!v) throw new Error(`${k} is required`);
+  return v;
+};
+
+const results = [];
+const problems = [];
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+let page;
+let currentStep = "setup";
+
+function watch(p) {
+  p.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const t = m.text();
+    if (/^Failed to load resource: the server responded with a status of 4\d\d/.test(t)) return; // expected 401/404s in isolation checks
+    problems.push(`[${currentStep}] console: ${t.slice(0, 300)}`);
+  });
+  p.on("pageerror", (e) => problems.push(`[${currentStep}] pageerror: ${e.message.slice(0, 300)}`));
+  p.on("response", (r) => {
+    if (r.url().startsWith(BASE) && r.status() >= 500) problems.push(`[${currentStep}] HTTP ${r.status()} ${r.url().replace(BASE, "")}`);
+  });
+}
+
+async function step(name, fn) {
+  currentStep = name;
+  const t = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`  ✓ ${name} (${Date.now() - t}ms)`);
+  } catch (err) {
+    results.push({ name, ok: false, error: String(err?.message ?? err).split("\n")[0] });
+    console.log(`  ✗ ${name}: ${String(err?.message ?? err).split("\n")[0]}`);
+    await page?.screenshot({ path: path.join(STATE_DIR, `FAIL-${PHASE}-${name.replace(/[^a-z0-9]+/gi, "-").slice(0, 50)}.png`), fullPage: true }).catch(() => {});
+  }
+}
+
+async function signIn(email, password) {
+  await page.goto(`${BASE}/login`);
+  await page.fill("#email", email);
+  await page.fill("#password", password);
+  await page.locator("form button[type=submit]").click();
+  await page.waitForURL("**/dashboard", { timeout: 30000 });
+}
+
+/** fetch() from inside the signed-in page, so the browser's own cookies are used. */
+const apiStatus = (url, init) =>
+  page.evaluate(async ([u, i]) => (await fetch(u, i)).status, [url, init ?? {}]);
+
+console.log(`Supabase persistence e2e — phase ${PHASE} against ${BASE}`);
+
+if (PHASE === "setup") {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  page = await context.newPage();
+  watch(page);
+  const state = {};
+
+  await step("health reports postgres", async () => {
+    const r = await page.request.get(`${BASE}/api/health`);
+    const j = await r.json();
+    if (j.database !== "postgres") throw new Error(`database is ${j.database}`);
+  });
+
+  await step("protected page redirects to login", async () => {
+    await page.goto(`${BASE}/watchlist`);
+    await page.waitForURL("**/login**");
+  });
+
+  await step("user A signs in (Supabase Auth)", async () => {
+    await signIn(need("USER_A_EMAIL"), need("USER_A_PASSWORD"));
+    const cookies = await context.cookies();
+    if (!cookies.some((c) => /^sb-.*-auth-token/.test(c.name))) throw new Error("no Supabase auth cookie set");
+  });
+
+  await step("analyse and save a product", async () => {
+    await page.goto(`${BASE}/analyse`);
+    const chip = page.getByRole("button", { name: "Atomic wall clock" });
+    if (await chip.count()) await chip.click();
+    else await page.fill("#amazon-url", "https://www.amazon.co.uk/dp/B0DEMO0001");
+    await page.locator("main form button[type=submit]").first().click();
+    await page.waitForURL(/\/products\/[^/?]+/, { timeout: 90000 });
+    state.productUrl = page.url().split("?")[0];
+    state.productId = state.productUrl.split("/").pop();
+    state.productTitle = (await page.locator("main h2, main h1, main [class*='font-semibold']").first().innerText()).slice(0, 40);
+    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+  });
+
+  await step("add to watchlist", async () => {
+    await page.getByRole("button", { name: "Save product" }).click();
+    await page.getByRole("button", { name: "Watching" }).waitFor({ timeout: 20000 });
+  });
+
+  await step("change a user setting (min profit → 4.5)", async () => {
+    await page.goto(`${BASE}/settings`);
+    await page.fill("#minProfit", "4.5");
+    await page.getByRole("button", { name: "Save settings" }).click();
+    await page.getByText(/^Settings saved/).waitFor({ timeout: 20000 });
+  });
+
+  await step("reload: setting, watchlist and history persist", async () => {
+    await page.reload();
+    if (Number(await page.inputValue("#minProfit")) !== 4.5) throw new Error("setting not persisted after reload");
+    await page.goto(`${BASE}/watchlist`);
+    await page.locator(`main a[href="/products/${state.productId}"]`).first().waitFor({ timeout: 20000 });
+    await page.goto(`${BASE}/history`);
+    await page.locator(`main a[href^="/products/${state.productId}?analysis="]`).first().waitFor({ timeout: 20000 });
+    state.analysisHref = await page.locator(`main a[href^="/products/${state.productId}?analysis="]`).first().getAttribute("href");
+  });
+
+  await context.storageState({ path: A_SESSION });
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  await context.close();
+}
+
+if (PHASE === "verify") {
+  const state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: A_SESSION });
+  page = await context.newPage();
+  watch(page);
+
+  await step("session survives restart (no sign-in needed)", async () => {
+    await page.goto(`${BASE}/dashboard`);
+    if (page.url().includes("/login")) throw new Error("redirected to login — session not persisted");
+    await page.locator("main h1").first().waitFor({ timeout: 20000 });
+  });
+
+  await step("saved product still opens", async () => {
+    await page.goto(state.productUrl);
+    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+    await page.getByRole("button", { name: "Watching" }).waitFor({ timeout: 20000 });
+  });
+
+  await step("saved analysis still opens from history", async () => {
+    await page.goto(`${BASE}${state.analysisHref}`);
+    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+  });
+
+  await step("watchlist entry still there", async () => {
+    await page.goto(`${BASE}/watchlist`);
+    await page.locator(`main a[href="/products/${state.productId}"]`).first().waitFor({ timeout: 20000 });
+  });
+
+  await step("setting still 4.5", async () => {
+    await page.goto(`${BASE}/settings`);
+    if (Number(await page.inputValue("#minProfit")) !== 4.5) throw new Error(`minProfit = ${await page.inputValue("#minProfit")}`);
+  });
+
+  await step("sign out ends the session", async () => {
+    await page.goto(`${BASE}/dashboard`);
+    await page.getByRole("button", { name: "Account" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.waitForURL("**/login**", { timeout: 20000 });
+    await page.goto(`${BASE}/watchlist`);
+    await page.waitForURL("**/login**", { timeout: 20000 });
+  });
+  await context.close();
+}
+
+if (PHASE === "isolation") {
+  const state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  page = await context.newPage();
+  watch(page);
+  const id = state.productId;
+
+  await step("user B signs in", async () => {
+    await signIn(need("USER_B_EMAIL"), need("USER_B_PASSWORD"));
+  });
+
+  await step("B cannot open A's product page", async () => {
+    const r = await page.goto(state.productUrl);
+    if (r?.status() !== 404) throw new Error(`expected 404, got ${r?.status()}`);
+  });
+
+  await step("B cannot open A's saved analysis", async () => {
+    const r = await page.goto(`${BASE}${state.analysisHref}`);
+    if (r?.status() !== 404) throw new Error(`expected 404, got ${r?.status()}`);
+  });
+
+  await step("B cannot read or change A's data through the API", async () => {
+    const checks = [
+      [`/api/products/${id}`, {}],
+      [`/api/products/${id}/competitors`, {}],
+      [`/api/products/${id}/sales`, {}],
+      [`/api/products/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ supplierPrice: 1 }) }],
+      [`/api/products/${id}/refresh`, { method: "POST" }],
+    ];
+    for (const [u, init] of checks) {
+      const s = await apiStatus(u, init);
+      if (s !== 404 && s !== 403) throw new Error(`${init.method ?? "GET"} ${u} → ${s}`);
+    }
+    // DELETE is scoped to the caller's own rows: it may answer 200, but must not remove A's entry
+    // (checked separately in the database after this run).
+    const del = await apiStatus(`/api/watchlist/${id}`, { method: "DELETE" });
+    if (![200, 403, 404].includes(del)) throw new Error(`DELETE /api/watchlist/${id} → ${del}`);
+    const s = await apiStatus("/api/watchlist", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: id }) });
+    if (s !== 404 && s !== 403) throw new Error(`POST /api/watchlist with A's product → ${s}`);
+  });
+
+  await step("malformed product ids are a clean 404, not a server error", async () => {
+    const r = await page.goto(`${BASE}/products/not-a-real-id`);
+    if (r?.status() !== 404) throw new Error(`page → ${r?.status()}`);
+    const s = await apiStatus("/api/products/not-a-real-id");
+    if (s !== 404) throw new Error(`api → ${s}`);
+  });
+
+  await step("B's lists don't include A's research", async () => {
+    await page.goto(`${BASE}/watchlist`);
+    await page.getByText("Your watchlist is empty").waitFor({ timeout: 20000 });
+    await page.goto(`${BASE}/history`);
+    if (await page.locator(`main a[href*="${id}"]`).count()) throw new Error("A's analysis visible in B's history");
+    await page.goto(`${BASE}/competitors`);
+    if (await page.locator(`main a[href*="${id}"]`).count()) throw new Error("A's product visible in B's competitors");
+  });
+
+  await step("B's settings are B's own (defaults)", async () => {
+    await page.goto(`${BASE}/settings`);
+    if (Number(await page.inputValue("#minProfit")) === 4.5) throw new Error("B sees A's setting");
+  });
+  await context.close();
+}
+
+await browser.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} steps passed (phase ${PHASE})`);
+if (problems.length) {
+  console.log(`${problems.length} browser problem(s):`);
+  for (const p of [...new Set(problems)]) console.log(`  - ${p}`);
+}
+process.exit(failed.length || problems.length ? 1 : 0);

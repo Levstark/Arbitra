@@ -55,6 +55,7 @@ The eBay Finding and Shopping APIs (`findCompletedItems`) were decommissioned on
 | `npm run db:migrate` | Apply migrations (Postgres/Supabase via `DATABASE_URL`, otherwise local PGlite) |
 | `npm run inngest:dev` | Local Inngest dev server (when `JOB_RUNNER=inngest`) |
 | `BASE_URL=http://localhost:3000 node tests/e2e/ui-flow.mjs` | Browser end-to-end check (40 steps) against a running server. Needs Playwright installed; it isn't a project dependency. See HANDOFF §6 |
+| `PHASE=setup\|verify\|isolation node tests/e2e/supabase-persistence.mjs` | Supabase persistence + per-user isolation check (two test accounts, server restart between phases). See HANDOFF, session 5 |
 
 ## Configuration
 
@@ -63,10 +64,12 @@ Copy `.env.example` to `.env.local`. Every variable is documented there, and all
 - `SESSION_SECRET` (32+ characters)
 - `ENCRYPTION_KEY` (`openssl rand -base64 32`)
 - **For Supabase:**
-  - `DATABASE_URL` (transaction pooler)
+  - `DATABASE_URL`: Supabase → Connect → **Transaction pooler** (port 6543). Then run `npm run db:migrate`.
   - `AUTH_MODE=supabase`
   - `NEXT_PUBLIC_SUPABASE_URL`
-  - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+  - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: the `sb_publishable_…` key (public; safe in the browser).
+  - Row Level Security is on for every table. Signed-in users can only read their own rows through Supabase's Data API, and all writes go through the server. No service-role key is used anywhere.
+  - Email confirmation links land on `/auth/callback`. For a deployed site, set the Site URL and add `https://<your-domain>/auth/callback` under Authentication → URL Configuration.
 - **On Vercel:** `JOB_RUNNER=inngest` plus the Inngest keys.
 
 ## Project structure

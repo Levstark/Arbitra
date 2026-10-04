@@ -19,7 +19,10 @@ async function main() {
     const { default: postgres } = await import("postgres");
     const { drizzle } = await import("drizzle-orm/postgres-js");
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
-    const client = postgres(url, { prepare: false, max: 1 });
+    const host = new URL(url).hostname;
+    const local = ["localhost", "127.0.0.1", "::1"].includes(host);
+    const ssl = /[?&]sslmode=/.test(url) || local ? undefined : ("require" as const);
+    const client = postgres(url, { prepare: false, max: 1, connect_timeout: 15, onnotice: () => {}, ...(ssl ? { ssl } : {}) });
     console.log("Applying migrations to PostgreSQL…");
     await migrate(drizzle(client), { migrationsFolder });
     await client.end();

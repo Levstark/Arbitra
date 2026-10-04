@@ -7,7 +7,7 @@ import { createServerClient } from "@supabase/ssr";
  * session server-side before touching data.
  */
 
-const PUBLIC_PATHS = ["/login", "/signup", "/api/auth", "/api/health", "/api/inngest"];
+const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/api/auth", "/api/health", "/api/inngest"];
 const SESSION_COOKIE = "arbitra_session";
 
 function isPublic(pathname: string) {
@@ -28,6 +28,14 @@ export async function proxy(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const useSupabase = process.env.AUTH_MODE === "supabase" || (!process.env.AUTH_MODE && supabaseUrl && supabaseKey);
+
+  // Supabase email links fall back to the Site URL (e.g. "/?code=…") when the redirect URL
+  // isn't on the project's allow list — send those to the auth callback instead of /login.
+  if (useSupabase && request.nextUrl.pathname === "/" && (request.nextUrl.searchParams.has("code") || request.nextUrl.searchParams.has("token_hash"))) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/callback";
+    return NextResponse.redirect(url);
+  }
 
   if (!useSupabase) {
     if (isPublic(request.nextUrl.pathname)) return NextResponse.next();

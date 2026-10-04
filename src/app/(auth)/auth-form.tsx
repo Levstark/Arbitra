@@ -14,7 +14,9 @@ import { api } from "@/lib/client-api";
 export function AuthForm({ mode, authMode }: { mode: "login" | "signup"; authMode: "local" | "supabase" }) {
   const router = useRouter();
   const params = useSearchParams();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    params.get("error") === "link" ? "That sign-in link is invalid or has expired. Sign in below, or create your account again to get a new link." : null,
+  );
   const [info, setInfo] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -32,7 +34,11 @@ export function AuthForm({ mode, authMode }: { mode: "login" | "signup"; authMod
         const { createSupabaseBrowserClient } = await import("@/lib/auth/supabase-browser");
         const supabase = createSupabaseBrowserClient();
         if (mode === "signup") {
-          const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName || null } } });
+          const { data, error } = await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { display_name: displayName || null }, emailRedirectTo: `${window.location.origin}/auth/callback` },
+          });
           if (error) throw error;
           if (!data.session) {
             setInfo("Check your email to confirm your account, then sign in.");

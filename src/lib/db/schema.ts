@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -37,7 +39,10 @@ export const users = pgTable("users", {
   authProvider: text("auth_provider").notNull().default("local"),
   createdAt: ts("created_at").notNull().defaultNow(),
   lastLoginAt: ts("last_login_at"),
-}, (t) => [uniqueIndex("users_email_key").on(t.email)]); // always stored lower-cased
+}, (t) => [
+  uniqueIndex("users_email_key").on(t.email), // always stored lower-cased
+  check("users_auth_provider_check", sql`${t.authProvider} in ('local', 'supabase')`),
+]);
 
 export const sessions = pgTable("sessions", {
   id: text("id").primaryKey(), // HMAC of the session token — the raw token only lives in the cookie
@@ -52,7 +57,7 @@ export const userSettings = pgTable("user_settings", {
   settings: jsonb("settings").notNull().default({}),
   dataMode: text("data_mode").notNull().default("auto"), // auto | demo
   updatedAt: ts("updated_at").notNull().defaultNow(),
-});
+}, (t) => [check("user_settings_data_mode_check", sql`${t.dataMode} in ('auto', 'demo')`)]);
 
 export const apiConnections = pgTable("api_connections", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -64,7 +69,10 @@ export const apiConnections = pgTable("api_connections", {
   lastVerifiedAt: ts("last_verified_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [uniqueIndex("api_connections_user_provider_key").on(t.userId, t.provider)]);
+}, (t) => [
+  uniqueIndex("api_connections_user_provider_key").on(t.userId, t.provider),
+  check("api_connections_status_check", sql`${t.status} in ('unverified', 'ok', 'failed')`),
+]);
 
 // ---------------------------------------------------------------------------
 // Source products (supplier side)
@@ -109,7 +117,10 @@ export const sourceProductSnapshots = pgTable("source_product_snapshots", {
   reviewCount: integer("review_count"),
   dataSource: text("data_source").notNull(),
   capturedAt: ts("captured_at").notNull().defaultNow(),
-}, (t) => [index("source_snapshots_product_time_idx").on(t.productId, t.capturedAt)]);
+}, (t) => [
+  index("source_snapshots_product_time_idx").on(t.productId, t.capturedAt),
+  check("source_snapshots_amounts_check", sql`(${t.price} is null or ${t.price} >= 0) and (${t.shipping} is null or ${t.shipping} >= 0) and (${t.reviewCount} is null or ${t.reviewCount} >= 0)`),
+]);
 
 // ---------------------------------------------------------------------------
 // Marketplace side (shared cache of public listing data)
@@ -161,6 +172,10 @@ export const marketplaceListings = pgTable("marketplace_listings", {
   index("listings_seller_idx").on(t.marketplace, t.sellerId),
   index("listings_gtin_idx").on(t.gtin),
   index("listings_legacy_idx").on(t.legacyItemId),
+  check(
+    "listings_amounts_check",
+    sql`(${t.price} is null or ${t.price} >= 0) and (${t.shipping} is null or ${t.shipping} >= 0) and (${t.lifetimeSoldQuantity} is null or ${t.lifetimeSoldQuantity} >= 0) and (${t.availableQuantity} is null or ${t.availableQuantity} >= 0)`,
+  ),
 ]);
 
 /** Which listings matched which product, with the match evidence. */
@@ -176,6 +191,9 @@ export const productListingMatches = pgTable("product_listing_matches", {
 }, (t) => [
   uniqueIndex("matches_product_listing_key").on(t.productId, t.listingUuid),
   index("matches_product_role_idx").on(t.productId, t.role),
+  index("matches_listing_idx").on(t.listingUuid),
+  check("matches_confidence_check", sql`${t.matchConfidence} between 0 and 100`),
+  check("matches_role_check", sql`${t.role} in ('competitor', 'similar', 'excluded')`),
 ]);
 
 /** Our own repeated observations of a listing (price + eBay's lifetime sold counter). */
@@ -188,7 +206,13 @@ export const listingSnapshots = pgTable("listing_snapshots", {
   availableQuantity: integer("available_quantity"),
   dataSource: text("data_source").notNull(),
   capturedAt: ts("captured_at").notNull().defaultNow(),
-}, (t) => [index("listing_snapshots_listing_time_idx").on(t.listingUuid, t.capturedAt)]);
+}, (t) => [
+  index("listing_snapshots_listing_time_idx").on(t.listingUuid, t.capturedAt),
+  check(
+    "listing_snapshots_amounts_check",
+    sql`(${t.price} is null or ${t.price} >= 0) and (${t.shipping} is null or ${t.shipping} >= 0) and (${t.lifetimeSoldQuantity} is null or ${t.lifetimeSoldQuantity} >= 0)`,
+  ),
+]);
 
 /** Sold quantities for a period, from any source (Insights API, CSV import, observed, demo). */
 export const salesObservations = pgTable("sales_observations", {
@@ -207,6 +231,7 @@ export const salesObservations = pgTable("sales_observations", {
 }, (t) => [
   index("sales_obs_listing_period_idx").on(t.listingUuid, t.periodEnd),
   index("sales_obs_user_source_idx").on(t.userId, t.dataSource),
+  check("sales_obs_values_check", sql`${t.soldQuantity} >= 0 and ${t.periodEnd} >= ${t.periodStart} and ${t.confidence} between 0 and 1`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -249,7 +274,7 @@ export const watchlists = pgTable("watchlists", {
   note: text("note"),
   baseline: jsonb("baseline").notNull().default({}), // metrics when saved, for "£11.99 → £9.99" comparisons
   createdAt: ts("created_at").notNull().defaultNow(),
-}, (t) => [uniqueIndex("watchlists_user_product_key").on(t.userId, t.productId)]);
+}, (t) => [uniqueIndex("watchlists_user_product_key").on(t.userId, t.productId), index("watchlists_product_idx").on(t.productId)]);
 
 export const alerts = pgTable("alerts", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -271,7 +296,11 @@ export const alertEvents = pgTable("alert_events", {
   value: numeric("value", { precision: 12, scale: 2, mode: "number" }),
   triggeredAt: ts("triggered_at").notNull().defaultNow(),
   readAt: ts("read_at"),
-}, (t) => [index("alert_events_user_time_idx").on(t.userId, t.triggeredAt)]);
+}, (t) => [
+  index("alert_events_user_time_idx").on(t.userId, t.triggeredAt),
+  index("alert_events_alert_idx").on(t.alertId),
+  index("alert_events_product_idx").on(t.productId),
+]);
 
 // ---------------------------------------------------------------------------
 // Scans (background jobs)
@@ -300,6 +329,8 @@ export const scans = pgTable("scans", {
 }, (t) => [
   index("scans_user_time_idx").on(t.userId, t.createdAt),
   index("scans_user_hash_idx").on(t.userId, t.paramsHash, t.status),
+  check("scans_status_check", sql`${t.status} in ('queued', 'running', 'completed', 'failed', 'cancelled')`),
+  check("scans_counters_check", sql`${t.total} >= 0 and ${t.processed} >= 0 and ${t.matchesFound} >= 0 and ${t.strongFound} >= 0`),
 ]);
 
 export const scanResults = pgTable("scan_results", {
@@ -317,7 +348,12 @@ export const scanResults = pgTable("scan_results", {
   verdict: text("verdict"),
   data: jsonb("data").notNull().default({}),
   createdAt: ts("created_at").notNull().defaultNow(),
-}, (t) => [index("scan_results_scan_idx").on(t.scanId), index("scan_results_scan_score_idx").on(t.scanId, t.opportunityScore)]);
+}, (t) => [
+  index("scan_results_scan_idx").on(t.scanId),
+  index("scan_results_scan_score_idx").on(t.scanId, t.opportunityScore),
+  index("scan_results_product_idx").on(t.productId),
+  index("scan_results_listing_idx").on(t.listingUuid),
+]);
 
 // ---------------------------------------------------------------------------
 // Usage (dashboard counters + rate limiting)
