@@ -28,8 +28,11 @@ export interface MatchSubject {
   model?: string | null;
   mpn?: string | null;
   gtin?: string | null;
+  /** Every barcode associated with the item (e.g. eBay listing GTIN + catalogue product GTINs). */
+  gtins?: string[] | null;
   color?: string | null;
   size?: string | null;
+  material?: string | null;
   aspects?: Record<string, string>;
   condition?: string | null;
 }
@@ -38,7 +41,7 @@ export type MatchBand = "exact" | "high" | "likely" | "similar" | "low";
 export type SignalStatus = "match" | "partial" | "mismatch" | "unknown";
 
 export interface MatchSignal {
-  key: "gtin" | "model" | "brand" | "title" | "specs" | "colour" | "pack";
+  key: "gtin" | "model" | "brand" | "title" | "specs" | "colour" | "pack" | "material" | "apparelSize";
   label: string;
   status: SignalStatus;
   weight: number;
@@ -70,7 +73,48 @@ export function bandFor(score: number) {
   return MATCH_BANDS.find((b) => score >= b.min) ?? MATCH_BANDS[MATCH_BANDS.length - 1];
 }
 
-const WEIGHTS = { gtin: 40, model: 25, brand: 15, title: 30, specs: 15, colour: 5, pack: 10 };
+const WEIGHTS = { gtin: 40, model: 25, brand: 15, title: 30, specs: 15, colour: 5, pack: 10, material: 5, apparelSize: 10 };
+
+/** All normalised barcodes for a subject (explicit GTIN, extra GTINs, EAN/UPC/GTIN/ISBN aspects). */
+function gtinsOf(s: MatchSubject): string[] {
+  const aspects = s.aspects ?? {};
+  return uniq(
+    [s.gtin, ...(s.gtins ?? []), findAspect(aspects, ["ean"]), findAspect(aspects, ["upc"]), findAspect(aspects, ["gtin"]), findAspect(aspects, ["isbn"])]
+      .map((g) => normalizeGtin(g))
+      .filter((g): g is string => !!g),
+  );
+}
+
+const MATERIAL_WORDS = [
+  "cotton", "polyester", "nylon", "wool", "silk", "linen", "leather", "faux leather", "pu", "suede", "denim", "bamboo", "acrylic",
+  "stainless steel", "steel", "aluminium", "aluminum", "iron", "copper", "brass", "plastic", "abs", "silicone", "rubber", "glass",
+  "ceramic", "porcelain", "wood", "oak", "pine", "mdf", "marble", "stone", "paper", "cardboard",
+];
+
+/** Materials stated explicitly (field or "Material" aspect). Titles are ignored — too ambiguous. */
+function materialsOf(s: MatchSubject): string[] {
+  const raw = s.material ?? findAspect(s.aspects ?? {}, ["material", "main material", "fabric type", "outer material"]);
+  if (!raw) return [];
+  const t = ` ${normalizeText(raw)} `;
+  const found = MATERIAL_WORDS.filter((m) => t.includes(` ${m} `));
+  // "faux leather" also contains "leather": keep the more specific one
+  return found.filter((m) => !found.some((o) => o !== m && o.includes(m)));
+}
+
+const APPAREL_SIZES = ["xxxs", "xxs", "xs", "s", "m", "l", "xl", "xxl", "xxxl", "4xl", "5xl", "6xl"];
+const SIZE_ALIASES: Record<string, string> = { small: "s", medium: "m", large: "l", "x large": "xl", "extra large": "xl", "2xl": "xxl", "3xl": "xxxl", "x small": "xs", "extra small": "xs" };
+
+/** Letter/numbered clothing sizes from an explicit size field or "Size" aspect (e.g. "M", "UK 10", "Size 8"). */
+function apparelSizeOf(s: MatchSubject): string | null {
+  const raw = s.size ?? findAspect(s.aspects ?? {}, ["size", "clothing size", "uk size", "shoe size"]);
+  if (!raw) return null;
+  const t = normalizeText(raw).replace(/\bsize\b/g, " ").replace(/\s+/g, " ").trim();
+  if (SIZE_ALIASES[t]) return SIZE_ALIASES[t];
+  if (APPAREL_SIZES.includes(t)) return t;
+  const uk = t.match(/^(?:uk|eu|us)\s*(\d{1,2}(?:\.5)?)$/);
+  if (uk) return `${t.slice(0, 2)}${uk[1]}`;
+  return null;
+}
 
 function modelCodesFor(s: MatchSubject): { explicit: string[]; fromTitle: string[] } {
   const explicit = uniq(
@@ -127,10 +171,12 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
   const push = (s: MatchSignal) => signals.push(s);
 
   // 1. GTIN / EAN / UPC -------------------------------------------------------
-  const g1 = normalizeGtin(source.gtin);
-  const g2 = normalizeGtin(candidate.gtin ?? findAspect(candidate.aspects ?? {}, ["ean", "upc", "gtin", "isbn"]));
-  if (g1 && g2) {
-    if (g1 === g2) {
+  // UPC-A and EAN-13 forms of the same code compare equal (leading zeros are ignored).
+  const srcGtins = gtinsOf(source);
+  const candGtins = gtinsOf(candidate);
+  if (srcGtins.length && candGtins.length) {
+    const shared = srcGtins.find((g) => candGtins.includes(g));
+    if (shared) {
       gtinExact = true;
       identifierMatch = true;
       matched.push("Same GTIN/EAN barcode");
@@ -138,10 +184,10 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
     } else {
       differences.push("GTIN/EAN barcode differs — may be a different variant");
       caps.push({ cap: 74, reason: "Barcodes differ" });
-      push({ key: "gtin", label: "GTIN / EAN", status: "mismatch", weight: WEIGHTS.gtin, score: 0, detail: `${source.gtin} vs ${candidate.gtin}` });
+      push({ key: "gtin", label: "GTIN / EAN", status: "mismatch", weight: WEIGHTS.gtin, score: 0, detail: `${srcGtins[0]} vs ${candGtins.join(", ")}` });
     }
   } else {
-    push({ key: "gtin", label: "GTIN / EAN", status: "unknown", weight: 0, score: 0, detail: g1 ? "Listing has no barcode" : "No source barcode" });
+    push({ key: "gtin", label: "GTIN / EAN", status: "unknown", weight: 0, score: 0, detail: srcGtins.length ? "Listing has no barcode" : "No source barcode" });
   }
 
   // 2. Model / MPN --------------------------------------------------------------
@@ -244,6 +290,37 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
     push({ key: "colour", label: "Colour", status: "mismatch", weight: WEIGHTS.colour, score: 0, detail: `${c2.join("/")}` });
   } else {
     push({ key: "colour", label: "Colour", status: "unknown", weight: 0, score: 0, detail: "Colour not stated on both" });
+  }
+
+  // 6b. Material (only when both sides state it explicitly) ---------------------------------
+  const mat1 = materialsOf(source);
+  const mat2 = materialsOf(candidate);
+  if (mat1.length && mat2.length) {
+    const common = mat1.filter((m) => mat2.includes(m));
+    if (common.length) {
+      matched.push(`Same material (${common.join("/")})`);
+      push({ key: "material", label: "Material", status: "match", weight: WEIGHTS.material, score: 1, detail: common.join("/") });
+    } else {
+      variationConflict = true;
+      differences.push(`Material differs (${mat2.join("/")} vs ${mat1.join("/")})`);
+      caps.push({ cap: 65, reason: "Different material" });
+      push({ key: "material", label: "Material", status: "mismatch", weight: WEIGHTS.material, score: 0, detail: `${mat2.join("/")} vs ${mat1.join("/")}` });
+    }
+  }
+
+  // 6c. Clothing / shoe size (explicit size fields only) -------------------------------------
+  const as1 = apparelSizeOf(source);
+  const as2 = apparelSizeOf(candidate);
+  if (as1 && as2) {
+    if (as1 === as2) {
+      matched.push(`Same size (${as1.toUpperCase()})`);
+      push({ key: "apparelSize", label: "Clothing size", status: "match", weight: WEIGHTS.apparelSize, score: 1, detail: as1.toUpperCase() });
+    } else {
+      variationConflict = true;
+      differences.push(`Different size (${as2.toUpperCase()} vs ${as1.toUpperCase()})`);
+      caps.push({ cap: 50, reason: "Different clothing/shoe size" });
+      push({ key: "apparelSize", label: "Clothing size", status: "mismatch", weight: WEIGHTS.apparelSize, score: 0, detail: `${as2.toUpperCase()} vs ${as1.toUpperCase()}` });
+    }
   }
 
   // 7. Pack size ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-import { SOURCE_LABELS, type DataSource } from "@/lib/domain/types";
+import { SOURCE_LABELS, dataKind, type DataSource } from "@/lib/domain/types";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +48,7 @@ export function SourceBadge({ source, confidence, note, className }: { source: D
         </span>
       </TooltipTrigger>
       <TooltipContent>
+        <p className="font-semibold tracking-wide">{dataKind(s)} DATA</p>
         <p>{EXPLAIN[s] ?? "Data source"}</p>
         {note ? <p className="mt-1 text-muted-foreground">{note}</p> : null}
       </TooltipContent>

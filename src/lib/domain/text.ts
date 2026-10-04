@@ -79,6 +79,16 @@ export function normalizeCode(value: string | null | undefined): string | null {
 }
 
 /** Normalise a GTIN/EAN/UPC to digits without leading zeros so UPC-12 == EAN-13 "0…". */
+/** True for a GTIN-8/12/13/14 (UPC-E/UPC-A/EAN-13/ISBN-13/GTIN-14) whose mod-10 check digit is valid. */
+export function isValidGtin(value: string | null | undefined): boolean {
+  const d = (value ?? "").replace(/\D/g, "");
+  if (![8, 12, 13, 14].includes(d.length)) return false;
+  const digits = d.split("").map(Number);
+  const check = digits.pop()!;
+  const sum = digits.reverse().reduce((acc, n, i) => acc + n * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
 export function normalizeGtin(value: string | null | undefined): string | null {
   if (!value) return null;
   const digits = value.replace(/\D/g, "");

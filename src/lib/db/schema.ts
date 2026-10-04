@@ -135,10 +135,12 @@ export const sellers = pgTable("sellers", {
   feedbackPercentage: real("feedback_percentage"),
   topRated: boolean("top_rated"),
   accountType: text("account_type"),
+  /** eBay's immutable user id (from Browse getItem), so account-deletion notices that carry only a userId can be honoured. */
+  ebayUserId: text("ebay_user_id"),
   dataSource: text("data_source").notNull(),
   isDemo: boolean("is_demo").notNull().default(false),
   updatedAt: ts("updated_at").notNull().defaultNow(),
-}, (t) => [uniqueIndex("sellers_marketplace_seller_key").on(t.marketplace, t.sellerId)]);
+}, (t) => [uniqueIndex("sellers_marketplace_seller_key").on(t.marketplace, t.sellerId), index("sellers_ebay_user_idx").on(t.ebayUserId)]);
 
 export const marketplaceListings = pgTable("marketplace_listings", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -354,6 +356,24 @@ export const scanResults = pgTable("scan_results", {
   index("scan_results_product_idx").on(t.productId),
   index("scan_results_listing_idx").on(t.listingUuid),
 ]);
+
+// ---------------------------------------------------------------------------
+// eBay Marketplace Account Deletion notifications (compliance)
+// ---------------------------------------------------------------------------
+
+/**
+ * One row per eBay notification id, for idempotency (eBay re-sends until acknowledged).
+ * Deliberately stores NO username, userId or eiasToken — only counts of what was deleted.
+ */
+export const ebayAccountDeletions = pgTable("ebay_account_deletions", {
+  notificationId: text("notification_id").primaryKey(),
+  eventDate: ts("event_date"),
+  receivedAt: ts("received_at").notNull().defaultNow(),
+  processedAt: ts("processed_at"),
+  status: text("status").notNull().default("processing"), // processing | processed | failed
+  result: jsonb("result").notNull().default({}),
+  error: text("error"),
+}, (t) => [check("ebay_account_deletions_status_check", sql`${t.status} in ('processing', 'processed', 'failed')`)]);
 
 // ---------------------------------------------------------------------------
 // Usage (dashboard counters + rate limiting)

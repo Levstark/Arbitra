@@ -271,17 +271,19 @@ export async function persistAnalysis(
   const salesRows = [...opts.sales.values()]
     .filter((s) => s.source === "ebay_insights" && ids.has(s.listingId))
     .flatMap((s) =>
-      Object.entries(s.windows).map(([w, qty]) => ({
-        listingUuid: ids.get(s.listingId)!,
-        soldQuantity: qty ?? 0,
-        periodStart: new Date(now.getTime() - Number(w) * 86_400_000),
-        periodEnd: now,
-        windowDays: Number(w),
-        lastSoldAt: s.lastSoldAt ? new Date(s.lastSoldAt) : null,
-        dataSource: s.source,
-        method: s.method,
-        confidence: s.confidence,
-      })),
+      Object.entries(s.windows)
+        .filter(([, qty]) => typeof qty === "number" && qty >= 0) // missing ≠ zero
+        .map(([w, qty]) => ({
+          listingUuid: ids.get(s.listingId)!,
+          soldQuantity: qty as number,
+          periodStart: new Date(now.getTime() - Number(w) * 86_400_000),
+          periodEnd: now,
+          windowDays: Number(w),
+          lastSoldAt: s.lastSoldAt ? new Date(s.lastSoldAt) : null,
+          dataSource: s.source,
+          method: s.method,
+          confidence: s.confidence,
+        })),
     );
   if (salesRows.length) await db.insert(schema.salesObservations).values(salesRows);
 

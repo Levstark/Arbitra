@@ -20,6 +20,7 @@ interface Integration {
   configured: boolean;
   configuredVia: "env" | "user" | null;
   note?: string;
+  health?: { status: string; text: string };
 }
 interface Connection {
   provider: string;
@@ -96,6 +97,11 @@ export function DataSources({
                       {i.configuredVia === "env" ? <Badge variant="outline">via environment</Badge> : i.configuredVia === "user" ? <Badge variant="outline">saved key {c?.hint}</Badge> : null}
                     </div>
                     <p className="text-xs text-muted-foreground">{i.note}</p>
+                    {i.health ? (
+                      <p className={`mt-1 text-xs ${i.health.status === "ok" ? "text-good" : ["unknown", "unconfigured"].includes(i.health.status) ? "text-muted-foreground" : "text-warn"}`}>
+                        Status: {i.health.text}
+                      </p>
+                    ) : null}
                     {failed && c?.lastError ? <p className="mt-1 text-xs text-bad">Verification failed: {c.lastError}</p> : null}
                   </div>
                 </div>

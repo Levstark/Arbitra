@@ -36,6 +36,27 @@ export const SOURCE_LABELS: Record<DataSource, string> = {
   unavailable: "Data unavailable",
 };
 
+/**
+ * The five kinds of data the UI must always distinguish:
+ *   REAL        official APIs (eBay, Amazon, Keepa) or data the user supplied/imported
+ *   OBSERVED    our own repeated snapshots (e.g. eBay's lifetime sold counter over time)
+ *   ESTIMATED   derived estimates, always with a confidence
+ *   DEMO        generated sample data — never real
+ *   UNAVAILABLE no source could provide it (never shown as zero)
+ */
+export type DataKind = "REAL" | "OBSERVED" | "ESTIMATED" | "DEMO" | "UNAVAILABLE";
+
+export function dataKind(source: DataSource): DataKind {
+  if (source === "observed") return "OBSERVED";
+  if (source === "estimated") return "ESTIMATED";
+  if (source === "demo") return "DEMO";
+  if (source === "unavailable") return "UNAVAILABLE";
+  return "REAL";
+}
+
+/** Sources that report real, per-period sold history (as opposed to observed counters or estimates). */
+export const SOLD_HISTORY_SOURCES: DataSource[] = ["ebay_insights", "csv_import"];
+
 /** A value together with where it came from. `value: null` = unavailable. */
 export interface Sourced<T> {
   value: T | null;
@@ -116,19 +137,33 @@ export interface MarketplaceListing {
   currency: Currency;
   url: string;
   imageUrl: string | null;
+  /** Every image URL the marketplace returned (primary first). */
+  images?: string[];
   condition: ListingCondition;
+  /** The marketplace's own condition text, e.g. "New other (see details)". */
+  conditionLabel?: string | null;
   brand: string | null;
   mpn: string | null;
   gtin: string | null;
+  /** All barcodes tied to the item (listing GTIN + catalogue product GTINs + EAN/UPC/ISBN aspects). */
+  gtins?: string[];
   color: string | null;
   size: string | null;
+  material?: string | null;
   aspects: Record<string, string>;
   categoryId: string | null;
   categoryName: string | null;
+  categoryPath?: string | null;
   itemCreationDate: string | null;
   buyingOptions: string[];
+  itemLocationCountry?: string | null;
+  /** eBay catalogue product id, when the listing is linked to one. */
+  epid?: string | null;
   seller: {
+    /** Empty string when the marketplace didn't return a seller. */
     username: string;
+    /** eBay's immutable user id (Browse getItem only) — used to honour account-deletion notices. */
+    userId?: string | null;
     feedbackScore: number | null;
     feedbackPercentage: number | null;
     topRated: boolean | null;

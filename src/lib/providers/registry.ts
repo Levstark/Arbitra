@@ -12,6 +12,35 @@ import {
   type SnapshotLoader,
 } from "./salesProvider";
 import { ProviderError, type ProviderInfo, type ProviderSet, type SalesDataProvider } from "./types";
+import { ebayHealth, type EbayHealth } from "./ebay/health";
+
+export interface HealthSummary {
+  status: EbayHealth["status"];
+  text: string;
+}
+
+/** One-line, secret-free description of the eBay integration's health. */
+export function summarizeEbayHealth(h: EbayHealth): HealthSummary {
+  const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "");
+  switch (h.status) {
+    case "ok":
+      return { status: h.status, text: `Working — last successful call at ${time(h.lastSuccessAt)} (${h.callsToday} call(s) today).` };
+    case "rate_limited":
+      return { status: h.status, text: `eBay call limit reached — paused until about ${time(h.rateLimitedUntil)}.` };
+    case "auth_error":
+      return { status: h.status, text: `Authentication failed: ${h.lastError?.message ?? "check the App ID and Cert ID"}` };
+    case "access_denied":
+      return { status: h.status, text: `Access denied: ${h.lastError?.message ?? "the eBay application lacks access to this API"}` };
+    case "down":
+      return { status: h.status, text: `eBay unreachable after several attempts: ${h.lastError?.message ?? ""}` };
+    case "degraded":
+      return { status: h.status, text: `Recent error: ${h.lastError?.message ?? "unknown"} (last success ${time(h.lastSuccessAt) || "never"}).` };
+    case "unconfigured":
+      return { status: h.status, text: "Not configured." };
+    default:
+      return { status: h.status, text: "Configured — no eBay calls made yet in this server session." };
+  }
+}
 
 /**
  * Resolves which concrete providers serve a request.
@@ -95,24 +124,34 @@ export function resolveProviders(opts: ResolveOptions): ProviderSet {
   return {
     mode,
     source: createAmazonProvider({ mode: "live", creators: resolveCreators(opts.connections), keepaApiKey: opts.connections?.keepa?.apiKey || e.KEEPA_API_KEY }),
-    marketplace: createEbayProvider({ mode: "live", credentials: ebay, marketplace: opts.marketplace }),
+    marketplace: createEbayProvider({ mode: "live", credentials: ebay, marketplace: opts.marketplace, deliveryPostcode: e.EBAY_DELIVERY_POSTCODE }),
     sales,
     warnings,
   };
 }
 
 /** Status of every integration for Settings → Data sources (no secrets returned). */
-export function integrationStatus(connections?: UserConnections): Array<ProviderInfo & { configuredVia: "env" | "user" | null }> {
+export function integrationStatus(connections?: UserConnections): Array<ProviderInfo & { configuredVia: "env" | "user" | null; health?: HealthSummary }> {
   const e = env();
+  const ebayCreds = resolveEbayCredentials(connections);
   const via = (user: unknown, envVal: unknown): "env" | "user" | null => (user ? "user" : envVal ? "env" : null);
   return [
     {
       id: "ebay-browse",
-      label: "eBay Browse API",
+      label: ebayCreds ? `eBay Browse API (${ebayCreds.environment})` : "eBay Browse API",
       source: "ebay_api",
-      configured: !!resolveEbayCredentials(connections),
+      configured: !!ebayCreds,
       configuredVia: via(connections?.ebay?.clientId, e.EBAY_CLIENT_ID),
-      note: "Active listings, prices, sellers and item specifics. Free eBay developer account.",
+      note: "Active listings, prices, postage, sellers and item specifics for eBay UK. Free eBay developer account.",
+      ...(ebayCreds ? { health: summarizeEbayHealth(ebayHealth(ebayCreds.environment)) } : {}),
+    },
+    {
+      id: "ebay-account-deletion",
+      label: "eBay account-deletion notifications",
+      source: "ebay_api",
+      configured: !!(e.EBAY_DELETION_VERIFICATION_TOKEN && e.EBAY_DELETION_ENDPOINT_URL),
+      configuredVia: e.EBAY_DELETION_VERIFICATION_TOKEN ? "env" : null,
+      note: "Required by eBay before production keys work. Endpoint: /api/ebay/account-deletion (needs a public HTTPS address, i.e. after deployment).",
     },
     {
       id: "ebay-insights",

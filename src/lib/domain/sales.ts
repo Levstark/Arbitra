@@ -91,8 +91,13 @@ export function summarizeSales(rows: ListingSales[], now: Date = new Date()): Sa
     });
   }
 
-  const lastDates = withData.map((r) => r.lastSoldAt).filter((d): d is string => !!d);
-  const lastSoldAt = lastDates.length ? lastDates.sort().at(-1)! : null;
+  // Only sources that report actual sale times (Insights API, CSV imports) carry a last-sale date,
+  // and the date keeps the source of the record it came from.
+  const latest = withData
+    .filter((r) => !!r.lastSoldAt)
+    .sort((a, b) => (a.lastSoldAt! < b.lastSoldAt! ? 1 : -1))[0];
+  const lastSoldAt = latest?.lastSoldAt ?? null;
+  const lastSoldSource = latest?.source ?? weakest;
   const daysSince = lastSoldAt ? round1(daysBetween(lastSoldAt, now)) : null;
 
   const s30 = windows[30].value;
@@ -100,8 +105,8 @@ export function summarizeSales(rows: ListingSales[], now: Date = new Date()): Sa
 
   return {
     windows,
-    lastSoldAt: sourced(lastSoldAt, weakest),
-    daysSinceLastSale: sourced(daysSince, weakest),
+    lastSoldAt: sourced(lastSoldAt, lastSoldSource),
+    daysSinceLastSale: sourced(daysSince, lastSoldSource),
     averageDailySales: sourced(avg, isEstimated ? "estimated" : weakest, isEstimated ? { confidence } : {}),
     isEstimated,
     source: isEstimated ? "estimated" : weakest,
@@ -167,23 +172,27 @@ export function salesFromSnapshots(
     const base = [...snaps].reverse().find((s) => s.capturedAt <= cutoff) ?? snaps[0];
     windows[w] = Math.max(0, latest.soldQuantity - base.soldQuantity);
   }
-  // last sale ≈ the most recent snapshot where the counter increased
-  let lastSoldAt: string | null = null;
+  // We only know the sold counter rose *between* two of our snapshots, not when a sale happened,
+  // so no last-sale timestamp is reported (never invent one); the note says when we saw it rise.
+  let increaseSeen: { from: string; to: string } | null = null;
   for (let i = snaps.length - 1; i > 0; i--) {
     if (snaps[i].soldQuantity > snaps[i - 1].soldQuantity) {
-      lastSoldAt = snaps[i].capturedAt;
+      increaseSeen = { from: snaps[i - 1].capturedAt, to: snaps[i].capturedAt };
       break;
     }
   }
   void now;
+  const fmt = (d: string) => d.slice(0, 10);
   return {
     listingId,
     windows,
-    lastSoldAt,
+    lastSoldAt: null,
     source: "observed",
     confidence: coveredDays >= 7 ? 0.85 : 0.65,
     method: "snapshot_delta",
-    note: `Based on ${snaps.length} of our own observations over ${Math.round(coveredDays)} day(s)`,
+    note:
+      `Based on ${snaps.length} of our own observations over ${Math.round(coveredDays)} day(s)` +
+      (increaseSeen ? `; sold count last rose between ${fmt(increaseSeen.from)} and ${fmt(increaseSeen.to)}` : ""),
   };
 }
 

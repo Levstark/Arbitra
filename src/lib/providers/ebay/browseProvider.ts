@@ -1,237 +1,211 @@
-import type { Currency, ListingCondition, MarketplaceCode, MarketplaceListing } from "@/lib/domain/types";
-import { CURRENCY_FOR_MARKETPLACE } from "@/lib/domain/settings";
-import { TtlCache, httpJson } from "../http";
-import {
-  ProviderError,
-  type MarketplaceProvider,
-  type MarketplaceSearchOptions,
-  type MarketplaceSearchResult,
-  type SellerSummary,
-} from "../types";
-import { EBAY_SCOPES, ebayApiBase, getEbayAppToken, invalidateEbayToken, type EbayCredentials } from "./oauth";
+import type { MarketplaceCode, MarketplaceListing } from "@/lib/domain/types";
+import { isValidGtin } from "@/lib/domain/text";
+import { TtlCache } from "../http";
+import { ProviderError, type MarketplaceProvider, type MarketplaceSearchOptions, type MarketplaceSearchResult, type SellerSummary } from "../types";
+import { BROWSE_LIMITS, EBAY_MARKETPLACES } from "./config";
+import { EbayClient } from "./client";
+import { ebayHealth, type EbayHealth } from "./health";
+import type { EbayHttpDeps } from "./http";
+import type { EbayCredentials } from "./oauth";
+import { parseEbayItem, parseSearchResponse, type EbayItemDetail, type EbaySearchResponse, type ParseContext } from "./parse";
 
 /**
- * eBay Browse API adapter (official, active listings).
- * Spec: https://developer.ebay.com/api-docs/buy/browse/static/overview.html
+ * EbayProvider — the only place Arbitra talks to eBay's Browse API (official, active listings).
  *
- *   GET /buy/browse/v1/item_summary/search   q | gtin | category_ids, filter, limit ≤ 200, offset ≤ 9999
- *   GET /buy/browse/v1/item/{item_id}         brand, mpn, gtin, localizedAspects, estimatedAvailabilities
+ *   searchKeyword(q)        GET /buy/browse/v1/item_summary/search?q=…        (one page)
+ *   searchByGtin(gtin)      GET /buy/browse/v1/item_summary/search?gtin=…     (UPC / EAN / ISBN; never combined with q)
+ *   searchPages(q, {max})   walks offset/limit pages (offset is a multiple of limit; ≤ 10,000 results)
+ *   getListing(id)          GET /buy/browse/v1/item/{item_id}                 (aspects, GTIN/MPN, seller userId, lifetime sold)
+ *   getListings(ids)        GET /buy/browse/v1/item/?item_ids=…               (batches of ≤ 20)
+ *   searchBySeller(user)    seller filter (+ keyword/category, or a walk over top-level categories)
+ *   listCategories()        Taxonomy API top-level categories
+ *   health()                integration health (no secrets)
  *
- * What the Browse API does NOT provide: historical sold data or per-period sales.
- * The item detail exposes `estimatedSoldQuantity` (lifetime, multi-quantity listings),
- * which we snapshot over time to build our own observed sales — see salesProvider.ts.
+ * The Browse API has NO historical sold data. getItem's estimatedSoldQuantity is eBay's lifetime
+ * counter for the listing; we keep it as official data and only turn it into period sales through
+ * our own repeated observations (salesProvider.ts). Results are cached (search 10 min, items 30 min).
  */
 
-interface EbayMoney {
-  value?: string;
-  currency?: string;
-}
-
-interface EbayItemSummary {
-  itemId: string;
-  legacyItemId?: string;
-  title: string;
-  image?: { imageUrl?: string };
-  thumbnailImages?: Array<{ imageUrl?: string }>;
-  price?: EbayMoney;
-  seller?: { username?: string; feedbackPercentage?: string; feedbackScore?: number; sellerAccountType?: string };
-  condition?: string;
-  conditionId?: string;
-  shippingOptions?: Array<{ shippingCostType?: string; shippingCost?: EbayMoney }>;
-  itemWebUrl?: string;
-  categories?: Array<{ categoryId?: string; categoryName?: string }>;
-  buyingOptions?: string[];
-  itemCreationDate?: string;
-  epid?: string;
-  gtin?: string;
-  mpn?: string;
-  brand?: string;
-  color?: string;
-  size?: string;
-  topRatedBuyingExperience?: boolean;
-  itemGroupType?: string;
-  itemGroupHref?: string;
-  estimatedAvailabilities?: Array<{ estimatedSoldQuantity?: number; estimatedAvailableQuantity?: number }>;
-}
-
-interface EbayItemDetail extends EbayItemSummary {
-  localizedAspects?: Array<{ name?: string; value?: string }>;
-  categoryPath?: string;
-  categoryId?: string;
-  primaryItemGroup?: unknown;
-}
-
-const searchCache = new TtlCache<MarketplaceSearchResult>(10 * 60_000);
-const itemCache = new TtlCache<MarketplaceListing | null>(30 * 60_000, 2000);
+const searchCache = new TtlCache<MarketplaceSearchResult>(10 * 60_000, 500);
+const itemCache = new TtlCache<MarketplaceListing | null>(30 * 60_000, 3000);
 const categoryCache = new TtlCache<Array<{ id: string; name: string }>>(24 * 3_600_000, 20);
 
-const COUNTRY: Record<MarketplaceCode, string> = {
-  EBAY_GB: "GB",
-  EBAY_US: "US",
-  EBAY_DE: "DE",
-  EBAY_FR: "FR",
-  EBAY_IT: "IT",
-  EBAY_ES: "ES",
-  EBAY_CA: "CA",
-  EBAY_AU: "AU",
-};
-
-function mapCondition(condition?: string, conditionId?: string): ListingCondition {
-  const id = Number(conditionId);
-  if (id >= 1000 && id < 2000) return "new";
-  if (id >= 2000 && id < 3000) return "refurbished";
-  if (id >= 3000 && id < 7000) return "used";
-  if (id === 7000) return "for_parts";
-  const c = (condition ?? "").toLowerCase();
-  if (c.includes("new")) return "new";
-  if (c.includes("refurb")) return "refurbished";
-  if (c.includes("part")) return "for_parts";
-  if (c.includes("used") || c.includes("pre-owned")) return "used";
-  return "unknown";
+export interface EbayProviderOptions {
+  deliveryPostcode?: string | null;
+  deps?: EbayHttpDeps;
 }
 
-function shippingCost(item: EbayItemSummary): number | null {
-  const opts = item.shippingOptions ?? [];
-  if (!opts.length) return null;
-  const costs = opts
-    .map((o) => (o.shippingCostType === "CALCULATED" && !o.shippingCost ? null : Number(o.shippingCost?.value ?? (o.shippingCostType === "FREE" ? 0 : NaN))))
-    .filter((n): n is number => n !== null && Number.isFinite(n));
-  return costs.length ? Math.min(...costs) : null;
+export interface PagedSearchOptions extends MarketplaceSearchOptions {
+  /** Stop after this many listings (default 200, hard cap 10,000). */
+  maxResults?: number;
+  /** Page size, 1–200 (default 200 for paging). */
+  pageSize?: number;
 }
 
-export class EbayBrowseProvider implements MarketplaceProvider {
+export interface PagedSearchResult extends MarketplaceSearchResult {
+  pagesFetched: number;
+  truncated: boolean;
+}
+
+/** Clamp to eBay's rules: limit 1–200; offset a multiple of limit, ≤ 9,999, offset+limit ≤ 10,000. */
+export function pageParams(limit?: number, offset?: number): { limit: number; offset: number } {
+  const l = Math.min(BROWSE_LIMITS.maxLimit, Math.max(1, Math.floor(limit ?? BROWSE_LIMITS.defaultLimit)));
+  let o = Math.max(0, Math.floor(offset ?? 0));
+  o = Math.floor(o / l) * l;
+  while (o > 0 && (o > BROWSE_LIMITS.maxOffset || o + l > BROWSE_LIMITS.maxResults)) o -= l;
+  return { limit: l, offset: o };
+}
+
+export function cleanQuery(q: string): string {
+  return q.replace(/\*/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
+}
+
+export class EbayProvider implements MarketplaceProvider {
   readonly info;
+  private client: EbayClient;
+
   constructor(
     private creds: EbayCredentials,
     readonly marketplace: MarketplaceCode = "EBAY_GB",
+    opts: EbayProviderOptions = {},
   ) {
+    this.client = new EbayClient({ credentials: creds, marketplace, deliveryPostcode: opts.deliveryPostcode, deps: opts.deps });
     this.info = {
       id: "ebay-browse",
       label: `eBay Browse API (${creds.environment})`,
       source: "ebay_api" as const,
       configured: !!(creds.clientId && creds.clientSecret),
-      note: "Official eBay API: active listings, prices, sellers, item specifics. No historical sold data.",
+      note: "Official eBay API: active listings, prices, postage, sellers and item specifics. No historical sold data.",
     };
   }
 
-  private get base() {
-    return `${ebayApiBase(this.creds.environment)}/buy/browse/v1`;
+  private get ctx(): ParseContext {
+    return { marketplace: this.marketplace, environment: this.creds.environment };
   }
 
-  private async call<T>(path: string, retry = true): Promise<T> {
-    const token = await getEbayAppToken(this.creds, EBAY_SCOPES.public);
-    try {
-      return await httpJson<T>(`${this.base}${path}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "X-EBAY-C-MARKETPLACE-ID": this.marketplace,
-          "X-EBAY-C-ENDUSERCTX": `contextualLocation=${encodeURIComponent(`country=${COUNTRY[this.marketplace]}`)}`,
-          Accept: "application/json",
-        },
-        provider: "ebay",
-        service: "eBay",
-      });
-    } catch (err) {
-      // Expired/revoked token: refresh once.
-      if (retry && err instanceof ProviderError && err.code === "AUTH_FAILED") {
-        invalidateEbayToken(this.creds, EBAY_SCOPES.public);
-        return this.call<T>(path, false);
-      }
-      throw err;
-    }
+  private cacheKey(kind: string, rest: string) {
+    return `${this.creds.environment}:${this.marketplace}:${kind}:${rest}`;
   }
 
-  private toListing(item: EbayItemDetail): MarketplaceListing {
-    const currency = (item.price?.currency as Currency) ?? CURRENCY_FOR_MARKETPLACE[this.marketplace];
-    const aspects: Record<string, string> = {};
-    for (const a of item.localizedAspects ?? []) if (a.name && a.value) aspects[a.name] = a.value;
-    const avail = item.estimatedAvailabilities?.[0];
-    const fb = item.seller?.feedbackPercentage !== undefined ? Number(item.seller.feedbackPercentage) : null;
-    return {
-      marketplace: this.marketplace,
-      listingId: item.itemId,
-      legacyItemId: item.legacyItemId ?? item.itemId.split("|")[1] ?? null,
-      title: item.title,
-      price: Number(item.price?.value ?? NaN),
-      shipping: shippingCost(item),
-      currency,
-      url: item.itemWebUrl ?? "",
-      imageUrl: item.image?.imageUrl ?? item.thumbnailImages?.[0]?.imageUrl ?? null,
-      condition: mapCondition(item.condition, item.conditionId),
-      brand: item.brand ?? aspects["Brand"] ?? null,
-      mpn: item.mpn ?? aspects["MPN"] ?? null,
-      gtin: item.gtin ?? aspects["EAN"] ?? aspects["UPC"] ?? null,
-      color: item.color ?? aspects["Colour"] ?? aspects["Color"] ?? null,
-      size: item.size ?? aspects["Size"] ?? null,
-      aspects,
-      categoryId: item.categoryId ?? item.categories?.[0]?.categoryId ?? null,
-      categoryName: item.categories?.[0]?.categoryName ?? item.categoryPath?.split("|").at(-1) ?? null,
-      itemCreationDate: item.itemCreationDate ?? null,
-      buyingOptions: item.buyingOptions ?? [],
-      seller: {
-        username: item.seller?.username ?? "unknown",
-        feedbackScore: item.seller?.feedbackScore ?? null,
-        feedbackPercentage: fb !== null && Number.isFinite(fb) ? fb : null,
-        topRated: item.topRatedBuyingExperience ?? null,
-        accountType: item.seller?.sellerAccountType ?? null,
-      },
-      lifetimeSoldQuantity: avail?.estimatedSoldQuantity ?? null,
-      availableQuantity: avail?.estimatedAvailableQuantity ?? null,
-      multiVariation: !!item.itemGroupType || !!item.itemGroupHref,
-      source: "ebay_api",
-      fetchedAt: new Date().toISOString(),
-    };
+  health(): EbayHealth {
+    return ebayHealth(this.creds.environment);
   }
 
-  private buildFilter(o: MarketplaceSearchOptions): string | null {
+  /** Browse `filter` parameter. https://developer.ebay.com/api-docs/buy/static/ref-buy-browse-filters.html */
+  buildFilter(o: MarketplaceSearchOptions): string | null {
+    const country = EBAY_MARKETPLACES[this.marketplace].country;
     const parts: string[] = [];
     if (o.condition !== "any") parts.push("conditions:{NEW}");
     parts.push("buyingOptions:{FIXED_PRICE}");
+    // Only items that can be delivered to the research marketplace's country (UK by default).
+    parts.push(`deliveryCountry:${country}`);
     if (o.minPrice != null || o.maxPrice != null) {
       parts.push(`price:[${o.minPrice ?? ""}..${o.maxPrice ?? ""}]`);
-      parts.push(`priceCurrency:${CURRENCY_FOR_MARKETPLACE[this.marketplace]}`);
+      parts.push(`priceCurrency:${EBAY_MARKETPLACES[this.marketplace].currency}`);
     }
-    if (o.sellers?.length) parts.push(`sellers:{${o.sellers.map((s) => s.replace(/[{}|,]/g, "")).join("|")}}`);
-    if (o.domesticOnly) parts.push(`itemLocationCountry:${COUNTRY[this.marketplace]}`);
-    return parts.length ? parts.join(",") : null;
+    if (o.sellers?.length) parts.push(`sellers:{${o.sellers.slice(0, 250).map((s) => s.replace(/[{}|,]/g, "")).join("|")}}`);
+    if (o.domesticOnly) parts.push(`itemLocationCountry:${country}`);
+    return parts.join(",");
   }
 
-  async search(query: string, options: MarketplaceSearchOptions = {}): Promise<MarketplaceSearchResult> {
-    const params = new URLSearchParams();
-    if (options.gtin) params.set("gtin", options.gtin.replace(/\D/g, ""));
-    else if (query.trim()) params.set("q", query.trim().slice(0, 100));
-    if (options.categoryId) params.set("category_ids", options.categoryId);
-    if (!params.has("q") && !params.has("gtin") && !params.has("category_ids")) {
-      throw new ProviderError("BAD_RESPONSE", "An eBay search needs keywords, a barcode or a category.", "ebay");
-    }
-    params.set("limit", String(Math.min(200, Math.max(1, options.limit ?? 50))));
-    if (options.offset) params.set("offset", String(Math.min(9999, options.offset)));
-    const filter = this.buildFilter(options);
-    if (filter) params.set("filter", filter);
-
-    const key = `${this.marketplace}:${params.toString()}`;
+  private async searchPage(params: URLSearchParams): Promise<MarketplaceSearchResult & { hasNext: boolean }> {
+    const key = this.cacheKey("search", params.toString());
     const cached = searchCache.get(key);
-    if (cached) return cached;
-
-    const res = await this.call<{ total?: number; itemSummaries?: EbayItemSummary[]; warnings?: Array<{ message?: string }> }>(
-      `/item_summary/search?${params.toString()}`,
-    );
-    const result: MarketplaceSearchResult = {
-      listings: (res.itemSummaries ?? []).map((i) => this.toListing(i)).filter((l) => Number.isFinite(l.price)),
-      total: res.total ?? null,
-      warnings: (res.warnings ?? []).map((w) => w.message ?? "").filter(Boolean),
-    };
+    if (cached) return { ...cached, hasNext: (cached as MarketplaceSearchResult & { hasNext?: boolean }).hasNext ?? false };
+    const res = await this.client.get<EbaySearchResponse>("/buy/browse/v1/item_summary/search", params);
+    const parsed = parseSearchResponse(res, this.ctx);
+    const warnings = [...parsed.warnings];
+    if (parsed.dropped) warnings.push(`${parsed.dropped} eBay result(s) had no usable price and were left out.`);
+    const result = { listings: parsed.listings, total: parsed.total, warnings, hasNext: parsed.hasNext };
     searchCache.set(key, result);
     return result;
   }
 
+  private baseParams(options: MarketplaceSearchOptions, page: { limit: number; offset: number }) {
+    const params = new URLSearchParams();
+    if (options.categoryId) params.set("category_ids", options.categoryId);
+    params.set("limit", String(page.limit));
+    if (page.offset) params.set("offset", String(page.offset));
+    const filter = this.buildFilter(options);
+    if (filter) params.set("filter", filter);
+    return params;
+  }
+
+  /** One page of a keyword search. */
+  async searchKeyword(query: string, options: MarketplaceSearchOptions = {}): Promise<MarketplaceSearchResult> {
+    const q = cleanQuery(query);
+    if (!q && !options.categoryId) throw new ProviderError("BAD_RESPONSE", "An eBay search needs keywords or a category.", "ebay");
+    const params = this.baseParams(options, pageParams(options.limit, options.offset));
+    if (q) params.set("q", q);
+    const { hasNext: _hasNext, ...rest } = await this.searchPage(params);
+    void _hasNext;
+    return rest;
+  }
+
+  /** One page of a barcode search (UPC / EAN / ISBN). eBay doesn't allow gtin together with q. */
+  async searchByGtin(gtin: string, options: MarketplaceSearchOptions = {}): Promise<MarketplaceSearchResult> {
+    const digits = gtin.replace(/\D/g, "");
+    if (!isValidGtin(digits)) {
+      return { listings: [], total: null, warnings: [`"${gtin}" isn't a valid UPC/EAN/ISBN barcode, so the barcode search was skipped.`] };
+    }
+    const params = this.baseParams(options, pageParams(options.limit, options.offset));
+    params.set("gtin", digits);
+    const { hasNext: _hasNext, ...rest } = await this.searchPage(params);
+    void _hasNext;
+    return rest;
+  }
+
+  /** MarketplaceProvider.search — barcode search when a GTIN is given, keyword search otherwise. */
+  async search(query: string, options: MarketplaceSearchOptions = {}): Promise<MarketplaceSearchResult> {
+    return options.gtin ? this.searchByGtin(options.gtin, options) : this.searchKeyword(query, options);
+  }
+
+  /** Walk result pages until `maxResults`, the result total, or eBay's 10,000-item ceiling. */
+  async searchPages(query: string, options: PagedSearchOptions = {}): Promise<PagedSearchResult> {
+    const max = Math.min(BROWSE_LIMITS.maxResults, Math.max(1, options.maxResults ?? 200));
+    const pageSize = Math.min(BROWSE_LIMITS.maxLimit, Math.max(1, options.pageSize ?? Math.min(200, max)));
+    const seen = new Map<string, MarketplaceListing>();
+    const warnings = new Set<string>();
+    let total: number | null = null;
+    let pages = 0;
+    let truncated = false;
+    for (let offset = 0; offset <= BROWSE_LIMITS.maxOffset; offset += pageSize) {
+      const page = pageParams(pageSize, offset);
+      if (page.offset !== offset) break; // would exceed eBay's 10,000-result window
+      const params = this.baseParams(options, page);
+      if (options.gtin) {
+        const digits = options.gtin.replace(/\D/g, "");
+        if (!isValidGtin(digits)) return { listings: [], total: null, warnings: [`"${options.gtin}" isn't a valid barcode.`], pagesFetched: 0, truncated: false };
+        params.set("gtin", digits);
+      } else {
+        const q = cleanQuery(query);
+        if (!q && !options.categoryId) throw new ProviderError("BAD_RESPONSE", "An eBay search needs keywords, a barcode or a category.", "ebay");
+        if (q) params.set("q", q);
+      }
+      const r = await this.searchPage(params);
+      pages++;
+      total = r.total ?? total;
+      r.warnings.forEach((w) => warnings.add(w));
+      for (const l of r.listings) if (!seen.has(l.listingId)) seen.set(l.listingId, l);
+      if (seen.size >= max) {
+        truncated = (total ?? 0) > max;
+        break;
+      }
+      const reachedEnd = !r.hasNext || r.listings.length === 0 || (total !== null && offset + pageSize >= total);
+      if (reachedEnd) break;
+    }
+    if (total !== null && total > BROWSE_LIMITS.maxResults) warnings.add(`eBay found ${total.toLocaleString("en-GB")} results; its API returns at most 10,000. Narrow the search for complete coverage.`);
+    return { listings: [...seen.values()].slice(0, max), total, warnings: [...warnings], pagesFetched: pages, truncated };
+  }
+
+  /** Full item detail. Returns null if the listing no longer exists. */
   async getListing(listingId: string): Promise<MarketplaceListing | null> {
-    const key = `${this.marketplace}:${listingId}`;
+    const key = this.cacheKey("item", listingId);
     const cached = itemCache.get(key);
     if (cached !== undefined) return cached;
     try {
-      const item = await this.call<EbayItemDetail>(`/item/${encodeURIComponent(listingId)}`);
-      const listing = this.toListing(item);
+      const item = await this.client.get<EbayItemDetail>(`/buy/browse/v1/item/${encodeURIComponent(listingId)}`);
+      const listing = parseEbayItem(item, this.ctx);
       itemCache.set(key, listing);
       return listing;
     } catch (err) {
@@ -243,21 +217,43 @@ export class EbayBrowseProvider implements MarketplaceProvider {
     }
   }
 
+  /** Batch item detail (eBay getItems, ≤ 20 ids per call). Missing/ended items are simply absent. */
+  async getListings(listingIds: string[]): Promise<Map<string, MarketplaceListing>> {
+    const out = new Map<string, MarketplaceListing>();
+    const todo: string[] = [];
+    for (const id of [...new Set(listingIds)]) {
+      const hit = itemCache.get(this.cacheKey("item", id));
+      if (hit) out.set(id, hit);
+      else if (hit === undefined) todo.push(id);
+    }
+    for (let i = 0; i < todo.length; i += BROWSE_LIMITS.maxGetItemsIds) {
+      const batch = todo.slice(i, i + BROWSE_LIMITS.maxGetItemsIds);
+      const res = await this.client.get<{ items?: EbayItemDetail[] }>("/buy/browse/v1/item/", new URLSearchParams({ item_ids: batch.join(",") }));
+      for (const raw of res.items ?? []) {
+        const l = parseEbayItem(raw, this.ctx);
+        if (!l) continue;
+        out.set(l.listingId, l);
+        itemCache.set(this.cacheKey("item", l.listingId), l);
+      }
+    }
+    return out;
+  }
+
   async listCategories(): Promise<Array<{ id: string; name: string }>> {
-    const key = this.marketplace;
+    const key = this.cacheKey("categories", "top");
     const cached = categoryCache.get(key);
     if (cached) return cached;
-    const token = await getEbayAppToken(this.creds, EBAY_SCOPES.public);
-    const base = `${ebayApiBase(this.creds.environment)}/commerce/taxonomy/v1`;
-    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
-    const tree = await httpJson<{ categoryTreeId: string }>(`${base}/get_default_category_tree_id?marketplace_id=${this.marketplace}`, {
-      headers,
-      provider: "ebay",
-      service: "eBay Taxonomy",
-    });
-    const full = await httpJson<{
-      rootCategoryNode?: { childCategoryTreeNodes?: Array<{ category?: { categoryId?: string; categoryName?: string } }> };
-    }>(`${base}/category_tree/${tree.categoryTreeId}`, { headers, provider: "ebay", service: "eBay Taxonomy", timeoutMs: 30_000 });
+    const tree = await this.client.get<{ categoryTreeId?: string }>(
+      "/commerce/taxonomy/v1/get_default_category_tree_id",
+      new URLSearchParams({ marketplace_id: this.marketplace }),
+      { service: "eBay Taxonomy", marketplaceHeaders: false },
+    );
+    if (!tree.categoryTreeId) throw new ProviderError("BAD_RESPONSE", "eBay Taxonomy didn't return a category tree.", "ebay");
+    const full = await this.client.get<{ rootCategoryNode?: { childCategoryTreeNodes?: Array<{ category?: { categoryId?: string; categoryName?: string } }> } }>(
+      `/commerce/taxonomy/v1/category_tree/${encodeURIComponent(tree.categoryTreeId)}`,
+      undefined,
+      { service: "eBay Taxonomy", marketplaceHeaders: false, timeoutMs: 30_000 },
+    );
     const cats = (full.rootCategoryNode?.childCategoryTreeNodes ?? [])
       .map((n) => ({ id: n.category?.categoryId ?? "", name: n.category?.categoryName ?? "" }))
       .filter((c) => c.id && c.name);
@@ -266,12 +262,12 @@ export class EbayBrowseProvider implements MarketplaceProvider {
   }
 
   async searchBySeller(username: string, options: { keyword?: string | null; categoryId?: string | null; limit?: number } = {}) {
-    const limit = options.limit ?? 200;
+    const limit = Math.min(1000, options.limit ?? 200);
     const warnings: string[] = [];
     let listings: MarketplaceListing[] = [];
     let total: number | null = null;
     if (options.keyword || options.categoryId) {
-      const r = await this.search(options.keyword ?? "", { sellers: [username], categoryId: options.categoryId, limit: Math.min(200, limit) });
+      const r = await this.searchPages(options.keyword ?? "", { sellers: [username], categoryId: options.categoryId, maxResults: limit });
       listings = r.listings;
       total = r.total;
       warnings.push(...r.warnings);
@@ -282,7 +278,7 @@ export class EbayBrowseProvider implements MarketplaceProvider {
       const seen = new Set<string>();
       for (let i = 0; i < cats.length && listings.length < limit; i += 4) {
         const batch = cats.slice(i, i + 4);
-        const results = await Promise.allSettled(batch.map((c) => this.search("", { sellers: [username], categoryId: c.id, limit: 200 })));
+        const results = await Promise.allSettled(batch.map((c) => this.searchKeyword("", { sellers: [username], categoryId: c.id, limit: 200 })));
         for (const r of results) {
           if (r.status !== "fulfilled") continue;
           total = (total ?? 0) + (r.value.total ?? 0);
@@ -295,7 +291,7 @@ export class EbayBrowseProvider implements MarketplaceProvider {
         }
       }
     }
-    const first = listings[0];
+    const first = listings.find((l) => l.seller.username);
     const seller: SellerSummary | null = first
       ? {
           username: first.seller.username,
@@ -305,7 +301,15 @@ export class EbayBrowseProvider implements MarketplaceProvider {
           accountType: first.seller.accountType,
         }
       : null;
-    if (!listings.length) warnings.push(`No active listings found for seller "${username}". Check the username (it's case-sensitive on some marketplaces).`);
+    if (!listings.length) warnings.push(`No active listings found for seller "${username}". Check the username.`);
     return { listings: listings.slice(0, limit), total, warnings, seller };
   }
+}
+
+/** @deprecated kept for older imports; use EbayProvider. */
+export const EbayBrowseProvider = EbayProvider;
+
+/** Test helper: clear the provider caches. */
+export function resetEbayProviderCaches() {
+  for (const c of [searchCache, itemCache, categoryCache] as Array<{ clear?: () => void }>) c.clear?.();
 }

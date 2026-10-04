@@ -56,12 +56,20 @@ export async function findCandidates(
       .sort((a, b) => b.s - a.s)
       .slice(0, enrichTop)
       .filter((x) => x.s >= 35);
-    const enriched = await Promise.allSettled(ranked.map((x) => marketplace.getListing(x.l.listingId)));
-    const map = new Map<string, MarketplaceListing>();
-    enriched.forEach((r) => {
-      if (r.status === "fulfilled" && r.value) map.set(r.value.listingId, r.value);
-    });
-    if (enriched.some((r) => r.status === "rejected")) warnings.push("Some listing details couldn't be loaded; those listings were matched on their search summary only.");
+    let map = new Map<string, MarketplaceListing>();
+    if (marketplace.getListings) {
+      try {
+        map = await marketplace.getListings(ranked.map((x) => x.l.listingId));
+      } catch {
+        warnings.push("Listing details couldn't be loaded; listings were matched on their search summary only.");
+      }
+    } else {
+      const enriched = await Promise.allSettled(ranked.map((x) => marketplace.getListing(x.l.listingId)));
+      enriched.forEach((r) => {
+        if (r.status === "fulfilled" && r.value) map.set(r.value.listingId, r.value);
+      });
+      if (enriched.some((r) => r.status === "rejected")) warnings.push("Some listing details couldn't be loaded; those listings were matched on their search summary only.");
+    }
     candidates = candidates.map((l) => {
       const full = map.get(l.listingId);
       // keep the search summary's shipping if the detail call didn't return one

@@ -1,0 +1,127 @@
+import { eq, inArray, or, sql } from "drizzle-orm";
+import { schema, type Db } from "@/lib/db/client";
+import type { AccountDeletionNotification } from "@/lib/providers/ebay/notifications";
+
+/**
+ * Honour an eBay Marketplace Account Deletion notification by removing that eBay user's data
+ * from everything Arbitra has persisted:
+ *   - their seller row (matched by username, or by eBay userId when no username is supplied)
+ *   - their listings (cascades to product matches, listing snapshots and sold observations)
+ *   - their username inside saved analysis results, scan results, scan parameters and scan names
+ * The run is idempotent per notificationId (eBay re-sends until acknowledged) and happens in one
+ * transaction. Nothing identifying the eBay user is logged or kept — the compliance log stores only
+ * the notification id, dates and counts.
+ */
+
+export const DELETED_USER_LABEL = "[deleted eBay user]";
+
+export interface DeletionResult {
+  matchedBy: "username" | "userId" | "username+userId" | "none";
+  sellersDeleted: number;
+  listingsDeleted: number;
+  analysesScrubbed: number;
+  scanResultsScrubbed: number;
+  scansScrubbed: number;
+}
+
+export type DeletionOutcome = { status: "processed"; result: DeletionResult } | { status: "duplicate"; result: DeletionResult | null };
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export async function processAccountDeletion(db: Db, n: AccountDeletionNotification): Promise<DeletionOutcome> {
+  const id = n.notification.notificationId;
+  const eventDate = n.notification.eventDate && !Number.isNaN(Date.parse(n.notification.eventDate)) ? new Date(n.notification.eventDate) : null;
+
+  const inserted = await db
+    .insert(schema.ebayAccountDeletions)
+    .values({ notificationId: id, eventDate, status: "processing" })
+    .onConflictDoNothing()
+    .returning({ id: schema.ebayAccountDeletions.notificationId });
+  if (!inserted.length) {
+    const [existing] = await db.select().from(schema.ebayAccountDeletions).where(eq(schema.ebayAccountDeletions.notificationId, id)).limit(1);
+    if (existing?.status === "processed") return { status: "duplicate", result: existing.result as DeletionResult };
+    // a previous attempt failed or was interrupted — deleting again is safe, so retry
+    await db.update(schema.ebayAccountDeletions).set({ status: "processing", error: null }).where(eq(schema.ebayAccountDeletions.notificationId, id));
+  }
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      const username = n.notification.data.username?.trim().toLowerCase() || null;
+      const userId = n.notification.data.userId?.trim() || null;
+      const conds = [];
+      if (username) conds.push(eq(schema.sellers.sellerId, username));
+      if (userId) conds.push(eq(schema.sellers.ebayUserId, userId));
+
+      const sellers = conds.length
+        ? await tx.select({ id: schema.sellers.id, sellerId: schema.sellers.sellerId, ebayUserId: schema.sellers.ebayUserId }).from(schema.sellers).where(or(...conds))
+        : [];
+      const names = [...new Set([...(username ? [username] : []), ...sellers.map((s) => s.sellerId.toLowerCase())])];
+
+      let listingsDeleted = 0;
+      let analysesScrubbed = 0;
+      let scanResultsScrubbed = 0;
+      let scansScrubbed = 0;
+      if (names.length) {
+        const deleted = await tx
+          .delete(schema.marketplaceListings)
+          .where(inArray(schema.marketplaceListings.sellerId, names))
+          .returning({ id: schema.marketplaceListings.id });
+        listingsDeleted = deleted.length;
+
+        for (const name of names) {
+          const jsonValue = `"${escapeRegex(name)}"`; // the username as a whole JSON string value
+          const replacement = `"${DELETED_USER_LABEL}"`;
+          const a = await tx
+            .update(schema.productAnalysis)
+            .set({ result: sql`regexp_replace(${schema.productAnalysis.result}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb` })
+            .where(sql`${schema.productAnalysis.result}::text ~* ${jsonValue}`)
+            .returning({ id: schema.productAnalysis.id });
+          analysesScrubbed += a.length;
+
+          const r = await tx
+            .update(schema.scanResults)
+            .set({ data: sql`regexp_replace(${schema.scanResults.data}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb` })
+            .where(sql`${schema.scanResults.data}::text ~* ${jsonValue}`)
+            .returning({ id: schema.scanResults.id });
+          scanResultsScrubbed += r.length;
+
+          // scan parameters (seller scans store the username) and human-readable scan names
+          const word = `(^|[^A-Za-z0-9._-])${escapeRegex(name)}($|[^A-Za-z0-9._-])`;
+          const s = await tx
+            .update(schema.scans)
+            .set({
+              params: sql`regexp_replace(${schema.scans.params}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb`,
+              name: sql`regexp_replace(${schema.scans.name}, ${word}, ${`\\1${DELETED_USER_LABEL}\\2`}, 'gi')`,
+            })
+            .where(sql`${schema.scans.params}::text ~* ${jsonValue} or ${schema.scans.name} ~* ${word}`)
+            .returning({ id: schema.scans.id });
+          scansScrubbed += s.length;
+        }
+      }
+
+      let sellersDeleted = 0;
+      if (sellers.length) {
+        const d = await tx.delete(schema.sellers).where(inArray(schema.sellers.id, sellers.map((s) => s.id))).returning({ id: schema.sellers.id });
+        sellersDeleted = d.length;
+      }
+
+      const byName = !!username && sellers.some((s) => s.sellerId.toLowerCase() === username);
+      const byId = !!userId && sellers.some((s) => s.ebayUserId === userId);
+      const matchedBy: DeletionResult["matchedBy"] = byName && byId ? "username+userId" : byName ? "username" : byId ? "userId" : "none";
+      return { matchedBy, sellersDeleted, listingsDeleted, analysesScrubbed, scanResultsScrubbed, scansScrubbed } satisfies DeletionResult;
+    });
+
+    await db
+      .update(schema.ebayAccountDeletions)
+      .set({ status: "processed", processedAt: new Date(), result, error: null })
+      .where(eq(schema.ebayAccountDeletions.notificationId, id));
+    return { status: "processed", result };
+  } catch (err) {
+    await db
+      .update(schema.ebayAccountDeletions)
+      .set({ status: "failed", error: (err instanceof Error ? err.message : "failed").slice(0, 300) })
+      .where(eq(schema.ebayAccountDeletions.notificationId, id))
+      .catch(() => {});
+    throw err;
+  }
+}

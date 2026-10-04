@@ -1,6 +1,6 @@
 import type { MarketplaceCode } from "@/lib/domain/types";
 import { DemoMarketplaceProvider } from "./demo/demoProviders";
-import { EbayBrowseProvider } from "./ebay/browseProvider";
+import { EbayProvider } from "./ebay/browseProvider";
 import { EbayInsightsSalesProvider } from "./ebay/insightsProvider";
 import type { EbayCredentials } from "./ebay/oauth";
 import type { MarketplaceProvider, SalesDataProvider } from "./types";
@@ -13,10 +13,15 @@ import type { MarketplaceProvider, SalesDataProvider } from "./types";
 
 export type { EbayCredentials };
 
-export function createEbayProvider(opts: { mode: "demo" | "live"; credentials?: EbayCredentials | null; marketplace: MarketplaceCode }): MarketplaceProvider {
+export function createEbayProvider(opts: {
+  mode: "demo" | "live";
+  credentials?: EbayCredentials | null;
+  marketplace: MarketplaceCode;
+  deliveryPostcode?: string | null;
+}): MarketplaceProvider {
   if (opts.mode === "demo") return new DemoMarketplaceProvider();
   if (!opts.credentials) throw new Error("eBay credentials required for live mode");
-  return new EbayBrowseProvider(opts.credentials, opts.marketplace);
+  return new EbayProvider(opts.credentials, opts.marketplace, { deliveryPostcode: opts.deliveryPostcode });
 }
 
 export function createEbayInsightsProvider(opts: { credentials: EbayCredentials | null; marketplace: MarketplaceCode; enabled: boolean }): SalesDataProvider | null {

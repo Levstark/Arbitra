@@ -1,0 +1,57 @@
+{
+  "itemId": "v1|176543210987|0",
+  "legacyItemId": "176543210987",
+  "title": "Kelvora KX-125A Atomic Wall Clock 12.5 Inch Radio Controlled Digital Display Black",
+  "shortDescription": "Self-setting radio-controlled wall clock with date and indoor temperature.",
+  "price": { "value": "34.99", "currency": "GBP" },
+  "categoryPath": "Home, Furniture & DIY|Clocks|Wall Clocks",
+  "categoryIdPath": "11700|3940|79643",
+  "categoryId": "79643",
+  "condition": "New",
+  "conditionId": "1000",
+  "itemLocation": { "city": "Birmingham", "postalCode": "B1***", "country": "GB" },
+  "image": { "imageUrl": "https://i.ebayimg.com/images/g/test0001/s-l1600.jpg" },
+  "additionalImages": [
+    { "imageUrl": "https://i.ebayimg.com/images/g/test0001b/s-l1600.jpg" },
+    { "imageUrl": "https://i.ebayimg.com/images/g/test0001c/s-l1600.jpg" }
+  ],
+  "brand": "Kelvora",
+  "color": "Black",
+  "mpn": "KX-125A",
+  "gtin": "5060123456783",
+  "itemCreationDate": "2025-11-02T10:15:44.000Z",
+  "seller": {
+    "username": "clockhub_uk",
+    "feedbackPercentage": "99.6",
+    "feedbackScore": 15832,
+    "sellerAccountType": "BUSINESS",
+    "userId": "u1TestSellerIdClockhub"
+  },
+  "estimatedAvailabilities": [
+    { "deliveryOptions": ["SHIP_TO_HOME"], "estimatedAvailabilityStatus": "IN_STOCK", "estimatedAvailableQuantity": 24, "estimatedSoldQuantity": 312 }
+  ],
+  "shippingOptions": [
+    { "shippingServiceCode": "Royal Mail Tracked 48", "type": "Standard Shipping", "shippingCost": { "value": "0.00", "currency": "GBP" }, "shippingCostType": "FIXED" },
+    { "shippingServiceCode": "Royal Mail Tracked 24", "type": "Expedited Shipping", "shippingCost": { "value": "2.99", "currency": "GBP" }, "shippingCostType": "FIXED" }
+  ],
+  "localizedAspects": [
+    { "type": "STRING", "name": "Brand", "value": "Kelvora" },
+    { "type": "STRING", "name": "Model", "value": "KX-125A" },
+    { "type": "STRING", "name": "MPN", "value": "KX-125A" },
+    { "type": "STRING", "name": "Colour", "value": "Black" },
+    { "type": "STRING", "name": "Display", "value": "Digital" },
+    { "type": "STRING", "name": "Power Source", "value": "Battery" },
+    { "type": "STRING", "name": "Dial Diameter", "value": "12.5 in" },
+    { "type": "STRING", "name": "EAN", "value": "5060123456783" }
+  ],
+  "product": {
+    "title": "Kelvora KX-125A Atomic Wall Clock",
+    "brand": "Kelvora",
+    "gtins": ["05060123456783"],
+    "mpns": ["KX-125A"]
+  },
+  "topRatedBuyingExperience": true,
+  "buyingOptions": ["FIXED_PRICE", "BEST_OFFER"],
+  "itemWebUrl": "https://www.ebay.co.uk/itm/176543210987",
+  "listingMarketplaceId": "EBAY_GB"
+}

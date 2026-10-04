@@ -7,7 +7,8 @@ import { createServerClient } from "@supabase/ssr";
  * session server-side before touching data.
  */
 
-const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/api/auth", "/api/health", "/api/inngest"];
+// /api/ebay/account-deletion is called by eBay itself and authenticates with a signed header instead.
+const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/api/auth", "/api/health", "/api/inngest", "/api/ebay/account-deletion"];
 const SESSION_COOKIE = "arbitra_session";
 
 function isPublic(pathname: string) {

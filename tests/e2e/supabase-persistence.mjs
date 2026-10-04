@@ -106,8 +106,10 @@ if (PHASE === "setup") {
   });
 
   await step("add to watchlist", async () => {
-    await page.getByRole("button", { name: "Save product" }).click();
-    await page.getByRole("button", { name: "Watching" }).waitFor({ timeout: 20000 });
+    // idempotent: test user A may already watch this demo product from an earlier run
+    const watching = page.getByRole("button", { name: "Watching" });
+    if (!(await watching.isVisible())) await page.getByRole("button", { name: "Save product" }).click();
+    await watching.waitFor({ timeout: 20000 });
   });
 
   await step("change a user setting (min profit → 4.5)", async () => {

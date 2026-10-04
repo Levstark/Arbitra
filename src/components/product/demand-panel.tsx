@@ -1,4 +1,4 @@
-import { SALES_WINDOWS } from "@/lib/domain/types";
+import { SALES_WINDOWS, SOLD_HISTORY_SOURCES } from "@/lib/domain/types";
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Metric } from "@/components/metrics/metric";
@@ -9,6 +9,8 @@ import { SalesPaceChart } from "./charts";
 export function DemandPanel({ result }: { result: AnalysisResult }) {
   const s = result.sales;
   const hasData = s.listingsWithData > 0;
+  // No official/imported sold history behind these numbers (demo pages carry their own DEMO banner).
+  const noSoldHistory = !result.isDemo && !SOLD_HISTORY_SOURCES.includes(s.source);
   return (
     <Card id="demand">
       <CardHeader>
@@ -24,6 +26,24 @@ export function DemandPanel({ result }: { result: AnalysisResult }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
+        {noSoldHistory && hasData ? (
+          <div className="rounded-lg border border-warn/40 bg-warn/5 p-3 text-sm">
+            <p className="font-semibold tracking-wide text-warn">HISTORICAL SALES DATA UNAVAILABLE</p>
+            <p className="mt-1 text-muted-foreground">
+              No connected source provides eBay&apos;s sold history. The figures below are{" "}
+              {s.source === "observed" ? (
+                <>
+                  <strong className="text-foreground">OBSERVED</strong> — changes in eBay&apos;s lifetime sold counter between our own repeated checks
+                </>
+              ) : (
+                <>
+                  <strong className="text-foreground">ESTIMATED</strong> — eBay&apos;s lifetime sold counter divided by listing age (average pace, low confidence)
+                </>
+              )}
+              , not reported sales.
+            </p>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
           <Metric label="Sales last 7 days" value={s.windows[7]} format={(v) => String(v)} size="lg" showSource={false} />
           <Metric label="Sales last 30 days" value={s.windows[30]} format={(v) => String(v)} size="lg" showSource={false} />
@@ -67,7 +87,8 @@ export function DemandPanel({ result }: { result: AnalysisResult }) {
           </div>
         ) : (
           <div className="rounded-lg border border-dashed p-5 text-sm text-muted-foreground">
-            <p className="font-medium text-foreground">Historical sold data is unavailable from the connected data provider.</p>
+            <p className="font-semibold tracking-wide text-foreground">HISTORICAL SALES DATA UNAVAILABLE</p>
+            <p className="mt-1">The connected data sources don&apos;t provide sold history for these listings, so no sales figures are shown (never zero-filled).</p>
             <p className="mt-1">
               Active competitor analysis is still available below. To add demand data: re-scan this product over several days (we record eBay&apos;s sold counters
               ourselves), import your own sold data as CSV in Settings, or connect the eBay Marketplace Insights API if eBay has approved your app.

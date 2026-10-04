@@ -107,6 +107,7 @@ export function subjectFromProduct(p: SourceProduct): MatchSubject {
     gtin: p.gtin,
     color: p.specs["Colour"] ?? p.specs["Color"] ?? null,
     size: p.specs["Size"] ?? null,
+    material: p.specs["Material"] ?? null,
     aspects: p.specs,
     condition: "new",
   };
@@ -118,8 +119,10 @@ export function subjectFromListing(l: MarketplaceListing): MatchSubject {
     brand: l.brand,
     mpn: l.mpn,
     gtin: l.gtin,
+    gtins: l.gtins ?? null,
     color: l.color,
     size: l.size,
+    material: l.material ?? null,
     aspects: l.aspects,
     condition: l.condition,
   };

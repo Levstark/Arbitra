@@ -94,6 +94,8 @@ export interface MarketplaceProvider {
   search(query: string, options?: MarketplaceSearchOptions): Promise<MarketplaceSearchResult>;
   /** Full item detail (brand, MPN, GTIN, item specifics, lifetime sold quantity). */
   getListing(listingId: string): Promise<MarketplaceListing | null>;
+  /** Batch item detail when the provider supports it (eBay getItems: ≤ 20 per call). Missing items are absent. */
+  getListings?(listingIds: string[]): Promise<Map<string, MarketplaceListing>>;
   /** Active listings from one seller. Some providers need a keyword or category to scope the search. */
   searchBySeller(
     username: string,

@@ -86,12 +86,12 @@ export class EbayInsightsSalesProvider implements SalesDataProvider {
       let any = false;
       for (const w of windows) {
         const s = perWindow.get(w)?.get(l.listingId);
-        if (s) {
+        // Only quantities eBay actually reports are used. A listing missing from a window's results is
+        // "no data", not zero sales (the keyword query may simply not have covered it).
+        if (s && typeof s.totalSoldQuantity === "number" && s.totalSoldQuantity >= 0) {
           any = true;
-          ws[w] = s.totalSoldQuantity ?? 0;
+          ws[w] = s.totalSoldQuantity;
           if (s.lastSoldDate && (!last || s.lastSoldDate > last)) last = s.lastSoldDate;
-        } else if ((perWindow.get(w)?.size ?? 200) < 200) {
-          ws[w] = 0; // complete (untruncated) results for this window didn't include the listing
         }
       }
       if (any) {

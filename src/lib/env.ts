@@ -40,6 +40,15 @@ const schema = z.object({
   EBAY_CLIENT_SECRET: z.string().optional(),
   EBAY_ENVIRONMENT: z.enum(["production", "sandbox"]).default("production"),
   EBAY_MARKETPLACE_INSIGHTS_ENABLED: bool(false),
+  /** Optional UK postcode used in X-EBAY-C-ENDUSERCTX for more accurate postage costs. */
+  EBAY_DELIVERY_POSTCODE: z.string().max(12).optional(),
+  /** Marketplace Account Deletion notifications (required by eBay before production keys work). */
+  EBAY_DELETION_VERIFICATION_TOKEN: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{32,80}$/, "must be 32–80 characters: letters, digits, underscore or hyphen")
+    .optional(),
+  /** The exact public HTTPS URL registered with eBay, e.g. https://arbitra.example.com/api/ebay/account-deletion */
+  EBAY_DELETION_ENDPOINT_URL: z.string().url().optional(),
 
   // Amazon
   AMAZON_CREATORS_CREDENTIAL_ID: z.string().optional(),

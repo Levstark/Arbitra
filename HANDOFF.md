@@ -1,9 +1,58 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 4 Oct 2026 (session 5, Production Phase 2). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 4 Oct 2026 (session 6, Production Phase 2, Milestone B pre-approval). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 6 — Milestone B: eBay UK integration, built and mock-tested (NOT live-tested)
+The user's **eBay Developers Program account is pending approval**, so nothing has called eBay. Everything that doesn't need credentials is built and tested against mocked responses shaped like eBay's official OpenAPI contracts (Browse v1.20.4, OAuth, Notification API). **Don't claim live eBay works until the steps under "After eBay approval" pass.** No scraping, no approval workarounds, and seller data stays (the user chose the Marketplace Account Deletion route, option b).
+
+- **Provider architecture** (`src/lib/providers/ebay/`):
+  - `config.ts`: production/sandbox hosts (`api.ebay.com` / `api.sandbox.ebay.com`), marketplace table (EBAY_GB = GBP, en-GB, ebay.co.uk; plus US/DE/FR/IT/ES/CA/AU), `X-EBAY-C-ENDUSERCTX` builder, Browse limits (limit ≤200, offset ≤9999, ≤10,000 results, getItems ≤20 ids).
+  - `oauth.ts`: client-credentials app token. Cached per environment + client id + scope, refreshed 5 min before expiry, concurrent callers share one request, `invalidateEbayToken` on 401. Refuses to call eBay without keys (`NOT_CONFIGURED`).
+  - `http.ts`: one fetch wrapper for every eBay call. Timeouts, retries on network/500/502/503/504 with jittered backoff, a short `Retry-After` wait on 429 (otherwise `RATE_LIMITED` plus a fail-fast window), error mapping (400/401/403/404, OAuth `invalid_client`/`invalid_scope`) keeping eBay's `errorId`. Secrets never appear in messages.
+  - `client.ts`: adds the Bearer token, `X-EBAY-C-MARKETPLACE-ID`, `X-EBAY-C-ENDUSERCTX` (country=GB, optional postcode) and `Accept-Language`. Retries once with a new token after a 401.
+  - `parse.ts`: summary/detail → `MarketplaceListing`. Price and the cheapest stated shipping (null when unknown, never 0), condition ids, GTINs (item, product, EAN/UPC/ISBN aspects), MPN, brand, colour, size, material, images, category path, item location, ePID, seller username/feedback/userId, `estimatedSoldQuantity` (lifetime counter only). "Does not apply"/"N/A" become null; "Unbranded" is kept so the matcher can cap it.
+  - `browseProvider.ts` (`EbayProvider`): keyword search, GTIN search (checksum-validated; never combined with `q`), filters (new, fixed price, deliveryCountry GB, price range + currency, sellers, item location), pagination (`searchPages`), `getListing`, batched `getListings` (20 per call), Taxonomy categories, seller search, health. Caches: search 10 min, item 30 min, categories 24 h.
+  - `health.ts`: per-environment status (ok/degraded/rate_limited/auth_error/access_denied/down), calls today, token requests today. `GET /api/providers/health` (signed-in only) reports it without secrets; Settings → Data sources shows a "Status:" line.
+  - Registry/env: `EBAY_ENVIRONMENT` switches sandbox ↔ production; new optional `EBAY_DELIVERY_POSTCODE`.
+- **Matching** (`src/lib/domain/matcher.ts`): any shared GTIN ⇒ EXACT; explicit material conflict caps at 65, explicit apparel-size conflict caps at 50; tiers unchanged (EXACT ≥90, HIGH 75–89, LIKELY 60–74, SIMILAR 40–59, LOW <40). `productMatcher.ts` enriches top candidates with one batched getItems call.
+- **Sold-data rules:**
+  - Every number is labelled REAL / OBSERVED / ESTIMATED / DEMO / UNAVAILABLE (`dataKind()` in `domain/types.ts`; shown in the source-badge tooltip).
+  - Only Marketplace Insights or CSV imports count as historical sales (`SOLD_HISTORY_SOURCES`). Otherwise the demand panel shows **HISTORICAL SALES DATA UNAVAILABLE** and explains OBSERVED vs ESTIMATED.
+  - Snapshots no longer invent a last-sold timestamp; Insights rows without a numeric quantity are dropped, never zero. Live mode never falls back to demo data.
+- **Marketplace Account Deletion compliance:**
+  - Route `src/app/api/ebay/account-deletion/route.ts` (public in `src/proxy.ts`):
+    - GET answers `challenge_code` with `{"challengeResponse": sha256(code + token + endpoint)}`; 503 until `EBAY_DELETION_VERIFICATION_TOKEN` and `EBAY_DELETION_ENDPOINT_URL` are set.
+    - POST verifies `X-EBAY-SIGNATURE` (ECDSA, key from the Notification API `public_key/{kid}`, cached 1 h) → 412 if missing/invalid; 64 KB body limit; 204 on success or duplicate, 500 on failure so eBay retries.
+  - `src/lib/services/ebay-account-deletion-service.ts`: in one transaction, deletes the seller (matched by username or immutable userId) and their listings (snapshots/matches cascade), and replaces the username with `[deleted eBay user]` in saved analyses, scans and scan results. Idempotent per notification id; failures are recorded and retried. Logs contain no personal data.
+  - Migration `drizzle/0004_ebay_seller_ids_and_deletion_log.sql`: `sellers.ebay_user_id` + index, and the `ebay_account_deletions` log (no user identifiers stored; RLS on, no anon/authenticated access).
+- **Tests:** 139 unit tests (50 earlier + 89 new): `ebay-oauth-http`, `ebay-provider`, `ebay-matching`, `ebay-notifications`, `ebay-account-deletion`, `ebay-account-deletion-route`, `sold-data-rules`, `live-pipeline-offline`. Synthetic fixtures are in `tests/fixtures/ebay/` and helpers in `tests/helpers/` (mock fetch router, ECDSA notification signer, in-memory PGlite with migrations).
+- **Verified (session 6, Cowork VM against Supabase, mocked eBay only):**
+  - Checks: typecheck, lint, **139/139 unit tests**, `next build`.
+  - Migration 0004 applied to Supabase: 5 migrations recorded, `sellers.ebay_user_id` exists, `ebay_account_deletions` has RLS on and no anon/authenticated access. The advisors show nothing new beyond the expected "RLS enabled, no policy" INFO on server-only tables.
+  - Supabase persistence e2e still **20/20** (setup 7, verify after restart 6, isolation 7). The setup "add to watchlist" step is now idempotent when the test user already watches the product.
+  - Running server: `/api/ebay/account-deletion` gives GET 503 (unconfigured) and POST 412 (unsigned); `/api/providers/health` gives 401 when signed out.
+  - **Live eBay: NOT tested; developer account pending approval.**
+- **The "hanging" command in session 6:** a HANDOFF.md edit that the user interrupted before it ran. Nothing was stuck; the turn was simply long. Later steps are kept short.
+
+#### After eBay approval — exactly what remains
+1. **Sandbox keys** (developer.ebay.com → Hi <name> → Application Keys → Sandbox → Create a keyset). Put them in `~/Desktop/arbitra/.env.local` (never in chat):
+   - `EBAY_CLIENT_ID=` App ID (Client ID)
+   - `EBAY_CLIENT_SECRET=` Cert ID (Client Secret)
+   - `EBAY_ENVIRONMENT=sandbox`
+
+   Sandbox needs no deletion endpoint. Then, from the Cowork VM: token, keyword search, GTIN search, getItem/getItems, pagination, error handling. Fix any field-mapping gaps in `parse.ts` (sandbox data is sparse and synthetic).
+2. **Production keys** need the deletion endpoint first, which needs a public HTTPS deployment (not started; deployment is a later milestone). On the deployed server set:
+   - `EBAY_DELETION_VERIFICATION_TOKEN`: 32–80 characters, `A–Z a–z 0–9 _ -`
+   - `EBAY_DELETION_ENDPOINT_URL`: `https://<domain>/api/ebay/account-deletion`, exactly as entered in eBay
+
+   Then, in the portal, go to Alerts & Notifications → Marketplace Account Deletion: enter an email, the endpoint and the token, Save (eBay sends the challenge GET), then "Send Test Notification" (expect 204 in the server log).
+3. Production keyset into `.env.local`/the host with `EBAY_ENVIRONMENT=production`. Optionally set `EBAY_DELIVERY_POSTCODE`. Run migration 0004 on any new database.
+4. **Real EBAY_GB test:** analyse a real amazon.co.uk product. Check prices/shipping in GBP, seller data, GTIN/keyword matches, the HISTORICAL SALES DATA UNAVAILABLE banner, `/api/providers/health`. Then commit **"Real eBay UK marketplace integration"**.
+5. Optional: apply for Marketplace Insights (Limited Release) for real sold history. Its field names are unverified and the contract isn't public; set `EBAY_MARKETPLACE_INSIGHTS_ENABLED=true` only if eBay grants it.
+6. Remove the e2e test users from Supabase when testing is finished (see Milestone A notes).
 
 ### Session 5 — Milestone A: production Supabase persistence + auth (DONE, committed)
-Commit **"Production Supabase persistence and auth"** on top of tag `phase1-mvp-baseline`. Milestone B (real eBay UK data) comes next.
+Commit **"Production Supabase persistence and auth"** on top of tag `phase1-mvp-baseline`. Milestone B (eBay UK) follows in session 6, above.
 - **Supabase project:** `arbitra`, ref `wifgrmqucsjjdbgisabn`, London (eu-west-2), Free plan, org "Levstark's Org". It's the **only** project; don't create another without asking.
   - URL: https://wifgrmqucsjjdbgisabn.supabase.co
 - **`.env.local` on the Mac** (never committed):
@@ -260,10 +309,9 @@ Nothing. Session 2 hit its usage limit right after extracting the project into `
 
 1. ~~Playwright UI run: 9 steps failed~~ **Resolved in session 3.** It was a test-script bug: `text=ANALYSE PRODUCT` matched the top-bar link. The e2e now uses `main form button[type=submit]` and passes 40/40 on dev and production.
 2. **Untested against real services** (no credentials in this session):
-   - eBay Browse API + OAuth (`src/lib/providers/ebay/*`)
+   - eBay Browse API + OAuth + account-deletion endpoint (`src/lib/providers/ebay/*`). Mock-tested only; developer account pending approval (session 6).
    - Amazon Creators API and Keepa adapters
    - eBay Marketplace Insights adapter. eBay's docs pages for it couldn't be read, so its field names (`itemSales[].itemId`, `lastSoldDate`, `totalSoldQuantity`) come from prior knowledge and are marked "verify" in the code.
-   - Supabase Auth and Postgres
    - Inngest runner (`JOB_RUNNER=inngest`)
 3. Each demo seller has only about 10 listings, so seller research in demo mode shows few rows. It's cosmetic; more filler listings could be added in `src/lib/providers/demo/generator.ts`.
 4. The burst rate limiter is in memory (per instance). The hourly quota is stored in the database. Use Upstash or a similar shared store if deploying multiple instances.
@@ -281,7 +329,7 @@ Phase 1 features are all implemented. Before calling it done:
 - [x] Copy the project to the Mac (`~/Desktop/arbitra`).
 - [x] **On the Mac:** `npm install && npm run dev` works, and the app is running at http://localhost:3000 (session 4).
 - [x] Git baseline: commit "Stable Phase 1 MVP before production integrations", tag `phase1-mvp-baseline` (session 4).
-- [ ] With the user's free eBay developer keys, test the live Browse flow (Settings → Data sources → Connect eBay). Fix any field-mapping issues in `browseProvider.ts`.
+- [ ] Live eBay test: blocked until the user's eBay developer account is approved. The integration is built and mock-tested (session 6); follow "After eBay approval" at the top of this file.
 - [x] Supabase project created, `DATABASE_URL` set, migrations applied and `AUTH_MODE=supabase` tested (session 5, Milestone A).
 
 Phase 2 is already built and working in demo: scanner with background jobs, seller research, discover, price-history snapshots, watchlist alerts and CSV import. Phase 3 is partly built: Exact Product Match, Alternative Product Finder, and AI explanation (Claude via `ANTHROPIC_API_KEY`, falling back to a rule-based summary). Not started: the browser extension.
@@ -306,7 +354,7 @@ With no eBay keys you get clearly labelled **DEMO DATA**. Try the sample-product
 ```bash
 npm run typecheck     # tsc --noEmit
 npm run lint          # eslint .
-npm test              # vitest run (50 tests)
+npm test              # vitest run (139 tests, incl. mocked eBay)
 BASE_URL=http://localhost:3000 node tests/e2e/ui-flow.mjs   # UI e2e (needs Playwright; PLAYWRIGHT_MODULE=… if not resolvable)
 npm run build         # next build
 # production start requires secrets (the server refuses to boot without them):
@@ -321,7 +369,8 @@ npm run db:migrate    # apply migrations (DATABASE_URL → Postgres/Supabase, ot
 None are needed for local demo use. See `.env.example` for the full annotated list.
 - **Required in production:** `SESSION_SECRET` (32+ characters, local auth) and `ENCRYPTION_KEY` (base64 32 bytes).
 - **For live data:**
-  - eBay: `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_ENVIRONMENT`. These can be entered in Settings instead; they're stored encrypted.
+  - eBay: `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_ENVIRONMENT` (sandbox/production). These can be entered in Settings instead; they're stored encrypted. Optional `EBAY_DELIVERY_POSTCODE`.
+  - eBay production compliance: `EBAY_DELETION_VERIFICATION_TOKEN`, `EBAY_DELETION_ENDPOINT_URL` (see Milestone B).
 - **Optional:**
   - Amazon: `AMAZON_CREATORS_CREDENTIAL_ID`, `_SECRET`, `_VERSION` (3.2 for UK/EU) and `AMAZON_ASSOCIATE_TAG`, **or** `KEEPA_API_KEY`. Without either, the user enters Amazon details manually, labelled "User supplied".
   - eBay sold data: `EBAY_MARKETPLACE_INSIGHTS_ENABLED=true`, only if eBay approves the app.

@@ -24,15 +24,20 @@ Open http://localhost:3000, create a local account, then go to **Analyse Product
 
 ### Use real data
 
-1. Create a free eBay developer account (developer.ebay.com), then go to **Application Keys** and copy your **Production** App ID and Cert ID.
-2. In Arbitra, open **Settings → Data sources → eBay Browse API → Connect**. Keys are stored encrypted. Alternatively, set `EBAY_CLIENT_ID` and `EBAY_CLIENT_SECRET` in `.env.local`.
+1. Create a free eBay developer account (developer.ebay.com). Once eBay approves it, open **Application Keysets** and copy the App ID (Client ID) and Cert ID (Client Secret) of the **Sandbox** or **Production** keyset.
+2. Set `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET` and `EBAY_ENVIRONMENT` (`sandbox` or `production`, matching the keys) in `.env.local`, or use **Settings → Data sources → eBay Browse API → Connect** (stored encrypted).
+   - **Production keys only work after eBay's Marketplace Account Deletion requirement is met.** Arbitra stores seller information, so it uses the proper notification route rather than the "not persisting eBay data" exemption:
+     1. Deploy the app on a public HTTPS address.
+     2. Set `EBAY_DELETION_VERIFICATION_TOKEN` (32–80 characters) and `EBAY_DELETION_ENDPOINT_URL=https://<your-domain>/api/ebay/account-deletion`.
+     3. Enter the same URL and token in the eBay portal under **Alerts & Notifications**.
+   - The endpoint answers eBay's challenge, verifies every notification's signature (ECDSA, eBay public key), and deletes that eBay user's data (seller row, listings, and their username inside saved analyses and scans). It's idempotent and logs no personal data.
 3. For Amazon product data, connect the **Amazon Creators API** (requires an Associates account with qualifying sales) or **Keepa** (paid). Without either, you type the Amazon details in yourself, and those values are labelled "User supplied". eBay data is still fetched automatically.
 
 ## What data is (and isn't) available legitimately
 
 | Data | Source | Notes |
 |---|---|---|
-| Active eBay listings, prices, sellers, feedback, item specifics | eBay **Browse API** (official, free) | 5,000 calls/day by default |
+| Active eBay listings, prices, postage, condition, category, images, sellers, feedback, item specifics, barcodes | eBay **Browse API** (official, free) | 5,000 calls/day by default; app tokens are cached (≈1,000 token requests/day allowed) |
 | Sold history per period | eBay **Marketplace Insights API** | Limited release; only works if eBay approves your app |
 | Sold counts over time | **Our own observations** | Each scan records eBay's lifetime sold counter; repeat scans turn this into real sales per period |
 | Rough sales pace | Lifetime sold ÷ listing age | Shown as **Estimated**, low confidence, no trend |

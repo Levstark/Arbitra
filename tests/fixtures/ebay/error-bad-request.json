@@ -1,0 +1,1 @@
+{ "errors": [{ "errorId": 12001, "domain": "API_BROWSE", "category": "REQUEST", "message": "The call must have a valid 'q', 'category_ids', 'epid' or 'gtin' query parameter." }] }

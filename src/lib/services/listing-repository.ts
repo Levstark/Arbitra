@@ -14,11 +14,13 @@ export async function upsertListings(db: Db, listings: MarketplaceListing[]): Pr
   // sellers
   const sellerRows = new Map<string, typeof schema.sellers.$inferInsert>();
   for (const l of listings) {
+    if (!l.seller.username) continue; // the marketplace didn't say who sells it — don't invent a seller row
     const key = `${l.marketplace}:${l.seller.username.toLowerCase()}`;
     sellerRows.set(key, {
       marketplace: l.marketplace,
       sellerId: l.seller.username.toLowerCase(),
       username: l.seller.username,
+      ebayUserId: l.seller.userId ?? sellerRows.get(key)?.ebayUserId ?? null,
       feedbackScore: l.seller.feedbackScore,
       feedbackPercentage: l.seller.feedbackPercentage,
       topRated: l.seller.topRated,
@@ -40,6 +42,7 @@ export async function upsertListings(db: Db, listings: MarketplaceListing[]): Pr
           feedbackPercentage: sql`excluded.feedback_percentage`,
           topRated: sql`excluded.top_rated`,
           accountType: sql`excluded.account_type`,
+          ebayUserId: sql`coalesce(excluded.ebay_user_id, ${schema.sellers.ebayUserId})`,
           dataSource: sql`excluded.data_source`,
           updatedAt: now,
         },
@@ -56,7 +59,7 @@ export async function upsertListings(db: Db, listings: MarketplaceListing[]): Pr
           marketplace: l.marketplace,
           listingId: l.listingId,
           legacyItemId: l.legacyItemId,
-          sellerId: l.seller.username.toLowerCase(),
+          sellerId: l.seller.username ? l.seller.username.toLowerCase() : null,
           title: l.title,
           price: Number.isFinite(l.price) ? l.price : null,
           shipping: l.shipping,
