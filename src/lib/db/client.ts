@@ -1,0 +1,74 @@
+import "server-only";
+import path from "node:path";
+import fs from "node:fs";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { env } from "@/lib/env";
+import * as schema from "./schema";
+
+/**
+ * Database client.
+ *
+ *  - DATABASE_URL set  → PostgreSQL via postgres.js (Supabase in production).
+ *                        Run `npm run db:migrate` to apply migrations.
+ *  - DATABASE_URL unset → embedded PostgreSQL (PGlite) stored in .data/pglite.
+ *                        Migrations are applied automatically on first use, so
+ *                        the app runs locally with zero setup.
+ *
+ * Both speak the same Postgres dialect and use the same migration files.
+ */
+
+export type Db = PostgresJsDatabase<typeof schema>;
+
+type GlobalDb = { db?: Db; ready?: Promise<Db>; kind?: "postgres" | "pglite" };
+const g = globalThis as unknown as { __arbitraDb?: GlobalDb };
+g.__arbitraDb ??= {};
+const state = g.__arbitraDb;
+
+export function migrationsFolder(): string {
+  return path.join(process.cwd(), "drizzle");
+}
+
+async function createPostgres(url: string): Promise<Db> {
+  const { default: postgres } = await import("postgres");
+  const { drizzle } = await import("drizzle-orm/postgres-js");
+  // prepare:false keeps us compatible with Supabase's transaction pooler (port 6543).
+  const client = postgres(url, { prepare: false, max: 5, idle_timeout: 20 });
+  state.kind = "postgres";
+  return drizzle(client, { schema });
+}
+
+async function createPglite(dir: string): Promise<Db> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  const dataDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), dir);
+  fs.mkdirSync(dataDir, { recursive: true });
+  const client = new PGlite(dataDir);
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder: migrationsFolder() });
+  state.kind = "pglite";
+  return db as unknown as Db;
+}
+
+export async function getDb(): Promise<Db> {
+  if (state.db) return state.db;
+  if (!state.ready) {
+    const e = env();
+    state.ready = (e.DATABASE_URL ? createPostgres(e.DATABASE_URL) : createPglite(e.PGLITE_DATA_DIR))
+      .then((db) => {
+        state.db = db;
+        return db;
+      })
+      .catch((err) => {
+        state.ready = undefined;
+        throw err;
+      });
+  }
+  return state.ready;
+}
+
+export function dbKind(): "postgres" | "pglite" | undefined {
+  return state.kind;
+}
+
+export { schema };

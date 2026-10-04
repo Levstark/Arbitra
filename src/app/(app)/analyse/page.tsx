@@ -1,0 +1,54 @@
+import { requireUser } from "@/lib/auth/session";
+import { getUserContext, providersFor } from "@/lib/services/settings-service";
+import { getHistory } from "@/lib/services/reports-service";
+import { DEMO_CATALOG } from "@/lib/providers/demo/catalog";
+import { PageHeader } from "@/components/common/page-header";
+import { AnalyseForm } from "@/components/product/analyse-form";
+import { AnalysisList } from "@/components/product/analysis-list";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Analyse Product" };
+
+const DEMO_NAMES: Record<string, string> = {
+  B0DEMO0001: "Atomic wall clock",
+  B0DEMO0002: "Portable desk fan",
+  B0DEMO0003: "Halloween ghost",
+  B0DEMO0004: "Bath towels 4-pack",
+  B0DEMO0005: "LED strip lights",
+  B0DEMO0008: "Desk organiser",
+  B0DEMO0010: "Grooming glove",
+};
+
+export default async function AnalysePage({ searchParams }: { searchParams: Promise<{ url?: string }> }) {
+  const user = await requireUser();
+  const { url } = await searchParams;
+  const ctx = await getUserContext(user.id);
+  let mode: "demo" | "live" | "unavailable" = "unavailable";
+  try {
+    mode = providersFor(ctx).mode;
+  } catch {
+    // banner in the layout explains
+  }
+  const demoProducts = mode === "demo" ? DEMO_CATALOG.filter((a) => DEMO_NAMES[a.asin]).map((a) => ({ asin: a.asin, name: DEMO_NAMES[a.asin] })) : [];
+  const recent = (await getHistory(user.id)).flatMap((g) => g.items).slice(0, 8);
+  return (
+    <div className="mx-auto max-w-4xl space-y-8">
+      <PageHeader
+        title="Product Analyser"
+        description="Paste an Amazon product link. We find matching eBay listings, separate exact matches from variations, and score demand, competition, profit and risk — showing where every number comes from."
+      />
+      <AnalyseForm demoProducts={demoProducts} initialUrl={url} />
+      {recent.length ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Recent analyses</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <AnalysisList items={recent} currency={ctx.settings.currency} />
+          </CardContent>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

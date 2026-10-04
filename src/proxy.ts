@@ -1,0 +1,58 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createServerClient } from "@supabase/ssr";
+
+/**
+ * Route protection (Next.js 16 "proxy", formerly middleware).
+ * This is a fast first gate only: every page and API route re-validates the
+ * session server-side before touching data.
+ */
+
+const PUBLIC_PATHS = ["/login", "/signup", "/api/auth", "/api/health", "/api/inngest"];
+const SESSION_COOKIE = "arbitra_session";
+
+function isPublic(pathname: string) {
+  return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+function deny(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: { code: "UNAUTHENTICATED", message: "Please sign in to continue.", details: null } }, { status: 401 });
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = request.nextUrl.pathname === "/" ? "" : `?next=${encodeURIComponent(request.nextUrl.pathname + request.nextUrl.search)}`;
+  return NextResponse.redirect(url);
+}
+
+export async function proxy(request: NextRequest) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const useSupabase = process.env.AUTH_MODE === "supabase" || (!process.env.AUTH_MODE && supabaseUrl && supabaseKey);
+
+  if (!useSupabase) {
+    if (isPublic(request.nextUrl.pathname)) return NextResponse.next();
+    return request.cookies.get(SESSION_COOKIE)?.value ? NextResponse.next() : deny(request);
+  }
+
+  // Supabase: refresh the auth session cookies on every request (per Supabase SSR guide).
+  let response = NextResponse.next({ request });
+  const supabase = createServerClient(supabaseUrl!, supabaseKey!, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+        response = NextResponse.next({ request });
+        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+      },
+    },
+  });
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims && !isPublic(request.nextUrl.pathname)) return deny(request);
+  return response;
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+};
