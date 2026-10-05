@@ -17,6 +17,7 @@ const TONE: Record<EvidenceBadge, "good" | "info" | "ok" | "excellent" | "muted"
   USER_SUPPLIED: "default",
   DEMO_DATA: "excellent",
   INFERRED: "warn",
+  DIRECTLY_OBSERVED: "info",
   MARKETPLACE_API: "info",
 };
 

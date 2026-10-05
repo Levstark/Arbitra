@@ -123,6 +123,8 @@ export function providerReliability(source: DataSource | null | undefined): numb
       return 0.85; // eBay's own research data, transcribed by the user
     case "supplier_observation":
       return 0.8;
+    case "browser_observed":
+      return 0.75; // visible page data the user captured — not an API
     case "google_trends":
       return 0.6; // search interest only — never sales
     case "user":

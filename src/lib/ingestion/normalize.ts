@@ -357,7 +357,9 @@ export function normalizeResearchRow(row: string[], rowNo: number, map: Record<s
   const filled = metrics.filter((x) => x !== null).length;
   if (!filled) return { record: null, issues: [...issues, issue(rowNo, "MISSING_REQUIRED", `No Product Research values for "${query}"`)] };
   rec.provenance = provenance(ctx, rowNo, observedAt, filled / metrics.length);
-  rec.dedupeKey = dedupeKey("product_research", [query, rec.marketplace, rec.periodLabel ?? rec.periodDays, observedAt.slice(0, 10), rec.avgSoldPrice, rec.totalSold, rec.sellThroughPct, rec.sellerCount]);
+  // The linked product is part of the identity: the same figures deliberately linked to another product are a new
+  // observation; re-importing the same unlinked file stays a duplicate (key unchanged when nothing is linked).
+  rec.dedupeKey = dedupeKey("product_research", [query, rec.marketplace, rec.periodLabel ?? rec.periodDays, observedAt.slice(0, 10), rec.avgSoldPrice, rec.totalSold, rec.sellThroughPct, rec.sellerCount, ...(ctx.productId ? [ctx.productId] : [])]);
   return { record: rec, issues };
 }
 

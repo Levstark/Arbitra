@@ -59,6 +59,8 @@ export function observationFromAnalysis(args: {
     researchAvgSoldPrice: ev?.research?.avgSoldPrice ?? null,
     searchInterest: ev?.trend?.latestValue ?? null,
     stockStatus: ev?.supplier?.stockStatus ?? null,
+    reviewRating: ev?.reviews?.averageRating ?? (r.product.rating.source === "browser_observed" ? r.product.rating.value : null),
+    reviewCount: ev?.reviews?.reviewCount ?? (r.product.reviewCount.source === "browser_observed" ? r.product.reviewCount.value : null),
     evidenceSources: intel.evidenceBadges,
     trigger: args.trigger ?? "analysis",
   };

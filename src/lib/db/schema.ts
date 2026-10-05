@@ -408,6 +408,9 @@ export const productObservations = pgTable("product_observations", {
   /** analysis | import — what created the observation. */
   trigger: text("trigger").notNull().default("analysis"),
   importId: uuid("import_id").references(() => dataImports.id, { onDelete: "set null" }),
+  // Browser Companion (0007): review strength observed on the product page.
+  reviewRating: numeric("review_rating", { precision: 3, scale: 2, mode: "number" }),
+  reviewCount: integer("review_count"),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [
   index("product_obs_product_time_idx").on(t.productId, t.observedAt),
@@ -417,7 +420,7 @@ export const productObservations = pgTable("product_observations", {
   check("product_obs_trigger_check", sql`${t.trigger} in ('analysis', 'import')`),
   check(
     "product_obs_imported_check",
-    sql`(${t.sellThroughPct} is null or ${t.sellThroughPct} between 0 and 9999) and (${t.researchSellerCount} is null or ${t.researchSellerCount} >= 0) and (${t.researchAvgSoldPrice} is null or ${t.researchAvgSoldPrice} >= 0) and (${t.searchInterest} is null or ${t.searchInterest} between 0 and 100)`,
+    sql`(${t.sellThroughPct} is null or ${t.sellThroughPct} between 0 and 9999) and (${t.researchSellerCount} is null or ${t.researchSellerCount} >= 0) and (${t.researchAvgSoldPrice} is null or ${t.researchAvgSoldPrice} >= 0) and (${t.searchInterest} is null or ${t.searchInterest} between 0 and 100) and (${t.reviewRating} is null or ${t.reviewRating} between 0 and 5) and (${t.reviewCount} is null or ${t.reviewCount} >= 0)`,
   ),
   check(
     "product_obs_scores_check",
@@ -706,6 +709,124 @@ export const trendObservations = pgTable("trend_observations", {
   index("trend_obs_product_time_idx").on(t.productId, t.observedAt),
   check("trend_obs_direction_check", sql`${t.direction} in ('rising', 'falling', 'flat', 'insufficient')`),
   check("trend_obs_latest_check", sql`${t.latestValue} is null or ${t.latestValue} between 0 and 100`),
+]);
+
+// ---------------------------------------------------------------------------
+// Browser Companion (0007): user-initiated captures from pages the user is viewing
+// ---------------------------------------------------------------------------
+//
+// Browser-observed data is NEVER labelled as marketplace API data. Every capture keeps its
+// source URL/domain, capture method, adapter, per-field origin (observed / user supplied /
+// inferred) and the fields that weren't available.
+
+/** Personal capture tokens for the browser extension (only a SHA-256 hash is stored). */
+export const companionTokens = pgTable("companion_tokens", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  /** First characters of the token, shown so the user can recognise it. */
+  tokenPrefix: text("token_prefix").notNull(),
+  /** Only "capture" exists: tokens can send captures and nothing else. */
+  scopes: jsonb("scopes").notNull().default(["capture"]),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  lastUsedAt: ts("last_used_at"),
+  expiresAt: ts("expires_at"),
+  revokedAt: ts("revoked_at"),
+}, (t) => [uniqueIndex("companion_tokens_hash_key").on(t.tokenHash), index("companion_tokens_user_idx").on(t.userId)]);
+
+/** Capture history: one row per accepted capture (idempotent per client capture id). */
+export const companionCaptures = pgTable("companion_captures", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  captureId: uuid("capture_id").notNull(),
+  dedupeKey: text("dedupe_key").notNull(),
+  sourceUrl: text("source_url").notNull(),
+  sourceDomain: text("source_domain").notNull(),
+  pageTitle: text("page_title"),
+  adapter: text("adapter").notNull(),
+  adapterVersion: integer("adapter_version").notNull(),
+  pageType: text("page_type").notNull(),
+  captureMethod: text("capture_method").notNull(),
+  provenanceCategory: text("provenance_category").notNull(),
+  capturedAt: ts("captured_at").notNull(),
+  receivedAt: ts("received_at").notNull().defaultNow(),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "set null" }),
+  tokenId: uuid("token_id").references(() => companionTokens.id, { onDelete: "set null" }),
+  /** The validated, privacy-filtered capture (product / listing / reviews / supplier / trend). */
+  payload: jsonb("payload").notNull(),
+  fieldOrigins: jsonb("field_origins").notNull().default({}),
+  unavailable: jsonb("unavailable").notNull().default([]),
+  confidence: real("confidence").notNull(),
+  /** saved | duplicate (same page, same values, same day). */
+  status: text("status").notNull().default("saved"),
+}, (t) => [
+  uniqueIndex("companion_captures_user_capture_key").on(t.userId, t.captureId),
+  index("companion_captures_user_dedupe_idx").on(t.userId, t.dedupeKey),
+  index("companion_captures_user_time_idx").on(t.userId, t.receivedAt),
+  index("companion_captures_product_time_idx").on(t.productId, t.capturedAt),
+  check("companion_captures_page_type_check", sql`${t.pageType} in ('product', 'listing', 'reviews', 'supplier', 'trend', 'generic')`),
+  check("companion_captures_method_check", sql`${t.captureMethod} in ('page_adapter', 'user_selection', 'manual_entry', 'paste')`),
+  check("companion_captures_category_check", sql`${t.provenanceCategory} in ('DIRECTLY_OBSERVED', 'USER_SUPPLIED')`),
+  check("companion_captures_status_check", sql`${t.status} in ('saved', 'duplicate')`),
+  check("companion_captures_confidence_check", sql`${t.confidence} between 0 and 1`),
+]);
+
+/** Review strength seen on a product / review page (summary + user-chosen excerpts, no reviewer names). */
+export const reviewObservations = pgTable("review_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  captureRowId: uuid("capture_row_id").notNull().references(() => companionCaptures.id, { onDelete: "cascade" }),
+  sourceUrl: text("source_url").notNull(),
+  sourceDomain: text("source_domain").notNull(),
+  averageRating: numeric("average_rating", { precision: 3, scale: 2, mode: "number" }),
+  reviewCount: integer("review_count"),
+  distribution: jsonb("distribution"),
+  excerpts: jsonb("excerpts").notNull().default([]),
+  positiveThemes: jsonb("positive_themes").notNull().default([]),
+  complaints: jsonb("complaints").notNull().default([]),
+  recurringProblems: jsonb("recurring_problems").notNull().default([]),
+  /** Where the themes came from: observed / user_supplied / inferred (derived from the excerpts). */
+  themesOrigin: text("themes_origin"),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("review_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("review_obs_user_time_idx").on(t.userId, t.observedAt),
+  check("review_obs_values_check", sql`(${t.averageRating} is null or ${t.averageRating} between 0 and 5) and (${t.reviewCount} is null or ${t.reviewCount} >= 0)`),
+]);
+
+/** A marketplace listing the user viewed (e.g. a competitor's eBay listing) — what the page visibly showed. */
+export const listingObservations = pgTable("listing_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  captureRowId: uuid("capture_row_id").notNull().references(() => companionCaptures.id, { onDelete: "cascade" }),
+  sourceUrl: text("source_url").notNull(),
+  sourceDomain: text("source_domain").notNull(),
+  listingId: text("listing_id"),
+  title: text("title"),
+  price: money("price"),
+  postage: money("postage"),
+  currency: text("currency"),
+  condition: text("condition"),
+  /** Public seller name as shown; scrubbed by the eBay account-deletion handler like other seller data. */
+  seller: text("seller"),
+  sellerFeedbackScore: integer("seller_feedback_score"),
+  sellerFeedbackPct: numeric("seller_feedback_pct", { precision: 5, scale: 2, mode: "number" }),
+  /** Only when the page visibly showed it (e.g. "47 sold"); never treated as sales history. */
+  soldIndicator: text("sold_indicator"),
+  soldCount: integer("sold_count"),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("listing_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("listing_obs_user_time_idx").on(t.userId, t.observedAt),
+  check("listing_obs_values_check", sql`(${t.price} is null or ${t.price} >= 0) and (${t.postage} is null or ${t.postage} >= 0) and (${t.soldCount} is null or ${t.soldCount} >= 0)`),
 ]);
 
 // ---------------------------------------------------------------------------

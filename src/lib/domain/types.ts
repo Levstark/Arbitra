@@ -17,6 +17,7 @@ export const DATA_SOURCES = [
   "ebay_product_research", // Values the user copied from eBay Seller Hub Product Research
   "supplier_observation", // A supplier product page the user captured (price, stock, delivery)
   "google_trends", // Google Trends search interest the user exported/captured — never sales
+  "browser_observed", // Seen on a page the user was viewing and captured with the Arbitra companion — not API data
   "observed", // Our own repeated observations (snapshots we captured)
   "estimated", // Derived estimate — always shown with a confidence
   "cached", // Re-used result from an earlier fetch
@@ -37,6 +38,7 @@ export const SOURCE_LABELS: Record<DataSource, string> = {
   ebay_product_research: "eBay Product Research",
   supplier_observation: "Supplier observation",
   google_trends: "Google Trends",
+  browser_observed: "Observed in your browser",
   observed: "Observed by us",
   estimated: "Estimated",
   cached: "Cached data",
@@ -92,7 +94,7 @@ export function unavailable<T>(note?: string): Sourced<T> {
 
 /** True when the value is real marketplace/user data rather than demo/estimate. */
 export function isActualSource(source: DataSource): boolean {
-  return ["ebay_api", "ebay_insights", "amazon_api", "keepa", "user", "csv_import", "seller_hub", "ebay_product_research", "supplier_observation", "observed", "cached"].includes(
+  return ["ebay_api", "ebay_insights", "amazon_api", "keepa", "user", "csv_import", "seller_hub", "ebay_product_research", "supplier_observation", "browser_observed", "observed", "cached"].includes(
     source,
   );
 }

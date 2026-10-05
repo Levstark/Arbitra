@@ -5,7 +5,8 @@ import { AppError } from "@/lib/api/errors";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import type { PricePoint } from "@/lib/domain/price-history";
 import type { DataSource } from "@/lib/domain/types";
-import { analysisFromCapture, CAPTURE_MARKETPLACE, productFromSupplierCapture } from "@/lib/ingestion/capture-product";
+import { analysisFromCapture, CAPTURE_MARKETPLACE, productFromSupplierCapture, type CaptureExtras } from "@/lib/ingestion/capture-product";
+import type { AnalysisResult } from "@/lib/domain/analysis";
 import { captureRequestSchema } from "@/lib/ingestion/companion";
 import { computeOwnBusiness, type OwnBusinessIntelligence } from "@/lib/ingestion/own-business";
 import { processFields } from "@/lib/ingestion/pipeline";
@@ -16,6 +17,7 @@ import type { ImportOutcome } from "@/lib/ingestion/outcome";
 import { isUuid } from "@/lib/validation/ids";
 import { persistAnalysis } from "../analysis-service";
 import { loadUserSettings, recordImportObservation } from "../intelligence/observation-service";
+import { captureExtrasFor } from "../companion/extras";
 import { ownSaleRowToSale } from "./evidence-service";
 
 /**
@@ -240,11 +242,18 @@ async function insertRecords(db: Db, ctx: Ctx, records: ValidatedRecord[], produ
 }
 
 /** Create — or re-analyse — the provider-independent product for a supplier capture. */
-async function analyseCaptureProduct(db: Db, userId: string, rec: Extract<ValidatedRecord, { kind: "supplier_product" }>, existing: ProductRef | null): Promise<{ id: string; title: string; created: boolean }> {
+export async function analyseCaptureProduct(
+  db: Db,
+  userId: string,
+  rec: Extract<ValidatedRecord, { kind: "supplier_product" }>,
+  existing: Pick<ProductRef, "id" | "sourceProductId"> | null,
+  extrasIn?: CaptureExtras,
+): Promise<{ id: string; title: string; created: boolean; result: AnalysisResult }> {
   const settings = await loadUserSettings(db, userId);
   const now = new Date();
   const record: SupplierRecord = { ...rec, provenance: { source: "supplier_observation", label: "Supplier observation", sourceType: "manual", importedAt: now.toISOString(), observedAt: rec.provenance.observedAt, confidence: rec.provenance.confidence, rawRef: null, historical: true } };
-  const product = productFromSupplierCapture(record, rec.provenance.observedAt);
+  const extras = extrasIn ?? (existing ? await captureExtrasFor(db, userId, existing.id) : {});
+  const product = productFromSupplierCapture(record, rec.provenance.observedAt, extras);
   if (existing) product.sourceProductId = existing.sourceProductId; // keep the product identity stable
   const history: PricePoint[] = [];
   if (existing) {
@@ -259,10 +268,16 @@ async function analyseCaptureProduct(db: Db, userId: string, rec: Extract<Valida
   if (product.price.value !== null) history.push({ capturedAt: product.checkedAt, price: product.price.value, source: "supplier_observation" });
   const result = analysisFromCapture(product, settings, history, now);
   const saved = await persistAnalysis(db, userId, product, result, { sales: new Map(), settings });
-  return { id: saved.productId, title: product.title, created: !existing };
+  return { id: saved.productId, title: product.title, created: !existing, result };
 }
 
-export async function appendImportRecords(userId: string, importId: string, raw: unknown, db?: Db): Promise<{ received: number; inserted: number; duplicates: number; rejected: number; createdProducts: Array<{ id: string; title: string }> }> {
+export async function appendImportRecords(
+  userId: string,
+  importId: string,
+  raw: unknown,
+  db?: Db,
+  internal: { reanalyseCaptureProducts?: boolean } = {},
+): Promise<{ received: number; inserted: number; duplicates: number; rejected: number; createdProducts: Array<{ id: string; title: string }>; linkedProductIds: string[] }> {
   const d = db ?? (await getDb());
   const imp = await loadImportRow(d, userId, importId);
   if (imp.status !== "open") throw new AppError("CONFLICT", "This import is already complete.");
@@ -288,7 +303,7 @@ export async function appendImportRecords(userId: string, importId: string, raw:
     let target = forced ?? (r.productId && owned.has(r.productId) ? r.productId : null) ?? matchByRef(products, r.supplierRef, r.productUrl)?.id ?? null;
     const targetRef = target ? owned.get(target) ?? null : null;
     const isCaptureProduct = targetRef?.sourceMarketplace === CAPTURE_MARKETPLACE;
-    if ((!target && input.createProducts) || isCaptureProduct) {
+    if ((!target && input.createProducts) || (isCaptureProduct && internal.reanalyseCaptureProducts !== false)) {
       if (createdProducts.length + reanalysed.size < 25) {
         const res = await analyseCaptureProduct(d, userId, r, targetRef);
         target = res.id;
@@ -349,7 +364,7 @@ export async function appendImportRecords(userId: string, importId: string, raw:
       meta: { ...meta, reanalysed: [...new Set([...prevReanalysed, ...reanalysed])], created: [...prevCreated, ...createdProducts] },
     })
     .where(eq(schema.dataImports.id, importId));
-  return { received: input.records.length, inserted: inserted.length, duplicates, rejected: rejected.length, createdProducts };
+  return { received: input.records.length, inserted: inserted.length, duplicates, rejected: rejected.length, createdProducts, linkedProductIds: [...new Set(inserted.map((x) => x.productId).filter((x): x is string => Boolean(x)))] };
 }
 
 function outcomeFrom(row: typeof schema.dataImports.$inferSelect, products: ProductRef[], refreshed: Set<string>): ImportOutcome {
@@ -381,7 +396,7 @@ function outcomeFrom(row: typeof schema.dataImports.$inferSelect, products: Prod
 }
 
 /** Close the import and refresh intelligence for every affected NON-demo product. */
-export async function finishImport(userId: string, importId: string, db?: Db): Promise<ImportOutcome> {
+export async function finishImport(userId: string, importId: string, db?: Db, opts: { refresh?: boolean } = {}): Promise<ImportOutcome> {
   const d = db ?? (await getDb());
   const imp = await loadImportRow(d, userId, importId);
   const products = await loadProductRefs(d, userId);
@@ -391,7 +406,7 @@ export async function finishImport(userId: string, importId: string, db?: Db): P
   const byId = new Map(products.map((p) => [p.id, p]));
   const settings = await loadUserSettings(d, userId);
   const refreshed = new Set<string>();
-  const targets = ((imp.affectedProductIds as string[]) ?? []).filter((id) => byId.has(id) && !byId.get(id)!.isDemo && !reanalysed.has(id));
+  const targets = opts.refresh === false ? [] : ((imp.affectedProductIds as string[]) ?? []).filter((id) => byId.has(id) && !byId.get(id)!.isDemo && !reanalysed.has(id));
   const now = new Date();
   for (const id of targets.slice(0, MAX_REFRESH_PER_IMPORT)) {
     try {

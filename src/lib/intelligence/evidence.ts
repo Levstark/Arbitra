@@ -15,6 +15,7 @@ export type EvidenceBadge =
   | "GOOGLE_TRENDS"
   | "DEMO_DATA"
   | "INFERRED"
+  | "DIRECTLY_OBSERVED"
   | "MARKETPLACE_API";
 
 export const EVIDENCE_BADGE_LABELS: Record<EvidenceBadge, string> = {
@@ -26,6 +27,7 @@ export const EVIDENCE_BADGE_LABELS: Record<EvidenceBadge, string> = {
   GOOGLE_TRENDS: "GOOGLE TRENDS",
   DEMO_DATA: "DEMO DATA",
   INFERRED: "INFERRED",
+  DIRECTLY_OBSERVED: "DIRECTLY OBSERVED",
   MARKETPLACE_API: "MARKETPLACE API",
 };
 
@@ -38,6 +40,7 @@ export const EVIDENCE_BADGE_HELP: Record<EvidenceBadge, string> = {
   GOOGLE_TRENDS: "Relative search interest from Google Trends — never sales.",
   DEMO_DATA: "Generated sample data — never real.",
   INFERRED: "Derived or estimated by Arbitra from other data — treat with caution.",
+  DIRECTLY_OBSERVED: "Seen on a page you were viewing and captured by you with the Arbitra companion — what the page showed at that moment, not official marketplace API data.",
   MARKETPLACE_API: "From an official marketplace API.",
 };
 
@@ -51,6 +54,8 @@ export function badgeForSource(source: DataSource | null | undefined, opts: { ow
       return "SUPPLIER_OBSERVATION";
     case "google_trends":
       return "GOOGLE_TRENDS";
+    case "browser_observed":
+      return "DIRECTLY_OBSERVED";
     case "demo":
       return "DEMO_DATA";
     case "user":
@@ -101,6 +106,39 @@ export interface SupplierEvidence {
   productUrl: string | null;
   observedAt: string;
   confidence: number;
+  /** True when captured with the browser companion (DIRECTLY OBSERVED on the page). */
+  viaCompanion?: boolean;
+}
+
+/** Review strength seen on a product page (browser companion). */
+export interface ReviewEvidence {
+  averageRating: number | null;
+  reviewCount: number | null;
+  distribution: Record<string, number> | null;
+  complaints: string[];
+  recurringProblems: string[];
+  positiveThemes: string[];
+  /** Where the themes came from (inferred = derived by Arbitra from the excerpts you captured). */
+  themesOrigin: "observed" | "user_supplied" | "inferred" | null;
+  sourceDomain: string;
+  observedAt: string;
+}
+
+/** Marketplace listings the user viewed (e.g. competitor eBay listings), last 30 days. */
+export interface ListingEvidence {
+  count: number;
+  sellers: number;
+  medianTotalPrice: number | null;
+  lowestTotalPrice: number | null;
+  currency: string;
+  latestObservedAt: string;
+}
+
+/** Visible public page indicators ("1K+ bought in past month", "47 sold") — text only, never sales data. */
+export interface VisibleIndicator {
+  text: string;
+  sourceDomain: string;
+  observedAt: string;
 }
 
 export interface TrendEvidence {
@@ -130,12 +168,16 @@ export interface ImportedEvidence {
   supplier: SupplierEvidence | null;
   trend: TrendEvidence | null;
   ownSales: OwnSalesEvidence | null;
+  /** Browser Companion evidence (optional: older callers don't set it). */
+  reviews?: ReviewEvidence | null;
+  listings?: ListingEvidence | null;
+  indicators?: VisibleIndicator[];
 }
 
 export const NO_IMPORTED_EVIDENCE: ImportedEvidence = { research: null, supplier: null, trend: null, ownSales: null };
 
 export function hasImportedEvidence(e: ImportedEvidence | null | undefined): e is ImportedEvidence {
-  return Boolean(e && (e.research || e.supplier || e.trend || e.ownSales));
+  return Boolean(e && (e.research || e.supplier || e.trend || e.ownSales || e.reviews || e.listings || e.indicators?.length));
 }
 
 export const STALE_DAYS = { research: 30, supplier: 7, trend: 45 } as const;

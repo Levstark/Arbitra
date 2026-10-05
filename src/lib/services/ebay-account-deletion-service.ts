@@ -98,6 +98,13 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
             .where(sql`${schema.scans.params}::text ~* ${jsonValue} or ${schema.scans.name} ~* ${word}`)
             .returning({ id: schema.scans.id });
           scansScrubbed += s.length;
+
+          // Browser Companion: seller names seen on eBay listing pages the user captured.
+          await tx.update(schema.listingObservations).set({ seller: DELETED_USER_LABEL }).where(sql`lower(${schema.listingObservations.seller}) = ${name}`);
+          await tx
+            .update(schema.companionCaptures)
+            .set({ payload: sql`regexp_replace(${schema.companionCaptures.payload}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb` })
+            .where(sql`${schema.companionCaptures.payload}::text ~* ${jsonValue}`);
         }
       }
 

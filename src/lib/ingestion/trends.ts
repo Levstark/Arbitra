@@ -60,7 +60,7 @@ export function parseGoogleTrends(rows: string[][], headerRow: number, ctx: Norm
     const dateTo = points[points.length - 1].date;
     records.push({
       kind: "trend",
-      dedupeKey: dedupeKey("trend", [keyword, geo, dateFrom, dateTo, points.map((p) => p.value ?? "").join(",")]),
+      dedupeKey: dedupeKey("trend", [keyword, geo, dateFrom, dateTo, points.map((p) => p.value ?? "").join(","), ...(ctx.productId ? [ctx.productId] : [])]),
       keyword,
       geo,
       dateFrom,

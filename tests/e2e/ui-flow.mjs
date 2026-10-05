@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
+const { chromium, request: pwRequest } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = process.env.E2E_OUT ?? path.resolve(".e2e");
 fs.mkdirSync(OUT, { recursive: true });
@@ -483,6 +483,151 @@ await step("data inbox: imports API rejects tampered records server-side", async
   if (!fin.ok()) throw new Error(`finish HTTP ${fin.status()}`);
 });
 
+// ---------------------------------------------------------------------------
+// Browser Companion
+// ---------------------------------------------------------------------------
+const CFX = (f) => path.resolve("tests/fixtures/companion", f);
+const AMAZON_PAGE = "https://www.amazon.co.uk/dp/B0PETLIB01";
+let companionToken = "";
+let amazonExtract = null;
+let companionProductId = "";
+
+await step("companion: create a capture token (shown once)", async () => {
+  await page.goto(`${BASE}/companion`);
+  await page.locator('[data-testid="provenance-legend"]').waitFor({ timeout: 20000 });
+  await page.locator('[data-testid="token-create"]').click();
+  companionToken = (await page.locator('[data-testid="token-value"]').innerText({ timeout: 20000 })).trim();
+  if (!/^arbc_[A-Za-z0-9_-]{43}$/.test(companionToken)) throw new Error("token format");
+  await page.locator('[data-testid="token-list"]').waitFor({ timeout: 20000 });
+  await assertCleanText("companion");
+  await shot("companion-setup");
+});
+
+await step("companion: Amazon adapter reads a product page (no address, account or form data)", async () => {
+  const p2 = await context.newPage();
+  await p2.route(`${AMAZON_PAGE}**`, (route) => route.fulfill({ status: 200, contentType: "text/html", body: fs.readFileSync(CFX("amazon-product.html"), "utf8") }));
+  await p2.goto(`${AMAZON_PAGE}/ref=sr_1_1?tag=x`);
+  await p2.addScriptTag({ path: path.resolve("extension/build/capture.js") });
+  amazonExtract = await p2.evaluate(() => window.__arbitraCapture({ includeReviewExcerpts: false }));
+  await p2.close();
+  if (!amazonExtract?.ok) throw new Error(amazonExtract?.reason ?? "no draft");
+  const d = amazonExtract.draft;
+  if (d.adapter.id !== "amazon" || d.product.price !== 24.99 || d.product.asin !== "B0PETLIB01") throw new Error(`unexpected draft ${JSON.stringify(d.product).slice(0, 200)}`);
+  const json = JSON.stringify(d);
+  for (const bad of ["Jane", "W1A 1AA", "261-0000000", "secret search history", "Reviewer Realname"]) if (json.includes(bad)) throw new Error(`captured personal data: ${bad}`);
+});
+
+await step("companion: capture API accepts a token-only request (no cookies) and creates a real product", async () => {
+  const api = await pwRequest.newContext();
+  const { adapter, ...rest } = amazonExtract.draft;
+  const body = { contractVersion: 1, userInitiated: true, captureId: crypto.randomUUID(), ...rest, adapter: { id: adapter.id, version: adapter.version }, options: { createProduct: true } };
+  const noAuth = await api.post(`${BASE}/api/companion/capture`, { data: body });
+  if (noAuth.status() !== 401) throw new Error(`no-auth → ${noAuth.status()}`);
+  const r = await api.post(`${BASE}/api/companion/capture`, { data: body, headers: { authorization: `Bearer ${companionToken}` } });
+  if (!r.ok()) throw new Error(`capture HTTP ${r.status()}: ${(await r.text()).slice(0, 200)}`);
+  const out = await r.json();
+  if (out.status !== "saved" || !out.product?.created || out.provenanceCategory !== "DIRECTLY_OBSERVED") throw new Error(JSON.stringify(out).slice(0, 300));
+  companionProductId = out.product.id;
+  const blocked = await api.post(`${BASE}/api/companion/capture`, { data: { ...body, captureId: crypto.randomUUID(), source: { ...body.source, url: "https://www.amazon.co.uk/gp/buy/spc/handlers/display.html" } }, headers: { authorization: `Bearer ${companionToken}` } });
+  if (blocked.status() !== 400) throw new Error(`checkout page → ${blocked.status()}`);
+  await api.dispose();
+});
+
+await step("companion: popup reviews, edits and saves a capture; COMPARE opens Arbitra", async () => {
+  const popupCtx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const pp = await popupCtx.newPage();
+  const ORIGIN = "http://companion.test";
+  const cors = { "access-control-allow-origin": ORIGIN, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
+  await pp.route(`${ORIGIN}/**`, (route) => {
+    const rel = new URL(route.request().url()).pathname.replace(/^\//, "");
+    const file = path.resolve("extension", rel);
+    if (!file.startsWith(path.resolve("extension")) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: "" });
+    const type = rel.endsWith(".js") ? "text/javascript" : rel.endsWith(".css") ? "text/css" : "text/html";
+    return route.fulfill({ status: 200, contentType: type, body: fs.readFileSync(file) });
+  });
+  await pp.route(`${BASE}/api/companion/**`, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const resp = await route.fetch();
+    return route.fulfill({ response: resp, headers: { ...resp.headers(), ...cors } });
+  });
+  // Stand-in for the chrome.* APIs (the real extension load is checked by tests/e2e/extension-load.mjs).
+  await pp.addInitScript(({ base, token, extract }) => {
+    const store = { appUrl: base, token };
+    window.__opened = [];
+    window.chrome = {
+      storage: { local: { get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, store[k]])), set: async (o) => void Object.assign(store, o), remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; } } },
+      tabs: { query: async () => [{ id: 7, url: extract.draft.source.url }], create: async ({ url }) => { window.__opened.push(url); return { id: 8, url }; } },
+      scripting: { executeScript: async ({ files }) => (files ? [{ result: undefined }] : [{ result: extract }]) },
+      permissions: { contains: async () => true, request: async () => true },
+    };
+  }, { base: BASE, token: companionToken, extract: amazonExtract });
+  await pp.goto(`${ORIGIN}/popup.html`);
+  await pp.getByText("CAPTURE TO ARBITRA").waitFor({ timeout: 15000 });
+  const price = pp.locator('input[data-path="product.price"]');
+  if ((await price.inputValue()) !== "24.99") throw new Error("price not prefilled");
+  const fields = await pp.locator('[data-testid="fields"]').innerText();
+  if (!fields.includes("OBSERVED") || !fields.includes("INFERRED")) throw new Error("origin chips missing");
+  await price.fill("23.49");
+  await price.press("Tab");
+  await pp.locator('input[data-path="product.price"]').waitFor();
+  if (!(await pp.locator('[data-testid="fields"]').innerText()).includes("YOU")) throw new Error("edited field not marked as yours");
+  await pp.locator('[data-testid="save"]').click();
+  const outcome = pp.locator('[data-testid="outcome"]');
+  await outcome.waitFor({ timeout: 30000 });
+  const ot = await outcome.innerText();
+  if (!/Saved to Arbitra/.test(ot) || !/INTELLIGENCE UPDATED/.test(ot) || !/DIRECTLY OBSERVED/.test(ot)) throw new Error(`outcome: ${ot}`);
+  await pp.locator('[data-testid="compare"]').click();
+  await pp.waitForFunction(() => window.__opened.some((u) => u.includes("/companion/captures/")), null, { timeout: 10000 });
+  await pp.screenshot({ path: path.join(OUT, "companion-popup.png"), fullPage: true });
+  await popupCtx.close();
+});
+
+await step("companion: history and capture details show provenance per field", async () => {
+  await page.goto(`${BASE}/companion`);
+  const hist = page.locator('[data-testid="capture-history"]');
+  await hist.waitFor({ timeout: 20000 });
+  if (!(await hist.innerText()).includes("DIRECTLY OBSERVED")) throw new Error("no provenance in history");
+  await hist.getByRole("link", { name: "Details" }).first().click();
+  await page.locator('[data-testid="capture-detail"]').waitFor({ timeout: 20000 });
+  const detail = await page.locator('[data-testid="capture-detail"]').innerText();
+  if (!/INFERRED/.test(detail) || !/USER SUPPLIED|DIRECTLY OBSERVED/.test(detail) || !/missing/i.test(detail)) throw new Error("field provenance missing");
+  await page.locator('[data-testid="capture-compare"]').waitFor();
+  await assertCleanText("capture details");
+  await shot("companion-capture-detail");
+});
+
+await step("companion: product page shows DIRECTLY OBSERVED evidence and refreshed intelligence", async () => {
+  await page.goto(`${BASE}/products/${companionProductId}`);
+  const ev = await page.locator('[data-testid="imported-evidence"]').innerText({ timeout: 20000 });
+  if (!/DIRECTLY OBSERVED/.test(ev) || !/Combined into the scores/.test(ev)) throw new Error("companion evidence not shown/combined");
+  const intel = await page.locator("#intelligence").innerText();
+  if (!/DIRECTLY OBSERVED/.test(intel) || /DEMO DATA/.test(intel)) throw new Error("intelligence provenance wrong");
+  await assertCleanText("companion product");
+});
+
+await step("companion: generic capture form saves a USER SUPPLIED observation", async () => {
+  await page.goto(`${BASE}/companion`);
+  const form = page.locator('[data-testid="generic-capture"]');
+  await form.locator('[data-testid="gc-url"]').fill("https://smallshop.example.com/item/42");
+  await form.locator('[data-testid="gc-title"]').fill(`Hand-thrown Ceramic Pet Bowl ${Date.now() % 100000}`);
+  await form.locator('[data-testid="gc-price"]').fill("9.50");
+  await form.locator('[data-testid="gc-seller"]').fill("Small Shop");
+  await form.locator('[data-testid="gc-save"]').click();
+  const out = form.locator('[data-testid="gc-outcome"]');
+  await out.waitFor({ timeout: 30000 });
+  if (!/USER SUPPLIED/.test(await out.innerText())) throw new Error("not labelled user supplied");
+});
+
+await step("companion: a revoked token is rejected", async () => {
+  await page.goto(`${BASE}/companion`);
+  await page.getByRole("button", { name: "Revoke Chrome on this computer" }).first().click();
+  await page.locator('[data-testid="token-list"]').getByText("revoked").first().waitFor({ timeout: 20000 });
+  const api = await pwRequest.newContext();
+  const r = await api.get(`${BASE}/api/companion/session`, { headers: { authorization: `Bearer ${companionToken}` } });
+  await api.dispose();
+  if (r.status() !== 401) throw new Error(`revoked token → ${r.status()}`);
+});
+
 const PAGES = [
   ["/dashboard", "Dashboard"],
   ["/analyse", "Analyse Product"],
@@ -490,6 +635,7 @@ const PAGES = [
   ["/competitors", "Competitors"],
   ["/pulse", "Market Pulse"],
   ["/data", "Data Inbox"],
+  ["/companion", "Browser Companion"],
   ["/sellers", "Seller Intelligence"],
   ["/seasonal", "Seasonal Intelligence"],
   ["/discover", "Discover"],

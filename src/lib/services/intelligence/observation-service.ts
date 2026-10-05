@@ -63,6 +63,8 @@ export function rowToObservation(r: ObservationRow): ProductObservation {
     stockStatus: r.stockStatus,
     evidenceSources: strings(r.evidenceSources),
     trigger: r.trigger === "import" ? "import" : "analysis",
+    reviewRating: r.reviewRating,
+    reviewCount: r.reviewCount,
   };
 }
 
@@ -186,6 +188,8 @@ function observationValues(userId: string, analysisId: string | null, o: Product
     stockStatus: o.stockStatus ?? null,
     evidenceSources: o.evidenceSources ?? [],
     trigger: o.trigger ?? "analysis",
+    reviewRating: o.reviewRating ?? null,
+    reviewCount: o.reviewCount ?? null,
   };
 }
 

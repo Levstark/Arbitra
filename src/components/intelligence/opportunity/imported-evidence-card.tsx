@@ -35,6 +35,9 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
     );
   }
   const { research: r, supplier: s, trend: t, ownSales: o } = evidence;
+  const rv = evidence.reviews ?? null;
+  const lst = evidence.listings ?? null;
+  const ind = evidence.indicators ?? [];
   const ago = (iso: string) => `${Math.round(ageDays(iso, now))} days ago`;
   return (
     <Card data-testid="imported-evidence">
@@ -82,6 +85,36 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
             <Row label="Captured" value={ago(s.observedAt)} />
           </div>
         ) : null}
+        {rv ? (
+          <div className="space-y-1.5 rounded-lg border p-3" data-testid="evidence-reviews">
+            <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
+            <Row label="Reviews on" value={rv.sourceDomain} />
+            <Row label="Average rating" value={rv.averageRating === null ? "—" : `${rv.averageRating.toFixed(1)}★`} />
+            <Row label="Review count" value={rv.reviewCount === null ? "—" : rv.reviewCount.toLocaleString("en-GB")} />
+            {rv.recurringProblems.length ? <Row label={`Recurring problems${rv.themesOrigin === "inferred" ? " (INFERRED)" : ""}`} value={rv.recurringProblems.slice(0, 3).join("; ")} /> : null}
+            {rv.complaints.length ? <Row label={`Complaints${rv.themesOrigin === "inferred" ? " (INFERRED)" : ""}`} value={rv.complaints.slice(0, 3).join("; ")} /> : null}
+            {rv.positiveThemes.length ? <Row label={`Buyers like${rv.themesOrigin === "inferred" ? " (INFERRED)" : ""}`} value={rv.positiveThemes.slice(0, 3).join("; ")} /> : null}
+            <Row label="Captured" value={ago(rv.observedAt)} />
+          </div>
+        ) : null}
+        {lst ? (
+          <div className="space-y-1.5 rounded-lg border p-3" data-testid="evidence-listings">
+            <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
+            <Row label="Listings you viewed (30 days)" value={`${lst.count} from ${lst.sellers} seller${lst.sellers === 1 ? "" : "s"}`} />
+            <Row label="Median asking price incl. postage" value={money(lst.medianTotalPrice, lst.currency)} />
+            <Row label="Lowest" value={money(lst.lowestTotalPrice, lst.currency)} />
+            <p className="text-[11px] text-muted-foreground">Asking prices from listings you captured — a sample, not sold prices or the whole market.</p>
+          </div>
+        ) : null}
+        {ind.length ? (
+          <div className="space-y-1.5 rounded-lg border p-3 md:col-span-2">
+            <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
+            {ind.map((i) => (
+              <Row key={`${i.text}-${i.sourceDomain}`} label={`Visible on ${i.sourceDomain}`} value={`“${i.text}”`} />
+            ))}
+            <p className="text-[11px] text-muted-foreground">Public page indicators, kept as text. Arbitra never converts them into sales figures.</p>
+          </div>
+        ) : null}
         {t ? (
           <div className="space-y-1.5 rounded-lg border p-3">
             <EvidenceBadgeView badge="GOOGLE_TRENDS" />
@@ -94,6 +127,10 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
         <p className="text-xs md:col-span-2">
           <Link href="/data?tab=research" className="text-primary underline">
             Add a newer capture
+          </Link>{" "}
+          or use the{" "}
+          <Link href="/companion" className="text-primary underline">
+            Browser Companion
           </Link>{" "}
           — each capture becomes a new observation; earlier ones are kept.
         </p>

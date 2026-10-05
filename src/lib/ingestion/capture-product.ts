@@ -24,7 +24,18 @@ export function captureProductId(r: Pick<SupplierRecord, "supplier" | "supplierR
   return `cap-${fnv1a64((r.productUrl ?? `${r.supplier}|${r.title}`).toLowerCase())}`;
 }
 
-export function productFromSupplierCapture(r: SupplierRecord, observedAt: string): SourceProduct {
+/** Extra product facts a browser capture can add (observed on the page; never invented). */
+export interface CaptureExtras {
+  imageUrl?: string | null;
+  category?: string | null;
+  starRating?: number | null;
+  reviewCount?: number | null;
+  features?: string[];
+  gtin?: string | null;
+}
+
+export function productFromSupplierCapture(r: SupplierRecord, observedAt: string, extras: CaptureExtras = {}): SourceProduct {
+  const observed = "browser_observed" as const;
   const ref = r.supplierRef?.toUpperCase() ?? null;
   const supplierSource = "supplier_observation" as const;
   const stock = r.stockStatus === "in_stock" ? "in_stock" : r.stockStatus === "low_stock" ? "limited" : r.stockStatus === "out_of_stock" ? "out_of_stock" : "unknown";
@@ -39,18 +50,18 @@ export function productFromSupplierCapture(r: SupplierRecord, observedAt: string
     brand: r.brand,
     model: null,
     mpn: null,
-    gtin: null,
-    category: null,
-    imageUrl: null,
+    gtin: extras.gtin ?? null,
+    category: extras.category ?? null,
+    imageUrl: extras.imageUrl && /^https?:\/\//.test(extras.imageUrl) ? extras.imageUrl : null,
     price: r.price === null ? unavailable("No price in the capture") : sourced(r.price, supplierSource, { note: `Captured from ${r.supplier}` }),
     shipping: r.postage === null ? unavailable("Postage not captured") : sourced(r.postage, supplierSource),
     currency: (r.currency || "GBP") as Currency,
     prime: unavailable(),
-    rating: unavailable(),
-    reviewCount: unavailable(),
+    rating: extras.starRating === null || extras.starRating === undefined ? unavailable() : sourced(extras.starRating, observed),
+    reviewCount: extras.reviewCount === null || extras.reviewCount === undefined ? unavailable() : sourced(extras.reviewCount, observed),
     availability: r.stockStatus === "unknown" ? unavailable("Stock not captured") : sourced(stock, supplierSource),
     specs,
-    features: [],
+    features: (extras.features ?? []).slice(0, 12),
     checkedAt: observedAt,
     source: supplierSource,
   };

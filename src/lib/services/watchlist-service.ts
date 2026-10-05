@@ -1,6 +1,6 @@
 import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db/client";
+import { getDb, schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import { AppError } from "@/lib/api/errors";
 
@@ -44,8 +44,8 @@ export function watchStatus(baseline: WatchMetrics, current: WatchMetrics): Watc
   return "UNCHANGED";
 }
 
-export async function addToWatchlist(userId: string, productId: string, note?: string | null) {
-  const db = await getDb();
+export async function addToWatchlist(userId: string, productId: string, note?: string | null, dbIn?: Db) {
+  const db = dbIn ?? (await getDb());
   const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   const [latest] = await db

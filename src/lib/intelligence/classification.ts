@@ -277,6 +277,20 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
     });
   }
 
+  // --- recurring problems in reviews the user captured (browser companion)
+  const rv = ev?.reviews ?? null;
+  if (rv && rv.recurringProblems.length) {
+    out.push({
+      code: "RETURN_RISK",
+      dimension: "product",
+      severity: rv.recurringProblems.length >= 2 || (rv.averageRating !== null && rv.averageRating < 3.5) ? 2 : 1,
+      title: "Recurring problems in reviews",
+      detail: `Captured reviews on ${rv.sourceDomain} repeatedly mention: ${rv.recurringProblems.slice(0, 3).join("; ")}${rv.themesOrigin === "inferred" ? " (themes inferred by Arbitra from the excerpts)" : ""}.`,
+      evidence: rv.recurringProblems.slice(0, 3),
+      evidenceId: "risk:reviews",
+    });
+  }
+
   // --- product-level risks (one concern per evidence trigger)
   const seenTriggers = new Set<string>();
   for (const f of input.productRisks) {

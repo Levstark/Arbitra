@@ -394,7 +394,8 @@ const money = (n: number, cur: string) => `${cur === "GBP" ? "£" : `${cur} `}${
 function demandWithEvidence(base: ExplainedScore, baseEvidence: SalesEvidence, ev: ImportedEvidence, settings: ResearchSettings, now: Date): { demand: ExplainedScore; evidence: SalesEvidence } {
   const research = ev.research ? researchDemand(ev.research, settings.strongSales30, now) : null;
   const own = ev.ownSales ? ownSalesDemand(ev.ownSales, settings.strongSales30) : null;
-  const importedReasons = [...(own?.reasons ?? []), ...(research?.reasons ?? [])];
+  const indicatorReasons: Reason[] = (ev.indicators ?? []).slice(0, 3).map((i) => ({ label: "Visible page indicator (not sales data)", detail: `“${i.text}” on ${i.sourceDomain}, ${i.observedAt.slice(0, 10)} — shown for context, never converted into sales`, impact: "neutral" as const, source: "browser_observed" as const }));
+  const importedReasons = [...(own?.reasons ?? []), ...(research?.reasons ?? []), ...indicatorReasons];
   if (!importedReasons.length) return { demand: base, evidence: baseEvidence };
 
   // Reported marketplace sold data stays primary; imported values corroborate it and raise confidence.
@@ -446,11 +447,17 @@ function demandWithEvidence(base: ExplainedScore, baseEvidence: SalesEvidence, e
   return { demand: { key: "demand", label: "Demand", score, direction: "higher-better", summary: summaryParts.join(" · "), reasons, confidence }, evidence };
 }
 
-function competitionWithEvidence(base: ExplainedScore, result: AnalysisResult, ev: ImportedEvidence, now: Date): ExplainedScore {
+function competitionWithEvidence(baseIn: ExplainedScore, result: AnalysisResult, ev: ImportedEvidence, now: Date): ExplainedScore {
+  let base = baseIn;
   const r = ev.research;
+  const lst = ev.listings ?? null;
+  const listingReason: Reason | null = lst
+    ? { label: "Listings you viewed (DIRECTLY OBSERVED)", detail: `${lst.count} listing${lst.count === 1 ? "" : "s"} from ${lst.sellers} seller${lst.sellers === 1 ? "" : "s"} captured in your browser${lst.medianTotalPrice !== null ? `, median ${money(lst.medianTotalPrice, lst.currency)} incl. postage` : ""} — a sample, not the whole market`, impact: "neutral", source: "browser_observed" }
+    : null;
+  if (listingReason) base = { ...base, reasons: [...base.reasons, listingReason] };
   if (!r || r.sellerCount === null) {
     if (result.listings.length === 0) {
-      return { ...base, score: null, summary: "No competition data — import eBay Product Research for this search to measure sellers", confidence: insufficient("No marketplace listings and no Product Research seller count") };
+      return { ...base, score: null, summary: lst ? `${lst.count} listing${lst.count === 1 ? "" : "s"} viewed — too small a sample to score competition; import eBay Product Research for the search` : "No competition data — import eBay Product Research for this search to measure sellers", confidence: insufficient("No marketplace listings and no Product Research seller count") };
     }
     return base;
   }
@@ -486,7 +493,10 @@ function profitFromEvidence(result: AnalysisResult, ev: ImportedEvidence, settin
   const needSupplier = result.profit.supplierPrice.value === null || supplierNewer;
   const supplierPrice = needSupplier && sup?.price !== null && sup?.price !== undefined ? sup.price : result.profit.supplierPrice.value;
   const supplierShipping = needSupplier && sup ? (sup.postage ?? 0) : (result.product.shipping.value ?? 0);
-  const salePrice = result.profit.targetSalePrice.value ?? (res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : null);
+  const lst = ev.listings ?? null;
+  const salePriceSource: "analysis" | "research" | "listings" | null = result.profit.targetSalePrice.value !== null ? "analysis" : res && res.avgSoldPrice !== null ? "research" : lst && lst.medianTotalPrice !== null ? "listings" : null;
+  const salePrice =
+    salePriceSource === "analysis" ? result.profit.targetSalePrice.value : salePriceSource === "research" && res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : salePriceSource === "listings" && lst ? lst.medianTotalPrice : null;
   if (supplierPrice === null || salePrice === null) return null;
   if (!needSupplier && result.profit.targetSalePrice.value !== null) return null; // the analysis already has both and nothing newer was captured
   const p = calculateProfit({ supplierPrice, supplierShipping, salePrice, postageCharged: 0, otherCosts: settings.fees.otherCostsPerOrder, fees: settings.fees });
@@ -494,7 +504,8 @@ function profitFromEvidence(result: AnalysisResult, ev: ImportedEvidence, settin
   const reasons: Reason[] = [];
   if (needSupplier && sup) reasons.push({ label: "Supplier cost (captured)", detail: `${money(supplierPrice, cur)}${sup.postage ? ` + ${money(sup.postage, cur)} postage` : ""} from ${sup.supplier}, ${sup.observedAt.slice(0, 10)}`, impact: "neutral", source: "supplier_observation" });
   else reasons.push({ label: "Supplier cost", detail: money(supplierPrice, cur), impact: "neutral", source: result.profit.supplierPrice.source });
-  if (result.profit.targetSalePrice.value === null && res) reasons.push({ label: "Selling price (eBay Product Research)", detail: `${money(salePrice, cur)} — average sold price${res.avgShipping ? " incl. average shipping" : ""} for “${res.query}”`, impact: "neutral", source: "ebay_product_research" });
+  if (salePriceSource === "research" && res) reasons.push({ label: "Selling price (eBay Product Research)", detail: `${money(salePrice, cur)} — average sold price${res.avgShipping ? " incl. average shipping" : ""} for “${res.query}”`, impact: "neutral", source: "ebay_product_research" });
+  else if (salePriceSource === "listings" && lst) reasons.push({ label: "Selling price (listings you viewed)", detail: `${money(salePrice, cur)} — median asking price incl. postage of ${lst.count} listing${lst.count === 1 ? "" : "s"} you captured (asking prices, not sold prices)`, impact: "neutral", source: "browser_observed" });
   else reasons.push({ label: "Marketplace price", detail: `${money(salePrice, cur)} (${result.profit.targetSalePrice.note ?? "target price"})`, impact: "neutral", source: result.profit.targetSalePrice.source });
   return { profit: { profit: p.profit, marginPct: p.marginPct, roiPct: p.roiPct, salePrice, supplierPrice }, full: p, reasons, supplierNewer };
 }
@@ -505,11 +516,11 @@ function profitabilityWithEvidence(base: ExplainedScore, result: AnalysisResult,
   // same scoring rules as the analysis
   const scored = scoreProfit(computed.full, settings);
   const cur = result.product.currency ?? settings.currency;
-  const sources = [computed.supplierNewer || result.profit.supplierPrice.value === null ? ev.supplier?.observedAt : result.product.checkedAt, result.profit.targetSalePrice.value === null ? ev.research?.observedAt : result.calculatedAt].filter((x): x is string => Boolean(x));
+  const sources = [computed.supplierNewer || result.profit.supplierPrice.value === null ? ev.supplier?.observedAt : result.product.checkedAt, result.profit.targetSalePrice.value === null ? (ev.research?.observedAt ?? ev.listings?.latestObservedAt) : result.calculatedAt].filter((x): x is string => Boolean(x));
   const oldest = sources.length ? Math.max(...sources.map((x) => ageDays(x, now))) : null;
   const rel = Math.min(
     computed.supplierNewer || result.profit.supplierPrice.value === null ? providerReliability("supplier_observation") : providerReliability(result.profit.supplierPrice.source),
-    result.profit.targetSalePrice.value === null ? providerReliability("ebay_product_research") : providerReliability(result.profit.targetSalePrice.source),
+    result.profit.targetSalePrice.value === null ? providerReliability(ev.research?.avgSoldPrice !== null && ev.research ? "ebay_product_research" : "browser_observed") : providerReliability(result.profit.targetSalePrice.source),
   );
   const reasons = [...computed.reasons, ...factorReasons(scored.factors)];
   if (computed.supplierNewer) reasons.push({ label: "Newer supplier capture", detail: `Recalculated with the supplier price captured ${ev.supplier?.observedAt.slice(0, 10)} (the analysis used ${result.profit.supplierPrice.value === null ? "no price" : money(result.profit.supplierPrice.value, cur)})`, impact: "neutral", source: "supplier_observation" });
@@ -550,11 +561,29 @@ function riskWithEvidence(base: ExplainedScore, result: AnalysisResult, ev: Impo
       reasons.push({ label: "Stale supplier capture", detail: `Captured ${Math.round(ageDays(sup.observedAt, now))} days ago — price and stock may have changed (+4)`, impact: "negative", source: "supplier_observation" });
     }
   }
+  const rv = ev.reviews ?? null;
+  if (rv) {
+    if (rv.averageRating !== null && rv.averageRating < 3.8) {
+      const pts = rv.averageRating < 3.3 ? 15 : 8;
+      added += pts;
+      reasons.push({ label: "Weak reviews (DIRECTLY OBSERVED)", detail: `${rv.averageRating.toFixed(1)}★ on ${rv.sourceDomain} — buyers are often disappointed (+${pts})`, impact: "negative", source: "browser_observed" });
+    } else if (rv.averageRating !== null) {
+      reasons.push({ label: "Reviews (DIRECTLY OBSERVED)", detail: `${rv.averageRating.toFixed(1)}★${rv.reviewCount !== null ? ` from ${rv.reviewCount.toLocaleString("en-GB")} reviews` : ""} on ${rv.sourceDomain}`, impact: "positive", source: "browser_observed" });
+    }
+    if (rv.reviewCount !== null && rv.reviewCount < 20) {
+      added += 4;
+      reasons.push({ label: "Few reviews", detail: `Only ${rv.reviewCount} review${rv.reviewCount === 1 ? "" : "s"} — quality is unproven (+4)`, impact: "negative", source: "browser_observed" });
+    }
+    if (rv.recurringProblems.length) {
+      added += 6;
+      reasons.push({ label: `Recurring product problems (${rv.themesOrigin === "inferred" ? "INFERRED from the reviews you captured" : "from your captured reviews"})`, detail: `${rv.recurringProblems.slice(0, 3).join("; ")} (+6)`, impact: "negative", source: "browser_observed" });
+    }
+  }
   if (ev.research && isStale("research", ev.research.observedAt, now)) {
     added += 4;
     reasons.push({ label: "Stale Product Research", detail: `Captured ${Math.round(ageDays(ev.research.observedAt, now))} days ago (+4)`, impact: "negative", source: "ebay_product_research" });
   }
-  if (!added) return base;
+  if (!added) return reasons.some((r) => r.source === "browser_observed") ? { ...base, reasons } : base;
   score = clamp(Math.round(score + added), 0, 100);
   return { ...base, score, reasons, summary: score >= 60 ? "High risk — several warning signs" : score >= 35 ? "Moderate risk — check the flagged items" : "Low risk on the evidence available" };
 }
@@ -615,6 +644,7 @@ export function evidenceBadgesFor(result: AnalysisResult, ev: ImportedEvidence |
     if (ev.research) add("EBAY_PRODUCT_RESEARCH");
     if (ev.supplier) add("SUPPLIER_OBSERVATION");
     if (ev.trend) add("GOOGLE_TRENDS");
+    if (ev.reviews || ev.listings || ev.indicators?.length || ev.supplier?.viaCompanion) add("DIRECTLY_OBSERVED");
   }
   if (result.product.source === "supplier_observation" || result.profit.supplierPrice.source === "supplier_observation") add("SUPPLIER_OBSERVATION");
   if (result.profit.supplierPrice.source === "user" || result.profit.targetSalePrice.source === "user") add("USER_SUPPLIED");
@@ -684,6 +714,16 @@ export function computeOpportunityIntelligence(input: OpportunityInput): Opportu
     if (ev.trend && ev.trend.direction !== "insufficient") {
       evidencePoints += 1;
       rels.push(providerReliability("google_trends"));
+    }
+    if (ev.reviews && (ev.reviews.averageRating !== null || ev.reviews.reviewCount !== null)) {
+      evidencePoints += 1;
+      rels.push(providerReliability("browser_observed"));
+      ages.push(ageDays(ev.reviews.observedAt, now) * 24);
+    }
+    if (ev.listings && ev.listings.count > 0) {
+      evidencePoints += 1;
+      rels.push(providerReliability("browser_observed"));
+      ages.push(ageDays(ev.listings.latestObservedAt, now) * 24);
     }
     if (!result.listings.length && rels.length) {
       const supplierRel = ev.supplier && (result.profit.supplierPrice.value === null || evidenceProfit) ? providerReliability("supplier_observation") : result.profit.supplierPrice.value === null ? 1 : providerReliability(result.profit.supplierPrice.source);

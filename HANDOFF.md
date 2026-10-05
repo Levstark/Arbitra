@@ -1,6 +1,74 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 5 Oct 2026 (session 8, Real Data Ingestion milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 6 Oct 2026 (session 9, Browser Companion milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 9 — Browser Companion (DONE, branch `milestone/browser-companion` from `078ba00`, tag `phase5-browser-companion`)
+**What it is:** a user-initiated, browser-assisted research workflow. The user clicks the Arbitra button on a page they're viewing, reviews and edits what was detected, and sends ONE capture to their own Arbitra.
+- **What it never does:** bypass auth, anti-bot protections, rate limits or marketplace restrictions; scrape in stealth or in bulk; solve CAPTCHAs; buy anything; impersonate an API.
+- **Labelling:** browser data is labelled **DIRECTLY OBSERVED** and never shown as marketplace API data.
+- **Unchanged:** the official eBay provider.
+
+- **Contract** (`src/lib/companion/contract.ts` zod v1; zod-free helpers in `fields.ts`):
+  - Sections: product / listing / reviews / supplier / trend.
+  - Required for every capture: `userInitiated: true`, client `captureId` (idempotency), `capturedAt`, `captureMethod`, `adapter`, `pageType`, `source` (url/domain/title), per-field `fieldOrigins` (observed / user_supplied / inferred), `unavailable` fields and `confidence` (core-field completeness). Options: productId, createProduct, addToWatchlist.
+  - Provenance categories used in the UI: DIRECTLY OBSERVED / USER SUPPLIED / IMPORTED / INFERRED / OWN STORE VERIFIED DATA.
+- **Privacy guard** (`guard.ts`, runs in the page AND on the server; `filter.ts` server-side):
+  - Refuses checkout, basket, sign-in, account, orders, payment and address pages, and private/local hosts.
+  - Canonical URLs: Amazon `/dp/ASIN`, eBay `/itm/<id>`; tracking, session and credential parts are dropped.
+  - Strips "Deliver to …", postcodes, emails and phone numbers.
+  - Unknown keys are dropped by zod.
+- **Adapters** (`src/lib/companion/adapters/*`, pure DOM, tested with linkedom fixtures in `tests/fixtures/companion/`):
+  - **Amazon product pages:** title, ASIN, brand, category, price/RRP, availability (+ inferred stock state), delivery (+ inferred days), inferred shipping, seller, rating, review count, star distribution, variation, bullets, and the "bought in past month" indicator (text only).
+    - Opt-in review excerpts, without reviewer names.
+    - Never reads the delivery-location widget, account menu, basket, form fields or reviewer names.
+  - **Generic:** schema.org JSON-LD (incl. `@graph`), OpenGraph/product meta and microdata, plus the user's selected text. Survives malformed JSON-LD.
+  - **eBay listing (light):** only what's visible; "X sold" only when shown.
+  - **Google Trends:** term, region and period from the URL; values pasted by the user.
+- **Server** (migration **`0007_browser_companion.sql`, APPLIED to Supabase**, 8 migrations total):
+  - `companion_tokens`: SHA-256 hash only. RLS on with **no client access at all**.
+  - `companion_captures`: capture history, unique `(user_id, capture_id)`, dedupe key, payload, field origins, unavailable, confidence, status saved|duplicate.
+  - `review_observations` and `listing_observations`.
+  - `product_observations.review_rating` / `review_count`.
+  - Owner-select RLS on captures and observations.
+  - `services/companion/token-service.ts`: `arbc_` tokens, capture scope only, 180-day expiry, max 10 active, revocable, `lastUsedAt` tracked.
+  - `services/companion/capture-service.ts` → `processBrowserCapture`, in order:
+    1. Validate, filter for privacy, check capture time (≤10 min in the future, ≤30 days old).
+    2. Idempotency by capture id; content duplicate (same page + values + day) → logged as a duplicate, no new observation.
+    3. Find the product (explicit → ASIN → GTIN → URL → SKU → trend query) or create a real non-demo product (`SUPPLIER_CAPTURE`).
+    4. Save the capture row, then the supplier observation through the import pipeline (`sourceType companion`), review observation (themes INFERRED from excerpts via `reviews.ts` when not supplied), listing observation and trend observation.
+    5. Refresh: capture-product re-analysis (`analyseCaptureProduct`, keeps image/category/rating via `services/companion/extras.ts`) or `recordImportObservation` → a NEW observation + signals.
+    6. Optional watchlist. Demo products are never blended.
+  - `src/lib/api/companion-handler.ts`: Bearer token OR session. An invalid bearer never falls back to cookies, and no CORS headers are set.
+  - Routes:
+    - `POST /api/companion/capture` (rate limited per user + token).
+    - `GET /api/companion/session` (masked email, for "Test connection").
+    - `GET/POST /api/companion/tokens` and `DELETE /api/companion/tokens/:id` (session only).
+    - `GET /api/companion/captures`.
+    - `src/proxy.ts` lists the two token routes as public; the routes authenticate themselves.
+  - eBay account-deletion handler also scrubs browser-observed seller names (`listing_observations.seller`, capture payloads).
+- **Intelligence** (`opportunity.ts`, `classification.ts`, `evidence.ts`, `evidence-service.ts`):
+  - Reviews → RISK only (weak rating, few reviews, recurring problems) plus a "Recurring problems in reviews" RETURN_RISK concern.
+  - Viewed listings → fallback selling price (labelled asking prices, not sold) and a competition reason. They're too small a sample to score competition.
+  - Visible indicators ("1K+ bought", "47 sold") → neutral demand notes, **never** demand scores.
+  - Confidence points; DIRECTLY OBSERVED badge (new `EvidenceBadge` and `DataSource` `browser_observed`, reliability 0.75).
+- **Duplicate key fix** (previous milestone's ingestion): Product Research and Trends dedupe keys now include the linked product (only when one is linked). Re-importing the same file stays a duplicate; the same figures deliberately linked to another product are kept. Found because the Supabase e2e re-ran the same research capture twice in one day.
+- **Extension** (`extension/`, Chrome/Chromium MV3; README has install steps and the permissions table):
+  - Permissions: `activeTab`, `scripting`, `storage`, plus host access to `http://localhost:3000` / `127.0.0.1:3000` only. Other Arbitra origins are requested at runtime.
+  - No background script, no content scripts.
+  - Popup "CAPTURE TO ARBITRA": editable fields with OBSERVED / INFERRED / YOU chips, a missing-fields list, opt-in review excerpts, and generic / "use selected text" fallbacks. Buttons: SAVE OBSERVATION / ANALYSE IN ARBITRA / ADD TO WATCHLIST / COMPARE / CANCEL.
+  - Token-only requests (`credentials: "omit"`).
+  - Sources in `extension/src/*.ts` (bundled with esbuild by `npm run companion:build` → `extension/build/*.js`, **committed**; `.gitignore` now ignores only the root `/build/`). The injected `capture.js` has no network code and never reads form fields (tested).
+- **Arbitra UI:**
+  - `/companion` (nav "Browser Companion"): connect + token manager, GENERIC CAPTURE form (USER SUPPLIED), capture history.
+  - `/companion/captures/[id]`: field-by-field provenance and a COMPARE table against earlier captures.
+  - Product page "Your imported data": captured reviews, listings and indicators. Provenance legend.
+- **Tests:**
+  - Unit/integration (cloud): `companion-adapters` (16), `companion-db` (15, incl. route auth with real NextRequest + bearer, isolation), `companion-extension` (9), `companion-render`, plus the dedupe test. Totals: **438 in the cloud copy; 439 on the Mac** (plus `zz-dbg`).
+  - Playwright `ui-flow.mjs`: **71/71** (8 companion steps: token, Amazon adapter on a routed fixture page, token-only API, popup UI with a chrome.* stand-in, history/details, product evidence, generic capture, revoked token = 401).
+  - `tests/e2e/extension-load.mjs`: loads the unpacked extension into real headless Chromium (`channel: "chromium"`; the headless shell can't run extensions); 3/3.
+  - Supabase e2e: companion persistence, restart and isolation steps added.
+- **Dev dependencies added:** `linkedom` (adapter tests), `esbuild` pinned (already present transitively). **Run `npm install` on the Mac once.**
+- **Not started (by instruction):** PostHog, Inngest automation, final JARVIS redesign, deployment, Chrome Web Store publishing. Also not built: extension adapters beyond Amazon / eBay-listing / Google Trends / generic, and in-extension product search/linking (link from the web form or by identifier).
 
 ### Session 8 — Real Data Ingestion layer (DONE, branch `milestone/real-data-ingestion` from `6f8fc7e`, tag `phase4-real-data-ingestion`)
 **Why:** the eBay Developers Program registration was rejected, so Arbitra must work on data the user legitimately owns or can see. The official eBay provider stays intact as a dormant optional provider (with its mocked tests). Arbitra does not scrape, does not touch private eBay APIs and does not automate retail-to-eBay fulfilment.
@@ -62,7 +130,7 @@ Last updated 5 Oct 2026 (session 8, Real Data Ingestion milestone). **Don't rest
   - UI e2e: `ui-flow.mjs`, 62/62 (7 new Data Inbox steps).
   - Supabase e2e: setup 9/9, verify 7/7, isolation 9/9 (import persistence + cross-user isolation added).
 - **Leftover to clean up:** `tests/unit/zz-dbg.test.ts` is a debug script committed by mistake in `6f8fc7e`. It's harmless (no assertions, writes /tmp/dbg.json). Delete it in a later session.
-- **Not started (by instruction):** browser companion extension, PostHog, Inngest automation, deployment, final JARVIS redesign.
+- **Not started (by instruction, session 8):** browser companion extension (built in session 9), PostHog, Inngest automation, deployment, final JARVIS redesign.
 
 ### Session 7 — Commerce Intelligence layer (DONE, committed on branch `milestone/commerce-intelligence`, tag `phase3-commerce-intelligence`)
 **eBay status: the user's eBay Developers Program registration was REJECTED.** Live eBay API access is an external blocker only. Don't bypass it, don't create other developer accounts and don't scrape. The official eBay provider and its mocked tests (Milestone B) stay exactly as they are. Everything below is provider-independent and works on demo data or on any future official data source.

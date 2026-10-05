@@ -50,6 +50,13 @@
       "when": 1791236602374,
       "tag": "0006_real_data_ingestion",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1791239497885,
+      "tag": "0007_browser_companion",
+      "breakpoints": true
     }
   ]
 }

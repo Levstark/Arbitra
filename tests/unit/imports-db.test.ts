@@ -187,3 +187,15 @@ describe("demo products and isolation", () => {
     expect(queryMatchesTitle("fountain", "Pet Water Fountain")).toBe(false); // single words are too vague
   });
 });
+
+describe("duplicate detection respects the linked product", () => {
+  it("the same Product Research figures linked to a different product are a new observation", async () => {
+    const fields = { query: "ceramic dog bowl", period: "Last 30 days", avgSoldPrice: "14.99", sellThrough: "40%", totalSold: "120", sellerCount: "25" };
+    const a = await captureRecord(userId, buildCaptureRequest("product_research", fields, { productId: captureProductId }), db);
+    expect(a.rowsImported).toBe(1);
+    const again = await captureRecord(userId, buildCaptureRequest("product_research", fields, { productId: captureProductId }), db);
+    expect(again.duplicates).toBe(1); // same product, same figures, same day → duplicate
+    const other = await captureRecord(userId, buildCaptureRequest("product_research", fields, { productId: demoProductId }), db);
+    expect(other.rowsImported).toBe(1); // deliberately linked elsewhere → kept
+  });
+});

@@ -66,6 +66,9 @@ export interface ProductObservation {
   stockStatus?: string | null;
   /** Evidence badges behind this observation (e.g. EBAY_PRODUCT_RESEARCH, SUPPLIER_OBSERVATION). */
   evidenceSources?: string[];
+  /** Review strength observed on the product page (browser companion). */
+  reviewRating?: number | null;
+  reviewCount?: number | null;
   /** What created the observation: a product analysis or a data import/capture. */
   trigger?: "analysis" | "import";
 }

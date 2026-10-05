@@ -68,14 +68,28 @@ const apiStatus = (url, init) =>
   page.evaluate(async ([u, i]) => (await fetch(u, i)).status, [url, init ?? {}]);
 
 /** JSON request from inside the signed-in page → { status, json }. */
-const apiJson = (url, method = "GET", body) =>
+const apiJson = (url, method = "GET", body, headers = {}) =>
   page.evaluate(
-    async ([u, m, b]) => {
-      const r = await fetch(u, { method: m, headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined });
+    async ([u, m, b, h]) => {
+      const r = await fetch(u, { method: m, headers: { ...(b ? { "content-type": "application/json" } : {}), ...h }, body: b ? JSON.stringify(b) : undefined });
       return { status: r.status, json: await r.json().catch(() => null) };
     },
-    [url, method, body ?? null],
+    [url, method, body ?? null, headers],
   );
+const manualCapture = (title, extra = {}) => ({
+  contractVersion: 1,
+  userInitiated: true,
+  captureId: crypto.randomUUID(),
+  capturedAt: new Date().toISOString(),
+  captureMethod: "manual_entry",
+  adapter: { id: "manual", version: 1 },
+  pageType: "generic",
+  source: { url: `https://smallshop.example.com/item/e2e-${Date.now()}`, domain: "smallshop.example.com" },
+  product: { title, price: 9.5, currency: "GBP", seller: "Small Shop", reviewCount: 18, starRating: 4.8 },
+  fieldOrigins: {},
+  confidence: 0.6,
+  ...extra,
+});
 const capture = (kind, fields, extra = {}) => ({ contractVersion: 1, userInitiated: true, kind, sourceType: "manual", fields, ...extra });
 
 console.log(`Supabase persistence e2e — phase ${PHASE} against ${BASE}`);
@@ -170,6 +184,20 @@ if (PHASE === "setup") {
     await page.locator('[data-testid="import-history"] tbody tr').first().waitFor({ timeout: 20000 });
   });
 
+  await step("browser companion persists in Supabase (token → capture → product → history)", async () => {
+    const t = await apiJson("/api/companion/tokens", "POST", { name: "E2E Supabase" });
+    if (t.status !== 200 || !/^arbc_/.test(t.json?.token ?? "")) throw new Error(`token HTTP ${t.status}`);
+    state.companionToken = t.json.token;
+    state.companionTokenId = t.json.info.id;
+    const c = await apiJson("/api/companion/capture", "POST", manualCapture(`E2E Companion Bowl ${Date.now() % 100000}`), { authorization: `Bearer ${state.companionToken}` });
+    if (c.status !== 200 || c.json.status !== "saved" || !c.json.product?.id) throw new Error(`capture HTTP ${c.status}: ${JSON.stringify(c.json).slice(0, 200)}`);
+    state.companionCaptureRowId = c.json.captureRowId;
+    state.companionProductId = c.json.product.id;
+    if (c.json.provenanceCategory !== "USER_SUPPLIED") throw new Error("manual capture not USER_SUPPLIED");
+    await page.goto(`${BASE}/companion/captures/${state.companionCaptureRowId}`);
+    await page.locator('[data-testid="capture-detail"]').waitFor({ timeout: 20000 });
+  });
+
   await context.storageState({ path: A_SESSION });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await context.close();
@@ -215,6 +243,18 @@ if (PHASE === "verify") {
     await page.goto(`${BASE}/products/${state.captureProductId}`);
     const ev = await page.locator('[data-testid="imported-evidence"]').innerText({ timeout: 30000 });
     if (!/EBAY PRODUCT RESEARCH/.test(ev)) throw new Error("research evidence missing after restart");
+  });
+
+  await step("companion captures and token survive restart; token can be revoked", async () => {
+    if (!state.companionCaptureRowId) throw new Error("setup did not record a capture");
+    const list = await apiJson("/api/companion/captures");
+    if (list.status !== 200 || !list.json.captures.some((x) => x.id === state.companionCaptureRowId)) throw new Error("capture missing from history");
+    const s1 = await apiJson("/api/companion/session", "GET", null, { authorization: `Bearer ${state.companionToken}` });
+    if (s1.status !== 200) throw new Error(`token after restart → ${s1.status}`);
+    const rv = await apiJson(`/api/companion/tokens/${state.companionTokenId}`, "DELETE");
+    if (rv.status !== 200) throw new Error(`revoke → ${rv.status}`);
+    const s2 = await apiJson("/api/companion/session", "GET", null, { authorization: `Bearer ${state.companionToken}` });
+    if (s2.status !== 401) throw new Error(`revoked token → ${s2.status}`);
   });
 
   await step("sign out ends the session", async () => {
@@ -316,6 +356,23 @@ if (PHASE === "isolation") {
     }
     const ob = await apiJson("/api/own-business");
     if (ob.status !== 200 || ob.json.ownBusiness.hasData) throw new Error("B sees own-business data");
+  });
+
+  await step("B can't see or touch A's companion captures, tokens or products", async () => {
+    if (state.companionCaptureRowId) {
+      const r = await page.goto(`${BASE}/companion/captures/${state.companionCaptureRowId}`);
+      if (r?.status() !== 404) throw new Error(`A's capture page → ${r?.status()}`);
+    }
+    const list = await apiJson("/api/companion/captures");
+    if (list.status !== 200 || list.json.captures.some((x) => x.id === state.companionCaptureRowId)) throw new Error("A's capture visible to B");
+    if (state.companionTokenId) {
+      const d = await apiJson(`/api/companion/tokens/${state.companionTokenId}`, "DELETE");
+      if (d.status !== 404) throw new Error(`B revoking A's token → ${d.status}`);
+    }
+    if (state.companionProductId) {
+      const c = await apiJson("/api/companion/capture", "POST", manualCapture("B tries A's product", { options: { productId: state.companionProductId } }));
+      if (c.status !== 404) throw new Error(`B capture linked to A's product → ${c.status}`);
+    }
   });
 
   await step("B's settings are B's own (defaults)", async () => {

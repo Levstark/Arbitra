@@ -27,6 +27,7 @@ const SOURCE_RANK: Record<DataSource, number> = {
   ebay_product_research: 5,
   supplier_observation: 5,
   google_trends: 3,
+  browser_observed: 4,
   user: 5,
   keepa: 6,
   amazon_api: 6,

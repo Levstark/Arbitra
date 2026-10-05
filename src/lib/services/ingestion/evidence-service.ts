@@ -1,8 +1,8 @@
 import "server-only";
-import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import { ownSalesEvidenceFor, type OwnSale } from "@/lib/ingestion/own-business";
-import type { ImportedEvidence, ResearchEvidence, SupplierEvidence, TrendEvidence } from "@/lib/intelligence/evidence";
+import type { ImportedEvidence, ListingEvidence, ResearchEvidence, ReviewEvidence, SupplierEvidence, TrendEvidence, VisibleIndicator } from "@/lib/intelligence/evidence";
 
 /**
  * Loads the imported evidence (Real Data Ingestion) linked to the user's products: the latest
@@ -48,6 +48,53 @@ export function supplierRowToEvidence(r: SupplierRow): SupplierEvidence {
     productUrl: r.productUrl,
     observedAt: r.observedAt.toISOString(),
     confidence: r.confidence,
+    viaCompanion: (r.provenance as { sourceType?: string } | null)?.sourceType === "companion",
+  };
+}
+
+type ReviewRow = typeof schema.reviewObservations.$inferSelect;
+type ListingRow = typeof schema.listingObservations.$inferSelect;
+const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+export function reviewRowToEvidence(r: ReviewRow): ReviewEvidence {
+  return {
+    averageRating: r.averageRating,
+    reviewCount: r.reviewCount,
+    distribution: (r.distribution as Record<string, number> | null) ?? null,
+    complaints: strArr(r.complaints),
+    recurringProblems: strArr(r.recurringProblems),
+    positiveThemes: strArr(r.positiveThemes),
+    themesOrigin: (r.themesOrigin as ReviewEvidence["themesOrigin"]) ?? null,
+    sourceDomain: r.sourceDomain,
+    observedAt: r.observedAt.toISOString(),
+  };
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return Math.round((a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2) * 100) / 100;
+};
+
+/** Viewed listings (latest per listing id) → a small, labelled sample of asking prices. */
+export function listingRowsToEvidence(rows: ListingRow[]): ListingEvidence | null {
+  if (!rows.length) return null;
+  const latest = new Map<string, ListingRow>();
+  for (const r of rows) {
+    const k = r.listingId ?? r.sourceUrl;
+    if (!latest.has(k)) latest.set(k, r); // rows arrive newest first
+  }
+  const list = [...latest.values()];
+  const cur = list.map((r) => r.currency).find(Boolean) ?? "GBP";
+  const totals = list.filter((r) => r.price !== null && (r.currency ?? cur) === cur).map((r) => Math.round(((r.price ?? 0) + (r.postage ?? 0)) * 100) / 100);
+  return {
+    count: list.length,
+    sellers: new Set(list.map((r) => r.seller?.toLowerCase()).filter(Boolean)).size,
+    medianTotalPrice: median(totals),
+    lowestTotalPrice: totals.length ? Math.min(...totals) : null,
+    currency: cur,
+    latestObservedAt: list[0].observedAt.toISOString(),
   };
 }
 
@@ -108,9 +155,31 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
     .orderBy(desc(schema.ownSales.saleDate))
     .limit(20_000);
 
+  const since = new Date(now.getTime() - 30 * 86_400_000);
+  const [reviewRows, listingRows, captureRows] = await Promise.all([
+    db.select().from(schema.reviewObservations).where(and(eq(schema.reviewObservations.userId, userId), inArray(schema.reviewObservations.productId, ids))).orderBy(desc(schema.reviewObservations.observedAt)),
+    db.select().from(schema.listingObservations).where(and(eq(schema.listingObservations.userId, userId), inArray(schema.listingObservations.productId, ids), gte(schema.listingObservations.observedAt, since))).orderBy(desc(schema.listingObservations.observedAt)).limit(2000),
+    db
+      .select({ productId: schema.companionCaptures.productId, payload: schema.companionCaptures.payload, sourceDomain: schema.companionCaptures.sourceDomain, capturedAt: schema.companionCaptures.capturedAt })
+      .from(schema.companionCaptures)
+      .where(and(eq(schema.companionCaptures.userId, userId), inArray(schema.companionCaptures.productId, ids), eq(schema.companionCaptures.status, "saved"), gte(schema.companionCaptures.capturedAt, since)))
+      .orderBy(desc(schema.companionCaptures.capturedAt))
+      .limit(2000),
+  ]);
+  const rv = latestBy(reviewRows);
   const r = latestBy(research);
   const s = latestBy(supplier);
   const t = latestBy(trend);
+  const indicatorsBy = new Map<string, VisibleIndicator[]>();
+  for (const c of captureRows) {
+    if (!c.productId) continue;
+    const p = c.payload as { product?: { salesIndicator?: unknown } | null; listing?: { soldIndicator?: unknown } | null };
+    const text = typeof p.product?.salesIndicator === "string" ? p.product.salesIndicator : typeof p.listing?.soldIndicator === "string" ? p.listing.soldIndicator : null;
+    if (!text) continue;
+    const arr = indicatorsBy.get(c.productId) ?? [];
+    if (arr.length < 3 && !arr.some((x) => x.text === text && x.sourceDomain === c.sourceDomain)) arr.push({ text, sourceDomain: c.sourceDomain, observedAt: c.capturedAt.toISOString() });
+    indicatorsBy.set(c.productId, arr);
+  }
   for (const id of ids) {
     const refs = new Set(refsByProduct.get(id) ?? []);
     const mine = sales.filter((x) => x.productId === id || (x.sku && refs.has(x.sku.toLowerCase())));
@@ -120,8 +189,11 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
       supplier: s.has(id) ? supplierRowToEvidence(s.get(id)!) : null,
       trend: t.has(id) ? trendRowToEvidence(t.get(id)!) : null,
       ownSales: own,
+      reviews: rv.has(id) ? reviewRowToEvidence(rv.get(id)!) : null,
+      listings: listingRowsToEvidence(listingRows.filter((x) => x.productId === id)),
+      indicators: indicatorsBy.get(id) ?? [],
     };
-    if (ev.research || ev.supplier || ev.trend || ev.ownSales) out.set(id, ev);
+    if (ev.research || ev.supplier || ev.trend || ev.ownSales || ev.reviews || ev.listings || ev.indicators?.length) out.set(id, ev);
   }
   return out;
 }
