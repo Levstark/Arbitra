@@ -398,12 +398,27 @@ export const productObservations = pgTable("product_observations", {
   momentumScore: integer("momentum_score"),
   classification: text("classification"),
   salesEvidence: text("sales_evidence").notNull(),
+  // Real Data Ingestion (0006): imported evidence behind the observation.
+  sellThroughPct: numeric("sell_through_pct", { precision: 6, scale: 2, mode: "number" }),
+  researchSellerCount: integer("research_seller_count"),
+  researchAvgSoldPrice: money("research_avg_sold_price"),
+  searchInterest: integer("search_interest"),
+  stockStatus: text("stock_status"),
+  evidenceSources: jsonb("evidence_sources").notNull().default([]),
+  /** analysis | import — what created the observation. */
+  trigger: text("trigger").notNull().default("analysis"),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [
   index("product_obs_product_time_idx").on(t.productId, t.observedAt),
   index("product_obs_user_time_idx").on(t.userId, t.observedAt),
   uniqueIndex("product_obs_analysis_key").on(t.analysisId),
-  check("product_obs_sales_evidence_check", sql`${t.salesEvidence} in ('real', 'observed', 'estimated', 'none')`),
+  check("product_obs_sales_evidence_check", sql`${t.salesEvidence} in ('real', 'own_sales', 'research', 'observed', 'estimated', 'none')`),
+  check("product_obs_trigger_check", sql`${t.trigger} in ('analysis', 'import')`),
+  check(
+    "product_obs_imported_check",
+    sql`(${t.sellThroughPct} is null or ${t.sellThroughPct} between 0 and 9999) and (${t.researchSellerCount} is null or ${t.researchSellerCount} >= 0) and (${t.researchAvgSoldPrice} is null or ${t.researchAvgSoldPrice} >= 0) and (${t.searchInterest} is null or ${t.searchInterest} between 0 and 100)`,
+  ),
   check(
     "product_obs_scores_check",
     sql`(${t.opportunityScore} is null or ${t.opportunityScore} between 0 and 100) and (${t.demandScore} is null or ${t.demandScore} between 0 and 100) and (${t.competitionScore} is null or ${t.competitionScore} between 0 and 100) and (${t.profitabilityScore} is null or ${t.profitabilityScore} between 0 and 100) and (${t.riskScore} is null or ${t.riskScore} between 0 and 100) and (${t.momentumScore} is null or ${t.momentumScore} between 0 and 100) and (${t.matchConfidence} is null or ${t.matchConfidence} between 0 and 100) and (${t.dataConfidence} is null or ${t.dataConfidence} between 0 and 100)`,
@@ -461,9 +476,236 @@ export const intelligenceSignals = pgTable("intelligence_signals", {
   index("signals_product_time_idx").on(t.productId, t.detectedAt),
   check(
     "signals_type_check",
-    sql`${t.type} in ('COMPETITION_DROP', 'COMPETITION_SPIKE', 'SUPPLIER_PRICE_DROP', 'SUPPLIER_PRICE_INCREASE', 'MARGIN_EXPANSION', 'MARGIN_COMPRESSION', 'PRICE_ANOMALY', 'MATCH_CONFIDENCE_DROP', 'SEASONAL_WINDOW_OPENING', 'SEASONAL_WINDOW_CLOSING')`,
+    sql`${t.type} in ('COMPETITION_DROP', 'COMPETITION_SPIKE', 'SUPPLIER_PRICE_DROP', 'SUPPLIER_PRICE_INCREASE', 'MARGIN_EXPANSION', 'MARGIN_COMPRESSION', 'PRICE_ANOMALY', 'MATCH_CONFIDENCE_DROP', 'SEASONAL_WINDOW_OPENING', 'SEASONAL_WINDOW_CLOSING', 'SELL_THROUGH_RISE', 'SELL_THROUGH_DROP', 'SEARCH_INTEREST_RISE', 'SEARCH_INTEREST_DROP', 'STOCK_OUT', 'BACK_IN_STOCK')`,
   ),
   check("signals_severity_check", sql`${t.severity} in ('positive', 'info', 'warning', 'critical')`),
+]);
+
+// ---------------------------------------------------------------------------
+// Real Data Ingestion (0006): imports and the records they produced
+// ---------------------------------------------------------------------------
+//
+// Every row is a historical observation with provenance (source, source type, import date,
+// observation date, confidence, raw reference). Buyer personal data is stripped on the
+// user's device before upload and is never stored — there are no buyer columns here.
+
+const pct = (name: string) => numeric(name, { precision: 6, scale: 2, mode: "number" });
+
+/** One import or capture (file, paste, manual entry or future companion capture). */
+export const dataImports = pgTable("data_imports", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  sourceType: text("source_type").notNull(),
+  /** open while records are being uploaded in chunks; completed once intelligence was refreshed. */
+  status: text("status").notNull().default("open"),
+  fileName: text("file_name"),
+  fileHash: text("file_hash"),
+  rowsTotal: integer("rows_total").notNull().default(0),
+  rowsImported: integer("rows_imported").notNull().default(0),
+  rowsSkipped: integer("rows_skipped").notNull().default(0),
+  duplicates: integer("duplicates").notNull().default(0),
+  warnings: integer("warnings").notNull().default(0),
+  /** Column NAMES removed for privacy (never their values). */
+  piiColumnsRemoved: jsonb("pii_columns_removed").notNull().default([]),
+  ignoredColumns: jsonb("ignored_columns").notNull().default([]),
+  /** Row issues (code, row, message) — capped; messages never contain personal data. */
+  issues: jsonb("issues").notNull().default([]),
+  periodStart: ts("period_start"),
+  periodEnd: ts("period_end"),
+  currency: text("currency"),
+  stale: boolean("stale").notNull().default(false),
+  confidence: jsonb("confidence").notNull().default({}),
+  /** Products this import's records were linked to. */
+  affectedProductIds: jsonb("affected_product_ids").notNull().default([]),
+  /** Bookkeeping: products created / re-analysed from supplier captures in this import. */
+  meta: jsonb("meta").notNull().default({}),
+  importedAt: ts("imported_at").notNull().defaultNow(),
+}, (t) => [
+  index("data_imports_user_time_idx").on(t.userId, t.importedAt),
+  check("data_imports_kind_check", sql`${t.kind} in ('seller_hub_orders', 'seller_hub_listings', 'seller_hub_traffic', 'seller_hub_marketing', 'product_research', 'supplier_products', 'google_trends')`),
+  check("data_imports_source_type_check", sql`${t.sourceType} in ('csv', 'xlsx', 'json', 'manual', 'paste', 'clipboard', 'companion')`),
+  check("data_imports_status_check", sql`${t.status} in ('open', 'completed')`),
+  check("data_imports_counts_check", sql`${t.rowsTotal} >= 0 and ${t.rowsImported} >= 0 and ${t.rowsSkipped} >= 0 and ${t.duplicates} >= 0 and ${t.warnings} >= 0`),
+]);
+
+/** The user's own sales (Seller Hub orders / transaction reports). No buyer data, no order numbers. */
+export const ownSales = pgTable("own_sales", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  itemId: text("item_id"),
+  sku: text("sku"),
+  title: text("title").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitPrice: money("unit_price"),
+  postageCharged: money("postage_charged"),
+  totalPrice: money("total_price"),
+  ebayFees: money("ebay_fees"),
+  adFees: money("ad_fees"),
+  soldViaPromoted: boolean("sold_via_promoted"),
+  currency: text("currency").notNull(),
+  saleDate: ts("sale_date").notNull(),
+  variation: text("variation"),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("own_sales_user_key").on(t.userId, t.dedupeKey),
+  index("own_sales_user_date_idx").on(t.userId, t.saleDate),
+  index("own_sales_user_item_idx").on(t.userId, t.itemId),
+  check("own_sales_values_check", sql`${t.quantity} > 0 and (${t.unitPrice} is null or ${t.unitPrice} >= 0) and (${t.totalPrice} is null or ${t.totalPrice} >= 0) and (${t.postageCharged} is null or ${t.postageCharged} >= 0)`),
+]);
+
+/** Snapshots of the user's own listings (listings and traffic reports). */
+export const ownListingSnapshots = pgTable("own_listing_snapshots", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  itemId: text("item_id").notNull(),
+  sku: text("sku"),
+  title: text("title").notNull(),
+  price: money("price"),
+  currency: text("currency").notNull(),
+  quantityAvailable: integer("quantity_available"),
+  quantitySold: integer("quantity_sold"),
+  watchers: integer("watchers"),
+  status: text("status"),
+  startDate: ts("start_date"),
+  categoryName: text("category_name"),
+  impressions: integer("impressions"),
+  pageViews: integer("page_views"),
+  clickThroughPct: pct("click_through_pct"),
+  salesConversionPct: pct("sales_conversion_pct"),
+  promotedStatus: text("promoted_status"),
+  periodStart: ts("period_start"),
+  periodEnd: ts("period_end"),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("own_listings_user_key").on(t.userId, t.dedupeKey),
+  index("own_listings_user_item_idx").on(t.userId, t.itemId, t.observedAt),
+]);
+
+/** Promoted Listings performance (marketing reports). */
+export const ownAdStats = pgTable("own_ad_stats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  itemId: text("item_id"),
+  title: text("title"),
+  campaign: text("campaign"),
+  impressions: integer("impressions"),
+  clicks: integer("clicks"),
+  soldQuantity: integer("sold_quantity"),
+  salesAmount: money("sales_amount"),
+  adFees: money("ad_fees"),
+  adRatePct: pct("ad_rate_pct"),
+  currency: text("currency").notNull(),
+  periodStart: ts("period_start"),
+  periodEnd: ts("period_end"),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [uniqueIndex("own_ad_stats_user_key").on(t.userId, t.dedupeKey)]);
+
+/** eBay Product Research values the user supplied (provenance EBAY_PRODUCT_RESEARCH_USER_SUPPLIED). */
+export const marketResearchObservations = pgTable("market_research_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  query: text("query").notNull(),
+  marketplace: text("marketplace").notNull(),
+  periodLabel: text("period_label"),
+  periodDays: integer("period_days"),
+  avgSoldPrice: money("avg_sold_price"),
+  soldPriceMin: money("sold_price_min"),
+  soldPriceMax: money("sold_price_max"),
+  sellThroughPct: pct("sell_through_pct"),
+  totalSold: integer("total_sold"),
+  sellerCount: integer("seller_count"),
+  avgShipping: money("avg_shipping"),
+  freeShippingPct: pct("free_shipping_pct"),
+  trend: text("trend"),
+  filters: text("filters"),
+  notes: text("notes"),
+  currency: text("currency").notNull(),
+  observedAt: ts("observed_at").notNull(),
+  provenanceLabel: text("provenance_label").notNull().default("EBAY_PRODUCT_RESEARCH_USER_SUPPLIED"),
+  provenance: jsonb("provenance").notNull(),
+  confidence: real("confidence").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("research_obs_user_key").on(t.userId, t.dedupeKey),
+  index("research_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("research_obs_user_time_idx").on(t.userId, t.observedAt),
+  check("research_obs_values_check", sql`(${t.sellThroughPct} is null or ${t.sellThroughPct} between 0 and 9999) and (${t.freeShippingPct} is null or ${t.freeShippingPct} between 0 and 100) and (${t.totalSold} is null or ${t.totalSold} >= 0) and (${t.sellerCount} is null or ${t.sellerCount} >= 0) and (${t.avgSoldPrice} is null or ${t.avgSoldPrice} >= 0) and ${t.confidence} between 0 and 1`),
+  check("research_obs_trend_check", sql`${t.trend} is null or ${t.trend} in ('up', 'down', 'flat')`),
+]);
+
+/** Supplier product pages the user captured (price, postage, stock, delivery at that time). */
+export const supplierObservations = pgTable("supplier_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  supplier: text("supplier").notNull(),
+  productUrl: text("product_url"),
+  supplierRef: text("supplier_ref"),
+  title: text("title").notNull(),
+  price: money("price"),
+  postage: money("postage"),
+  currency: text("currency").notNull(),
+  deliveryEstimate: text("delivery_estimate"),
+  deliveryDaysMin: integer("delivery_days_min"),
+  deliveryDaysMax: integer("delivery_days_max"),
+  stockStatus: text("stock_status").notNull(),
+  variation: text("variation"),
+  brand: text("brand"),
+  attributes: jsonb("attributes").notNull().default({}),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  confidence: real("confidence").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("supplier_obs_user_key").on(t.userId, t.dedupeKey),
+  index("supplier_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("supplier_obs_user_ref_idx").on(t.userId, t.supplierRef),
+  check("supplier_obs_values_check", sql`(${t.price} is null or ${t.price} >= 0) and (${t.postage} is null or ${t.postage} >= 0) and ${t.confidence} between 0 and 1`),
+  check("supplier_obs_stock_check", sql`${t.stockStatus} in ('in_stock', 'low_stock', 'out_of_stock', 'unknown')`),
+]);
+
+/** Google Trends exports — relative search interest, never sales. */
+export const trendObservations = pgTable("trend_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  importId: uuid("import_id").references(() => dataImports.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  dedupeKey: text("dedupe_key").notNull(),
+  keyword: text("keyword").notNull(),
+  geo: text("geo"),
+  dateFrom: ts("date_from").notNull(),
+  dateTo: ts("date_to").notNull(),
+  points: jsonb("points").notNull().default([]),
+  direction: text("direction").notNull(),
+  changePct: numeric("change_pct", { precision: 10, scale: 2, mode: "number" }),
+  latestValue: integer("latest_value"),
+  relatedTerms: jsonb("related_terms").notNull().default([]),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("trend_obs_user_key").on(t.userId, t.dedupeKey),
+  index("trend_obs_product_time_idx").on(t.productId, t.observedAt),
+  check("trend_obs_direction_check", sql`${t.direction} in ('rising', 'falling', 'flat', 'insufficient')`),
+  check("trend_obs_latest_check", sql`${t.latestValue} is null or ${t.latestValue} between 0 and 100`),
 ]);
 
 // ---------------------------------------------------------------------------

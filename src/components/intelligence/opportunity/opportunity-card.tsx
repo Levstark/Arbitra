@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScoreRing } from "@/components/metrics/score";
 import { ConfidenceBadge, ExplainedScoreView, ReasonList } from "@/components/intelligence/shared";
+import { EvidenceBadges } from "@/components/intelligence/evidence-badge";
 
 export function ClassificationBadge({ code, className }: { code: string | null | undefined; className?: string }) {
   const meta = code && code in CLASSIFICATION_META ? CLASSIFICATION_META[code as ClassificationCode] : null;
@@ -36,6 +37,8 @@ export function OpportunityIntelligenceCard({ intel, productId, compact = false 
           <ConfidenceBadge confidence={intel.confidence} />
         </CardTitle>
         <CardDescription>{intel.headline}</CardDescription>
+        <EvidenceBadges badges={intel.evidenceBadges} className="pt-1" />
+        {intel.importedEvidence.note ? <p className="text-xs text-muted-foreground">{intel.importedEvidence.note}</p> : null}
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">

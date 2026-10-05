@@ -1,6 +1,7 @@
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import type { ResearchSettings } from "@/lib/domain/settings";
 import { atLeast, type Confidence, type ExplainedScore } from "./core";
+import type { ImportedEvidence } from "./evidence";
 import type { ProductRiskFinding } from "./product-risk";
 import type { SeasonalRelevance } from "./seasonal";
 
@@ -88,6 +89,10 @@ export interface ClassificationInput {
   seasonal?: SeasonalRelevance | null;
   settings: ResearchSettings;
   confidence: Confidence;
+  /** Imported evidence applied to a NON-demo analysis (Real Data Ingestion). */
+  evidence?: ImportedEvidence | null;
+  /** Profit computed from imported supplier / Product Research values when the analysis had none. */
+  evidenceProfit?: { profit: number; marginPct: number; salePrice: number } | null;
 }
 
 const PRODUCT_RISK_DIMENSION: Record<ProductRiskFinding["code"], ConcernDimension> = {
@@ -109,7 +114,10 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
   const c = r.competition;
   const out: Concern[] = [];
   const cur = r.product.currency ?? s.currency;
-  const profit = r.profit.result;
+  const ev = input.evidence ?? null;
+  const evProfit = input.evidenceProfit ?? null;
+  const profit = r.profit.result ?? (evProfit ? { profit: evProfit.profit, marginPct: evProfit.marginPct } : null);
+  const profitPrice = r.profit.result ? r.profit.targetSalePrice.value : (evProfit?.salePrice ?? null);
   const sales30 = r.sales.windows[30].value;
 
   // --- competition
@@ -124,8 +132,30 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
       evidenceId: "ratio",
     });
   }
+  const research = ev?.research ?? null;
+  if (research && c.matchedListings === 0 && research.sellThroughPct !== null && research.sellerCount !== null && research.sellThroughPct < 25 && research.sellerCount >= s.oversaturatedMinCompetitors) {
+    out.push({
+      code: "OVERSATURATION",
+      dimension: "competition",
+      severity: 2,
+      title: "Low sell-through",
+      detail: `Only ${research.sellThroughPct}% sell-through across ${research.sellerCount} sellers for “${research.query}” (eBay Product Research).`,
+      evidence: [`sell-through ${research.sellThroughPct}%`, `${research.sellerCount} sellers (Product Research)`],
+      evidenceId: "ratio",
+    });
+  }
   const compScore = input.scores.competition.score;
-  if (c.uniqueSellers > s.maxCompetitors || (compScore !== null && compScore >= 75)) {
+  if (research && c.matchedListings === 0 && research.sellerCount !== null && research.sellerCount > s.maxCompetitors) {
+    out.push({
+      code: "EXCESSIVE_COMPETITION",
+      dimension: "competition",
+      severity: 2,
+      title: "Excessive competition",
+      detail: `${research.sellerCount} sellers for “${research.query}” in eBay Product Research (your maximum is ${s.maxCompetitors}).`,
+      evidence: [`${research.sellerCount} sellers (Product Research)`],
+      evidenceId: "seller-count",
+    });
+  } else if (c.uniqueSellers > s.maxCompetitors || (compScore !== null && compScore >= 75)) {
     out.push({
       code: "EXCESSIVE_COMPETITION",
       dimension: "competition",
@@ -171,7 +201,7 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
         dimension: "profit",
         severity: 3,
         title: "No profit at the market price",
-        detail: `Estimated ${money(profit.profit, cur)} per sale at ${r.profit.targetSalePrice.value === null ? "the target price" : money(r.profit.targetSalePrice.value, cur)}.`,
+        detail: `Estimated ${money(profit.profit, cur)} per sale at ${profitPrice === null ? "the target price" : money(profitPrice, cur)}.`,
         evidence: [`net profit ${money(profit.profit, cur)}`, `margin ${profit.marginPct.toFixed(1)}%`],
         evidenceId: "profit",
       });
@@ -190,10 +220,12 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
 
   // --- supplier
   const ph = r.priceHistory;
-  const availability = r.product.availability.value;
+  const supplierEv = ev?.supplier ?? null;
+  const evNewer = supplierEv !== null && (!r.product.checkedAt || supplierEv.observedAt >= r.product.checkedAt);
+  const availability = evNewer && supplierEv.stockStatus !== "unknown" ? supplierEv.stockStatus : r.product.availability.value;
   if (availability === "out_of_stock" || (ph.volatilityPct !== null && ph.volatilityPct > 10) || (ph.change7dPct !== null && ph.change7dPct >= 10)) {
     const parts: string[] = [];
-    if (availability === "out_of_stock") parts.push("supplier shows the item out of stock");
+    if (availability === "out_of_stock") parts.push(evNewer && supplierEv?.stockStatus === "out_of_stock" ? `${supplierEv.supplier} showed the item out of stock (captured ${supplierEv.observedAt.slice(0, 10)})` : "supplier shows the item out of stock");
     if (ph.volatilityPct !== null && ph.volatilityPct > 10) parts.push(`supplier price varied ${ph.volatilityPct.toFixed(0)}% across ${ph.observations} observations`);
     if (ph.change7dPct !== null && ph.change7dPct >= 10) parts.push(`supplier price up ${ph.change7dPct.toFixed(0)}% in ~7 days`);
     out.push({
@@ -209,7 +241,17 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
 
   // --- match
   const directCount = r.listings.filter((l) => l.role === "competitor").length;
-  if (directCount === 0 || (r.matchConfidence !== null && r.matchConfidence < 75)) {
+  if (directCount === 0 && r.listings.length === 0 && research) {
+    out.push({
+      code: "WEAK_MATCH",
+      dimension: "match",
+      severity: 1,
+      title: "Query-level evidence only",
+      detail: `No individual eBay listings were matched (no marketplace API connected). Demand and competition come from your Product Research for “${research.query}”, which may include similar items.`,
+      evidence: ["0 matched listings", `Product Research query “${research.query}”`],
+      evidenceId: "match",
+    });
+  } else if (directCount === 0 || (r.matchConfidence !== null && r.matchConfidence < 75)) {
     out.push({
       code: "WEAK_MATCH",
       dimension: "match",

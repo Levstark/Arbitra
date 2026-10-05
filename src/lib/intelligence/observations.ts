@@ -9,7 +9,10 @@ import type { Confidence } from "./core";
  * back-filled or invented. Stored in the `product_observations` table (one row per analysis).
  */
 
-export type SalesEvidence = "real" | "observed" | "estimated" | "none";
+/** Strongest sold-data evidence behind an observation: reported sold history (real), the user's own verified
+ * Seller Hub sales (own_sales), eBay Product Research values the user supplied (research), Arbitra's own
+ * observed counters, a labelled estimate, or none. */
+export type SalesEvidence = "real" | "own_sales" | "research" | "observed" | "estimated" | "none";
 
 export interface ProductObservation {
   /** Database id once stored. */
@@ -50,6 +53,21 @@ export interface ProductObservation {
   momentumScore: number | null;
   classification: string | null;
   salesEvidence: SalesEvidence;
+
+  // Imported evidence (Real Data Ingestion). Optional: older observations don't have them.
+  /** eBay Product Research sell-through % (user supplied). */
+  sellThroughPct?: number | null;
+  /** eBay Product Research total sellers for the query (user supplied). */
+  researchSellerCount?: number | null;
+  researchAvgSoldPrice?: number | null;
+  /** Latest Google Trends value (0–100, relative search interest — not sales). */
+  searchInterest?: number | null;
+  /** Supplier stock status from the latest supplier observation. */
+  stockStatus?: string | null;
+  /** Evidence badges behind this observation (e.g. EBAY_PRODUCT_RESEARCH, SUPPLIER_OBSERVATION). */
+  evidenceSources?: string[];
+  /** What created the observation: a product analysis or a data import/capture. */
+  trigger?: "analysis" | "import";
 }
 
 // ---------------------------------------------------------------------------
@@ -67,6 +85,12 @@ export const SIGNAL_TYPES = [
   "MATCH_CONFIDENCE_DROP",
   "SEASONAL_WINDOW_OPENING",
   "SEASONAL_WINDOW_CLOSING",
+  "SELL_THROUGH_RISE",
+  "SELL_THROUGH_DROP",
+  "SEARCH_INTEREST_RISE",
+  "SEARCH_INTEREST_DROP",
+  "STOCK_OUT",
+  "BACK_IN_STOCK",
 ] as const;
 
 export type SignalType = (typeof SIGNAL_TYPES)[number];

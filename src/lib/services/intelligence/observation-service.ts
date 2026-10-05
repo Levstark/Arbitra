@@ -11,6 +11,8 @@ import type { ProductObservation, SalesEvidence, Signal, SignalSeverity, SignalT
 import { analyseOpportunity, type OpportunityIntelligence } from "@/lib/intelligence/opportunity";
 import { productSeasonality } from "@/lib/intelligence/seasonal";
 import { detectSignals } from "@/lib/intelligence/signals";
+import type { ImportedEvidence } from "@/lib/intelligence/evidence";
+import { loadImportedEvidence } from "../ingestion/evidence-service";
 
 /**
  * Historical observation model (section 16) and signal persistence (section 17).
@@ -54,6 +56,13 @@ export function rowToObservation(r: ObservationRow): ProductObservation {
     momentumScore: r.momentumScore,
     classification: r.classification,
     salesEvidence: r.salesEvidence as SalesEvidence,
+    sellThroughPct: r.sellThroughPct,
+    researchSellerCount: r.researchSellerCount,
+    researchAvgSoldPrice: r.researchAvgSoldPrice,
+    searchInterest: r.searchInterest,
+    stockStatus: r.stockStatus,
+    evidenceSources: strings(r.evidenceSources),
+    trigger: r.trigger === "import" ? "import" : "analysis",
   };
 }
 
@@ -139,11 +148,12 @@ async function sellerKeysFor(db: Db, result: AnalysisResult): Promise<string[]> 
   return rows.map((r) => r.id);
 }
 
-function observationValues(userId: string, analysisId: string, o: ProductObservation) {
+function observationValues(userId: string, analysisId: string | null, o: ProductObservation, importId: string | null = null) {
   return {
     userId,
     productId: o.productId,
     analysisId,
+    importId,
     observedAt: new Date(o.observedAt),
     isDemo: o.isDemo,
     dataSource: o.dataSource,
@@ -169,7 +179,24 @@ function observationValues(userId: string, analysisId: string, o: ProductObserva
     momentumScore: o.momentumScore,
     classification: o.classification,
     salesEvidence: o.salesEvidence,
+    sellThroughPct: o.sellThroughPct ?? null,
+    researchSellerCount: o.researchSellerCount ?? null,
+    researchAvgSoldPrice: o.researchAvgSoldPrice ?? null,
+    searchInterest: o.searchInterest === null || o.searchInterest === undefined ? null : Math.round(o.searchInterest),
+    stockStatus: o.stockStatus ?? null,
+    evidenceSources: o.evidenceSources ?? [],
+    trigger: o.trigger ?? "analysis",
   };
+}
+
+/** Imported evidence for a product — best-effort (never breaks an analysis). */
+async function evidenceFor(db: Db, userId: string, productId: string, now: Date): Promise<ImportedEvidence | null> {
+  try {
+    return await loadImportedEvidence(db, userId, productId, now);
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "imported-evidence-load-failed", productId, error: err instanceof Error ? err.message : String(err) }));
+    return null;
+  }
 }
 
 export interface RecordedObservation {
@@ -192,8 +219,9 @@ export async function recordProductObservation(
   const observedAt = args.result.calculatedAt;
   // history = earlier observations of other analyses
   const history = all.filter((o) => o.observedAt < observedAt);
-  const intel = analyseOpportunity(args.result, history, settings, now);
-  const observation = observationFromAnalysis({ productId: args.productId, result: args.result, intel, sellerKeys: await sellerKeysFor(db, args.result) });
+  const evidence = await evidenceFor(db, args.userId, args.productId, now);
+  const intel = analyseOpportunity(args.result, history, settings, now, evidence);
+  const observation = observationFromAnalysis({ productId: args.productId, result: args.result, intel, sellerKeys: await sellerKeysFor(db, args.result), evidence });
 
   const values = observationValues(args.userId, args.analysisId, observation);
   const [row] = await db
@@ -203,6 +231,16 @@ export async function recordProductObservation(
     .returning({ id: schema.productObservations.id });
   observation.id = row?.id;
 
+  const prev = history.length ? history[history.length - 1] : null;
+  const signals = await detectAndStoreSignals(db, { userId: args.userId, productId: args.productId, result: args.result, prev, observation, history, settings, now });
+  return { observation, intel, signals };
+}
+
+async function detectAndStoreSignals(
+  db: Db,
+  args: { userId: string; productId: string; result: AnalysisResult; prev: ProductObservation | null; observation: ProductObservation; history: ProductObservation[]; settings: ResearchSettings; now: Date },
+): Promise<Signal[]> {
+  const { now, settings, history } = args;
   const facts = factsFromAnalysis(args.result);
   const seasonal = productSeasonality({ title: facts.title, category: facts.category, features: facts.features }, now).map((m) => ({
     eventId: m.eventId,
@@ -211,8 +249,7 @@ export async function recordProductObservation(
     sellingEnd: m.sellingEnd,
     relevance: m.relevance,
   }));
-  const prev = history.length ? history[history.length - 1] : null;
-  const signals = detectSignals(prev, observation, { now, seasonal, history, currency: settings.currency });
+  const signals = detectSignals(args.prev, args.observation, { now, seasonal, history, currency: settings.currency });
   if (signals.length) {
     await db
       .insert(schema.intelligenceSignals)
@@ -240,6 +277,38 @@ export async function recordProductObservation(
       )
       .onConflictDoNothing({ target: [schema.intelligenceSignals.userId, schema.intelligenceSignals.signalKey] });
   }
+  return signals;
+}
+
+/**
+ * A data import / capture changed the evidence for a NON-demo product: record a NEW observation
+ * (never overwriting earlier ones) from its latest analysis plus the imported evidence, then
+ * detect signals against the previous observation. Demo products are skipped — imported real
+ * data is never blended with demo data.
+ */
+export async function recordImportObservation(
+  db: Db,
+  args: { userId: string; productId: string; importId: string | null; settings?: ResearchSettings; now?: Date },
+): Promise<RecordedObservation | null> {
+  const now = args.now ?? new Date();
+  const [latest] = await db
+    .select({ result: schema.productAnalysis.result })
+    .from(schema.productAnalysis)
+    .where(and(eq(schema.productAnalysis.userId, args.userId), eq(schema.productAnalysis.productId, args.productId)))
+    .orderBy(desc(schema.productAnalysis.calculatedAt))
+    .limit(1);
+  if (!latest) return null;
+  const result = latest.result as AnalysisResult;
+  if (result.isDemo) return null;
+  const settings = args.settings ?? (await loadUserSettings(db, args.userId));
+  const history = await loadProductObservations(db, args.userId, args.productId);
+  const evidence = await loadImportedEvidence(db, args.userId, args.productId, now);
+  const intel = analyseOpportunity(result, history, settings, now, evidence);
+  const observation = observationFromAnalysis({ productId: args.productId, result, intel, sellerKeys: await sellerKeysFor(db, result), evidence, trigger: "import", observedAt: now.toISOString() });
+  const [row] = await db.insert(schema.productObservations).values(observationValues(args.userId, null, observation, args.importId)).returning({ id: schema.productObservations.id });
+  observation.id = row?.id;
+  const prev = history.length ? history[history.length - 1] : null;
+  const signals = await detectAndStoreSignals(db, { userId: args.userId, productId: args.productId, result, prev, observation, history, settings, now });
   return { observation, intel, signals };
 }
 

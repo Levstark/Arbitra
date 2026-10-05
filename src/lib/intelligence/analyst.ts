@@ -13,7 +13,7 @@ import { seasonalWindows, type SeasonalWindow } from "./seasonal";
  */
 
 export interface AnalystEvidence {
-  kind: "observation" | "analysis" | "signal" | "calendar" | "seller_observation";
+  kind: "observation" | "analysis" | "signal" | "calendar" | "seller_observation" | "import";
   ref: string;
   observedAt: string | null;
   note: string;
@@ -49,6 +49,9 @@ const SCORE_FIELDS: Array<{ key: keyof ProductObservation; label: string; kind: 
   { key: "uniqueSellers", label: "Competing sellers", kind: "count" },
   { key: "competitorCount", label: "Matched competitor listings", kind: "count" },
   { key: "matchConfidence", label: "Match confidence", kind: "score" },
+  { key: "sellThroughPct", label: "Sell-through (eBay Product Research)", kind: "pct" },
+  { key: "researchSellerCount", label: "Sellers (eBay Product Research)", kind: "count" },
+  { key: "searchInterest", label: "Search interest (Google Trends — not sales)", kind: "score" },
 ];
 
 export interface ScoreChange {

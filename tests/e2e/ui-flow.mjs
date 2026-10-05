@@ -366,12 +366,130 @@ await step("AI analyst API returns structured data (no prose)", async () => {
   if (!Array.isArray(body.data?.matches) || !Array.isArray(body.evidence)) throw new Error("unexpected analyst payload");
 });
 
+// ---------------------------------------------------------------------------
+// Data Inbox (Real Data Ingestion)
+// ---------------------------------------------------------------------------
+const FX = (f) => path.resolve("tests/fixtures/ingestion", f);
+const activePanel = () => page.locator('[role="tabpanel"][data-state="active"]');
+const BUYER_PII = ["buyer.one@example.com", "Test Buyer One", "07700 900001", "1 Example Street", "TE1 1ST"];
+let capturedProductUrl = "";
+const captureTitle = `Stainless Steel Pet Water Fountain E2E ${Date.now() % 100000}`;
+
+await step("data inbox: Seller Hub orders import — preview, privacy strip, import, own business", async () => {
+  await page.goto(`${BASE}/data?tab=seller-hub`);
+  await activePanel().locator('[data-testid="import-file"]').setInputFiles(FX("seller-hub-orders.csv"));
+  const preview = activePanel().locator('[data-testid="import-preview"]');
+  await preview.waitFor({ timeout: 20000 });
+  const pv = await preview.innerText();
+  if (!/Seller Hub orders/i.test(pv)) throw new Error("orders report not detected");
+  if (!/Buyer personal data removed on your device/.test(pv)) throw new Error("privacy note missing");
+  for (const p of BUYER_PII) if (pv.includes(p)) throw new Error(`buyer data visible in preview: ${p}`);
+  await activePanel().locator('[data-testid="import-confirm"]').click();
+  const out = activePanel().locator('[data-testid="import-outcome"]');
+  await out.waitFor({ timeout: 30000 });
+  const ot = await out.innerText();
+  for (const t of ["Rows imported", "Rows skipped", "Duplicates", "Warnings", "Data confidence"]) if (!ot.toLowerCase().includes(t.toLowerCase())) throw new Error(`summary missing ${t}`);
+  await page.locator('[data-testid="own-business"]').waitFor({ timeout: 20000 });
+  if (!/OWN STORE VERIFIED DATA/.test(await page.locator('[data-testid="own-business"]').innerText())) throw new Error("own business not labelled");
+  await assertCleanText("data inbox seller hub");
+  await shot("data-inbox-seller-hub");
+});
+
+await step("data inbox: XLSX report imports via auto-detection", async () => {
+  await page.goto(`${BASE}/data?tab=import`);
+  await activePanel().locator('[data-testid="import-file"]').setInputFiles(FX("seller-hub-orders.xlsx"));
+  await activePanel().locator('[data-testid="import-preview"]').waitFor({ timeout: 20000 });
+  await activePanel().locator('[data-testid="import-confirm"]').click();
+  await activePanel().locator('[data-testid="import-outcome"]').waitFor({ timeout: 30000 });
+});
+
+await step("data inbox: supplier capture creates a real (non-demo) product", async () => {
+  await page.goto(`${BASE}/data?tab=supplier`);
+  const form = activePanel().locator('[data-testid="supplier-form"]');
+  await form.locator('[data-testid="supplier-title"]').fill(captureTitle);
+  await form.locator('[data-testid="supplier-price"]').fill("12.50");
+  await form.locator('[data-testid="supplier-stock"]').selectOption("In stock");
+  await form.locator('[data-testid="supplier-save"]').click();
+  const out = form.locator('[data-testid="import-outcome"]');
+  await out.waitFor({ timeout: 30000 });
+  const link = out.getByRole("link", { name: captureTitle }).first();
+  capturedProductUrl = await link.getAttribute("href");
+  if (!capturedProductUrl) throw new Error("no product link");
+  await page.goto(`${BASE}${capturedProductUrl}`);
+  await page.locator('[data-testid="imported-evidence"]').waitFor({ timeout: 20000 });
+  const card = await page.locator("#intelligence").innerText();
+  if (!/SUPPLIER OBSERVATION/.test(card)) throw new Error("supplier provenance badge missing");
+  if (/DEMO DATA/.test(card)) throw new Error("capture product labelled demo");
+  await assertCleanText("captured product");
+});
+
+await step("data inbox: Product Research capture refreshes the product's intelligence", async () => {
+  await page.goto(`${BASE}/data?tab=research`);
+  const form = activePanel().locator('[data-testid="research-form"]');
+  await form.locator('[data-testid="research-query"]').fill("pet water fountain");
+  await form.locator('[data-testid="research-avg"]').fill("27.99");
+  await form.locator('[data-testid="research-str"]').fill("62");
+  await form.locator('[data-testid="research-sold"]').fill("540");
+  await form.locator('[data-testid="research-sellers"]').fill("38");
+  await form.locator('[data-testid="capture-product"]').selectOption({ label: captureTitle });
+  await form.locator('[data-testid="research-save"]').click();
+  const out = form.locator('[data-testid="import-outcome"]');
+  await out.waitFor({ timeout: 30000 });
+  if (!/refreshed/.test(await out.innerText())) throw new Error("product not refreshed");
+  await activePanel().locator('[data-testid="research-list"]').waitFor({ timeout: 20000 });
+  await page.goto(`${BASE}${capturedProductUrl}`);
+  const ev = await page.locator('[data-testid="imported-evidence"]').innerText();
+  if (!/Combined into the scores/.test(ev) || !/EBAY PRODUCT RESEARCH/.test(ev)) throw new Error("research evidence not combined");
+  const intel = await page.locator("#intelligence").innerText();
+  if (!/Product Research/.test(intel)) throw new Error("demand not explained from Product Research");
+  await shot("data-inbox-product-with-research");
+});
+
+await step("data inbox: Google Trends export (signal only, never sales)", async () => {
+  await page.goto(`${BASE}/data?tab=trends`);
+  await activePanel().locator('[data-testid="import-file"]').setInputFiles(FX("google-trends.csv"));
+  const preview = activePanel().locator('[data-testid="import-preview"]');
+  await preview.waitFor({ timeout: 20000 });
+  if (!/not sales/.test(await preview.innerText())) throw new Error("trends caveat missing");
+  await activePanel().locator('[data-testid="import-confirm"]').click();
+  await activePanel().locator('[data-testid="import-outcome"]').waitFor({ timeout: 30000 });
+  await activePanel().locator('[data-testid="trend-list"]').waitFor({ timeout: 20000 });
+});
+
+await step("data inbox: import history lists imports and deletes one", async () => {
+  await page.goto(`${BASE}/data?tab=history`);
+  const rows = activePanel().locator('[data-testid="import-history"] tbody tr');
+  await rows.first().waitFor({ timeout: 20000 });
+  const before = await rows.count();
+  if (before < 4) throw new Error(`expected 4+ imports, saw ${before}`);
+  const del = rows.first().getByRole("button", { name: "Delete import" });
+  await del.click();
+  await rows.first().getByRole("button", { name: "Confirm delete import" }).click();
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="import-history"] tbody tr').length === n - 1, before, { timeout: 20000 });
+  await assertCleanText("import history");
+  await shot("data-inbox-history");
+});
+
+await step("data inbox: imports API rejects tampered records server-side", async () => {
+  const begin = await page.request.post(`${BASE}/api/imports`, { data: { kind: "supplier_products", sourceType: "json", fileName: "x.json", summary: { rowsTotal: 1, rowsSkipped: 0, duplicates: 0 } } });
+  if (!begin.ok()) throw new Error(`begin HTTP ${begin.status()}`);
+  const { importId } = await begin.json();
+  const rec = { kind: "own_sale", dedupeKey: "abcdefgh", title: "x", quantity: 1, currency: "GBP", saleDate: new Date().toISOString(), provenance: { observedAt: new Date().toISOString(), confidence: 1 } };
+  const r = await page.request.post(`${BASE}/api/imports/${importId}/records`, { data: { records: [rec] } });
+  if (!r.ok()) throw new Error(`records HTTP ${r.status()}`);
+  const body = await r.json();
+  if (body.inserted !== 0 || body.rejected !== 1) throw new Error(`tampered record accepted: ${JSON.stringify(body)}`);
+  const fin = await page.request.post(`${BASE}/api/imports/${importId}/finish`, { data: {} });
+  if (!fin.ok()) throw new Error(`finish HTTP ${fin.status()}`);
+});
+
 const PAGES = [
   ["/dashboard", "Dashboard"],
   ["/analyse", "Analyse Product"],
   ["/scanner", "Scanner"],
   ["/competitors", "Competitors"],
   ["/pulse", "Market Pulse"],
+  ["/data", "Data Inbox"],
   ["/sellers", "Seller Intelligence"],
   ["/seasonal", "Seasonal Intelligence"],
   ["/discover", "Discover"],

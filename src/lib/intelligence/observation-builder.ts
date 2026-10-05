@@ -1,5 +1,6 @@
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import type { DataSource } from "@/lib/domain/types";
+import type { ImportedEvidence } from "./evidence";
 import type { ProductObservation } from "./observations";
 import type { OpportunityIntelligence } from "./opportunity";
 
@@ -13,19 +14,26 @@ export function observationFromAnalysis(args: {
   intel: OpportunityIntelligence;
   /** sellers.id UUIDs of the competitor set (never usernames). */
   sellerKeys: string[];
+  /** Imported evidence the intelligence was computed with (only recorded when it was applied). */
+  evidence?: ImportedEvidence | null;
+  /** "import" when a data import / capture created this observation (observedAt is then the import time). */
+  trigger?: "analysis" | "import";
+  observedAt?: string;
 }): ProductObservation {
   const { result: r, intel } = args;
+  const ev = intel.importedEvidence.applied ? (args.evidence ?? null) : null;
+  const ep = intel.evidenceProfit;
   const competitors = r.listings.filter((l) => l.role === "competitor");
   const similar = r.listings.filter((l) => l.role === "similar").length;
   const listingSource: DataSource = r.listings[0]?.listing.source ?? r.product.source;
   const hasMarket = r.listings.length > 0;
   return {
     productId: args.productId,
-    observedAt: r.calculatedAt,
+    observedAt: args.observedAt ?? r.calculatedAt,
     isDemo: r.isDemo,
     dataSource: listingSource,
-    supplierPrice: r.profit.supplierPrice.value,
-    supplierPriceSource: r.profit.supplierPrice.value === null ? null : r.profit.supplierPrice.source,
+    supplierPrice: ep ? ep.supplierPrice : r.profit.supplierPrice.value,
+    supplierPriceSource: ep && ev?.supplier && ep.supplierPrice === ev.supplier.price ? "supplier_observation" : r.profit.supplierPrice.value === null ? null : r.profit.supplierPrice.source,
     marketMedianPrice: r.competition.medianPrice,
     marketLowestPrice: r.competition.lowestPrice,
     marketHighestPrice: r.competition.highestPrice,
@@ -34,8 +42,8 @@ export function observationFromAnalysis(args: {
     similarCount: hasMarket ? similar : null,
     competitorListingIds: [...new Set(competitors.map((c) => c.listing.listingId))],
     competitorSellerKeys: [...new Set(args.sellerKeys)],
-    marginPct: r.profit.result?.marginPct ?? null,
-    netProfit: r.profit.result?.profit ?? null,
+    marginPct: ep ? ep.marginPct : (r.profit.result?.marginPct ?? null),
+    netProfit: ep ? ep.profit : (r.profit.result?.profit ?? null),
     matchConfidence: r.matchConfidence,
     dataConfidence: intel.confidence.score,
     opportunityScore: intel.opportunity.score,
@@ -46,5 +54,12 @@ export function observationFromAnalysis(args: {
     momentumScore: intel.scores.momentum.score,
     classification: intel.classification.code,
     salesEvidence: intel.salesEvidence,
+    sellThroughPct: ev?.research?.sellThroughPct ?? null,
+    researchSellerCount: ev?.research?.sellerCount ?? null,
+    researchAvgSoldPrice: ev?.research?.avgSoldPrice ?? null,
+    searchInterest: ev?.trend?.latestValue ?? null,
+    stockStatus: ev?.supplier?.stockStatus ?? null,
+    evidenceSources: intel.evidenceBadges,
+    trigger: args.trigger ?? "analysis",
   };
 }

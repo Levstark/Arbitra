@@ -44,6 +44,14 @@ export function ConfidenceBadge({ confidence, level, className, prefix = "Confid
   );
 }
 
+/** Imported sources are tagged inline so provenance is never hidden. */
+const IMPORTED_SOURCE_TAG: Record<string, string> = {
+  seller_hub: "Seller Hub",
+  ebay_product_research: "Product Research",
+  supplier_observation: "Supplier capture",
+  google_trends: "Google Trends",
+};
+
 const IMPACT_ICON = { positive: CircleCheck, negative: CircleX, neutral: CircleMinus } as const;
 const IMPACT_TONE = { positive: "text-good", negative: "text-bad", neutral: "text-muted-foreground" } as const;
 
@@ -60,6 +68,7 @@ export function ReasonList({ reasons, className, max }: { reasons: Reason[]; cla
             <span className="min-w-0">
               <span className="font-medium">{r.label}</span>
               <span className="text-muted-foreground"> — {r.detail}</span>
+              {r.source && r.source in IMPORTED_SOURCE_TAG ? <span className="ml-1 rounded border px-1 text-[9px] tracking-wide text-muted-foreground uppercase">{IMPORTED_SOURCE_TAG[r.source]}</span> : null}
             </span>
           </li>
         );

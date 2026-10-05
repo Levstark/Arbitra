@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfidenceBadge } from "@/components/intelligence/shared";
+import { EvidenceBadges } from "@/components/intelligence/evidence-badge";
 import { ClassificationBadge } from "@/components/intelligence/opportunity/opportunity-card";
 
 const SECTION_ORDER: PulseSection[] = ["HIGH_OPPORTUNITY", "EMERGING", "MOMENTUM", "COMPETITION_COOLING", "MARGIN_EXPANSION", "WATCH", "THREAT"];
@@ -123,9 +124,11 @@ export function MarketPulseView({ pulse, currency }: { pulse: MarketPulse; curre
                         <ClassificationBadge code={item.classification} className="text-[10px]" />
                         <ConfidenceBadge level={item.confidenceLevel} prefix={null} />
                         {item.isDemo ? <Badge variant="excellent" className="text-[10px]">DEMO</Badge> : null}
+                        <EvidenceBadges badges={(item.evidenceBadges ?? []).filter((b) => b !== "DEMO_DATA")} />
                         <span>Margin {item.marginPct === null ? "—" : `${item.marginPct.toFixed(1)}%`}</span>
                         <span>· Sellers {item.uniqueSellers ?? "—"}</span>
                         <span>· Supplier {item.supplierPrice === null ? "—" : formatMoney(item.supplierPrice, currency)}</span>
+                        {item.sellThroughPct !== null && item.sellThroughPct !== undefined ? <span>· Sell-through {item.sellThroughPct}%</span> : null}
                         {item.historicalSalesUnavailable ? <span>· no sold data</span> : null}
                         {item.signals.slice(0, 2).map((s) => (
                           <Badge key={s.key} variant="outline" className="text-[10px]">{SIGNAL_LABELS[s.type]}</Badge>

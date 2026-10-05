@@ -13,6 +13,10 @@ export const DATA_SOURCES = [
   "keepa", // Keepa (licensed third-party provider)
   "user", // Typed in by the user
   "csv_import", // Imported by the user from a CSV file
+  "seller_hub", // The user's own eBay Seller Hub report (orders, listings, traffic, marketing)
+  "ebay_product_research", // Values the user copied from eBay Seller Hub Product Research
+  "supplier_observation", // A supplier product page the user captured (price, stock, delivery)
+  "google_trends", // Google Trends search interest the user exported/captured — never sales
   "observed", // Our own repeated observations (snapshots we captured)
   "estimated", // Derived estimate — always shown with a confidence
   "cached", // Re-used result from an earlier fetch
@@ -29,6 +33,10 @@ export const SOURCE_LABELS: Record<DataSource, string> = {
   keepa: "Keepa",
   user: "User supplied",
   csv_import: "CSV import",
+  seller_hub: "Seller Hub report",
+  ebay_product_research: "eBay Product Research",
+  supplier_observation: "Supplier observation",
+  google_trends: "Google Trends",
   observed: "Observed by us",
   estimated: "Estimated",
   cached: "Cached data",
@@ -84,7 +92,7 @@ export function unavailable<T>(note?: string): Sourced<T> {
 
 /** True when the value is real marketplace/user data rather than demo/estimate. */
 export function isActualSource(source: DataSource): boolean {
-  return ["ebay_api", "ebay_insights", "amazon_api", "keepa", "user", "csv_import", "observed", "cached"].includes(
+  return ["ebay_api", "ebay_insights", "amazon_api", "keepa", "user", "csv_import", "seller_hub", "ebay_product_research", "supplier_observation", "observed", "cached"].includes(
     source,
   );
 }

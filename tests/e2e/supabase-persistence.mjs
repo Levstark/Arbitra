@@ -67,6 +67,17 @@ async function signIn(email, password) {
 const apiStatus = (url, init) =>
   page.evaluate(async ([u, i]) => (await fetch(u, i)).status, [url, init ?? {}]);
 
+/** JSON request from inside the signed-in page → { status, json }. */
+const apiJson = (url, method = "GET", body) =>
+  page.evaluate(
+    async ([u, m, b]) => {
+      const r = await fetch(u, { method: m, headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined });
+      return { status: r.status, json: await r.json().catch(() => null) };
+    },
+    [url, method, body ?? null],
+  );
+const capture = (kind, fields, extra = {}) => ({ contractVersion: 1, userInitiated: true, kind, sourceType: "manual", fields, ...extra });
+
 console.log(`Supabase persistence e2e — phase ${PHASE} against ${BASE}`);
 
 if (PHASE === "setup") {
@@ -143,6 +154,22 @@ if (PHASE === "setup") {
     await page.getByText("SELLER DOSSIER").first().waitFor({ timeout: 20000 });
   });
 
+  await step("real data ingestion persists in Supabase (capture → product → research → refresh)", async () => {
+    const title = `E2E Supabase Pet Fountain ${Date.now() % 100000}`;
+    const sup = await apiJson("/api/ingest/capture", "POST", capture("supplier_products", { supplier: "Amazon UK", title, price: "12.50", stock: "In stock" }, { createProduct: true }));
+    if (sup.status !== 200 || !sup.json?.createdProducts?.length) throw new Error(`supplier capture HTTP ${sup.status}: ${JSON.stringify(sup.json).slice(0, 200)}`);
+    state.captureProductId = sup.json.createdProducts[0].id;
+    state.captureImportId = sup.json.importId;
+    const res = await apiJson("/api/ingest/capture", "POST", capture("product_research", { query: "pet water fountain", avgSoldPrice: "27.99", sellThrough: "62", totalSold: "540", sellerCount: "38", period: "Last 90 days" }, { productId: state.captureProductId }));
+    if (res.status !== 200) throw new Error(`research capture HTTP ${res.status}`);
+    if (!res.json.affectedProducts.some((p) => p.id === state.captureProductId && p.refreshed)) throw new Error("product not refreshed after research import");
+    await page.goto(`${BASE}/products/${state.captureProductId}`);
+    const ev = await page.locator('[data-testid="imported-evidence"]').innerText({ timeout: 30000 });
+    if (!/Combined into the scores/.test(ev)) throw new Error("imported evidence not combined");
+    await page.goto(`${BASE}/data?tab=history`);
+    await page.locator('[data-testid="import-history"] tbody tr').first().waitFor({ timeout: 20000 });
+  });
+
   await context.storageState({ path: A_SESSION });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await context.close();
@@ -179,6 +206,15 @@ if (PHASE === "verify") {
   await step("setting still 4.5", async () => {
     await page.goto(`${BASE}/settings`);
     if (Number(await page.inputValue("#minProfit")) !== 4.5) throw new Error(`minProfit = ${await page.inputValue("#minProfit")}`);
+  });
+
+  await step("imports and imported evidence still there after restart", async () => {
+    if (!state.captureProductId) throw new Error("setup did not record a capture product");
+    const list = await apiJson("/api/imports");
+    if (list.status !== 200 || !list.json.imports.some((i) => i.importId === state.captureImportId)) throw new Error("capture import missing from history");
+    await page.goto(`${BASE}/products/${state.captureProductId}`);
+    const ev = await page.locator('[data-testid="imported-evidence"]').innerText({ timeout: 30000 });
+    if (!/EBAY PRODUCT RESEARCH/.test(ev)) throw new Error("research evidence missing after restart");
   });
 
   await step("sign out ends the session", async () => {
@@ -261,6 +297,25 @@ if (PHASE === "isolation") {
     if (!res.ok() || body.data.matches.length !== 0) throw new Error(`analyst leaked: HTTP ${res.status()}, ${body.data?.matches?.length} matches`);
     const why = await page.request.post(`${BASE}/api/analyst`, { data: { tool: "explainScoreChange", input: { productId: id } } });
     if (why.status() !== 404) throw new Error(`explainScoreChange on A's product → ${why.status()}`);
+  });
+
+  await step("B can't see or touch A's imports and imported data", async () => {
+    const list = await apiJson("/api/imports");
+    if (list.status !== 200 || list.json.imports.some((i) => i.importId === state.captureImportId)) throw new Error("A's import visible to B");
+    if (state.captureImportId) {
+      const del = await apiJson(`/api/imports/${state.captureImportId}`, "DELETE");
+      if (del.status !== 404) throw new Error(`DELETE A's import → ${del.status}`);
+      const add = await apiJson(`/api/imports/${state.captureImportId}/records`, "POST", { records: [{ kind: "supplier_product" }] });
+      if (add.status !== 404) throw new Error(`append to A's import → ${add.status}`);
+    }
+    if (state.captureProductId) {
+      const r = await page.goto(`${BASE}/products/${state.captureProductId}`);
+      if (r?.status() !== 404) throw new Error(`A's capture product → ${r?.status()}`);
+      const cap = await apiJson("/api/ingest/capture", "POST", capture("product_research", { query: "x y", sellThrough: "10" }, { productId: state.captureProductId }));
+      if (cap.status !== 404) throw new Error(`capture linked to A's product → ${cap.status}`);
+    }
+    const ob = await apiJson("/api/own-business");
+    if (ob.status !== 200 || ob.json.ownBusiness.hasData) throw new Error("B sees own-business data");
   });
 
   await step("B's settings are B's own (defaults)", async () => {

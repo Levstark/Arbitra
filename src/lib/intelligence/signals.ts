@@ -68,6 +68,11 @@ export const THRESHOLDS = {
   seasonalLookbackDays: 7,
   /** SEASONAL_WINDOW_CLOSING: the selling window ends within 14 days. */
   seasonalClosingDays: CLOSING_SOON_DAYS,
+  /** SELL_THROUGH_RISE / _DROP: eBay Product Research sell-through moved by 10+ percentage points. */
+  sellThroughChangePp: 10,
+  /** SEARCH_INTEREST_RISE / _DROP: Google Trends interest moved by 25%+ (and at least 5 points). */
+  searchInterestChangePct: 25,
+  searchInterestMinPoints: 5,
 } as const satisfies Record<string, number>;
 
 // ---------------------------------------------------------------------------
@@ -85,6 +90,12 @@ export const SIGNAL_LABELS: Record<SignalType, string> = {
   MATCH_CONFIDENCE_DROP: "MATCH CONFIDENCE DROP",
   SEASONAL_WINDOW_OPENING: "SEASONAL WINDOW OPENING",
   SEASONAL_WINDOW_CLOSING: "SEASONAL WINDOW CLOSING",
+  SELL_THROUGH_RISE: "SELL-THROUGH RISE",
+  SELL_THROUGH_DROP: "SELL-THROUGH DROP",
+  SEARCH_INTEREST_RISE: "SEARCH INTEREST RISE",
+  SEARCH_INTEREST_DROP: "SEARCH INTEREST DROP",
+  STOCK_OUT: "SUPPLIER OUT OF STOCK",
+  BACK_IN_STOCK: "SUPPLIER BACK IN STOCK",
 };
 
 export type SignalTone = "good" | "info" | "warn" | "bad";
@@ -112,6 +123,12 @@ export const SIGNAL_VALUE_KIND: Record<SignalType, SignalValueKind> = {
   MATCH_CONFIDENCE_DROP: "points",
   SEASONAL_WINDOW_OPENING: "none",
   SEASONAL_WINDOW_CLOSING: "none",
+  SELL_THROUGH_RISE: "percent",
+  SELL_THROUGH_DROP: "percent",
+  SEARCH_INTEREST_RISE: "points",
+  SEARCH_INTEREST_DROP: "points",
+  STOCK_OUT: "none",
+  BACK_IN_STOCK: "none",
 };
 
 /** What the before → after pair means for each type (price anomalies compare against a reference). */
@@ -126,6 +143,12 @@ export const SIGNAL_VALUE_LABELS: Record<SignalType, string> = {
   MATCH_CONFIDENCE_DROP: "Match confidence",
   SEASONAL_WINDOW_OPENING: "",
   SEASONAL_WINDOW_CLOSING: "",
+  SELL_THROUGH_RISE: "Sell-through",
+  SELL_THROUGH_DROP: "Sell-through",
+  SEARCH_INTEREST_RISE: "Search interest",
+  SEARCH_INTEREST_DROP: "Search interest",
+  STOCK_OUT: "",
+  BACK_IN_STOCK: "",
 };
 
 const SEVERITY_RANK: Record<SignalSeverity, number> = { critical: 0, warning: 1, positive: 2, info: 3 };
@@ -327,6 +350,11 @@ function competitionSignals(p: PairCtx): Signal[] {
     after = countOf(curr.competitorCount);
     metric = "matched competitor listings";
     fallback = true;
+  }
+  if (before === null || after === null) {
+    before = countOf(prev.researchSellerCount ?? null);
+    after = countOf(curr.researchSellerCount ?? null);
+    metric = "sellers in your eBay Product Research captures";
   }
   if (before === null || after === null) return [];
   const delta = after - before;
@@ -751,6 +779,84 @@ function seasonalSignals(prev: ProductObservation | null, curr: ProductObservati
 }
 
 // ---------------------------------------------------------------------------
+// Imported evidence (Product Research, Google Trends, supplier captures)
+// ---------------------------------------------------------------------------
+
+function importedEvidenceSignals(p: PairCtx): Signal[] {
+  const { prev, curr } = p;
+  const out: Signal[] = [];
+  const T = THRESHOLDS;
+  const conf = (reliability: number, note: string) => signalConfidence({ curr, now: p.now, supportingPoints: 2, observations: p.observations, reliability, extraReasons: [note] });
+
+  const stB = finite(prev.sellThroughPct ?? null);
+  const stA = finite(curr.sellThroughPct ?? null);
+  if (stB !== null && stA !== null && Math.abs(stA - stB) >= T.sellThroughChangePp - EPS) {
+    const up = stA > stB;
+    out.push(
+      finish(curr, {
+        type: up ? "SELL_THROUGH_RISE" : "SELL_THROUGH_DROP",
+        severity: up ? "positive" : "warning",
+        title: `Sell-through ${up ? "rose" : "fell"}: ${round1(stB)}% → ${round1(stA)}%`,
+        detail: `Your eBay Product Research captures show sell-through moving from ${round1(stB)}% (${p.prevDate}) to ${round1(stA)}% (${p.currDate}), ${signed(stA - stB)} pts. Threshold: ${T.sellThroughChangePp} pts. These are values you supplied from Seller Hub Product Research.`,
+        before: stB,
+        after: stA,
+        change: stA - stB,
+        changePct: null,
+        fromObservedAt: prev.observedAt,
+        evidence: [`Sell-through ${round1(stB)}% on ${p.prevDate} (eBay Product Research, user supplied)`, `Sell-through ${round1(stA)}% on ${p.currDate} (eBay Product Research, user supplied)`],
+        confidence: conf(providerReliability("ebay_product_research"), "Based on two Product Research captures"),
+      }),
+    );
+  }
+
+  const siB = finite(prev.searchInterest ?? null);
+  const siA = finite(curr.searchInterest ?? null);
+  if (siB !== null && siA !== null && siB > 0) {
+    const pct = pctChange(siB, siA);
+    if (Math.abs(pct) >= T.searchInterestChangePct - EPS && Math.abs(siA - siB) >= T.searchInterestMinPoints) {
+      const up = siA > siB;
+      out.push(
+        finish(curr, {
+          type: up ? "SEARCH_INTEREST_RISE" : "SEARCH_INTEREST_DROP",
+          severity: up ? "positive" : "warning",
+          title: `Search interest ${up ? "rose" : "fell"} ${signed(pct, 0)}% (Google Trends)`,
+          detail: `Google Trends interest moved from ${siB} to ${siA} between ${p.prevDate} and ${p.currDate}. Search interest is relative and is not sales — treat it as one signal only.`,
+          before: siB,
+          after: siA,
+          change: siA - siB,
+          changePct: pct,
+          fromObservedAt: prev.observedAt,
+          evidence: [`Search interest ${siB} → ${siA} (Google Trends, user supplied)`, `Threshold: ${T.searchInterestChangePct}% and ${T.searchInterestMinPoints} points`],
+          confidence: conf(providerReliability("google_trends"), "Search interest, not sales"),
+        }),
+      );
+    }
+  }
+
+  const sB = prev.stockStatus ?? null;
+  const sA = curr.stockStatus ?? null;
+  if (sB && sA && sB !== sA && (sA === "out_of_stock" || (sB === "out_of_stock" && (sA === "in_stock" || sA === "low_stock")))) {
+    const out_ = sA === "out_of_stock";
+    out.push(
+      finish(curr, {
+        type: out_ ? "STOCK_OUT" : "BACK_IN_STOCK",
+        severity: out_ ? "critical" : "positive",
+        title: out_ ? "Supplier now out of stock" : "Supplier back in stock",
+        detail: out_ ? `Your supplier capture on ${p.currDate} shows the item out of stock (it was ${sB.replace(/_/g, " ")} on ${p.prevDate}). Pause or check listings before you sell what you can't buy.` : `Your supplier capture on ${p.currDate} shows the item ${sA.replace(/_/g, " ")} again (out of stock on ${p.prevDate}).`,
+        before: null,
+        after: null,
+        change: null,
+        changePct: null,
+        fromObservedAt: prev.observedAt,
+        evidence: [`Stock ${sB} on ${p.prevDate}`, `Stock ${sA} on ${p.currDate} (supplier observation)`],
+        confidence: conf(providerReliability("supplier_observation"), "From your supplier captures"),
+      }),
+    );
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -776,7 +882,7 @@ export function detectSignals(prev: ProductObservation | null, curr: ProductObse
   if (metricsAllowed) {
     if (pair) {
       const p: PairCtx = { prev: pair, curr, now: ctx.now, observations, currency, prevDate: formatSignalDate(pair.observedAt), currDate: formatSignalDate(curr.observedAt) };
-      out.push(...competitionSignals(p), ...supplierSignals(p), ...marginSignals(p), ...matchSignals(p));
+      out.push(...competitionSignals(p), ...supplierSignals(p), ...marginSignals(p), ...matchSignals(p), ...importedEvidenceSignals(p));
     }
     out.push(...anomalySignal(pair, curr, history, ctx.now, observations, currency));
   }

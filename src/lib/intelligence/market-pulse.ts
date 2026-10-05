@@ -39,6 +39,10 @@ export interface PulseItem {
   seasonalEventIds: string[];
   watched: boolean;
   historicalSalesUnavailable: boolean;
+  /** Provenance badges behind this item (e.g. EBAY_PRODUCT_RESEARCH, DEMO_DATA) — never hidden. */
+  evidenceBadges?: string[];
+  /** eBay Product Research sell-through (user supplied), when imported. */
+  sellThroughPct?: number | null;
 }
 
 export interface PulseFilters {
@@ -129,9 +133,9 @@ export const PULSE_SECTION_META: Record<PulseSection, { title: string; descripti
   },
 };
 
-const POSITIVE_TYPES: SignalType[] = ["COMPETITION_DROP", "SUPPLIER_PRICE_DROP", "MARGIN_EXPANSION"];
+const POSITIVE_TYPES: SignalType[] = ["COMPETITION_DROP", "SUPPLIER_PRICE_DROP", "MARGIN_EXPANSION", "SELL_THROUGH_RISE", "SEARCH_INTEREST_RISE", "BACK_IN_STOCK"];
 const MARGIN_TYPES: SignalType[] = ["MARGIN_EXPANSION", "SUPPLIER_PRICE_DROP"];
-const THREAT_TYPES: SignalType[] = ["COMPETITION_SPIKE", "MARGIN_COMPRESSION", "PRICE_ANOMALY", "MATCH_CONFIDENCE_DROP", "SEASONAL_WINDOW_CLOSING"];
+const THREAT_TYPES: SignalType[] = ["COMPETITION_SPIKE", "MARGIN_COMPRESSION", "PRICE_ANOMALY", "MATCH_CONFIDENCE_DROP", "SEASONAL_WINDOW_CLOSING", "SELL_THROUGH_DROP", "SEARCH_INTEREST_DROP", "STOCK_OUT"];
 const BAD_CLASSIFICATIONS = new Set(["AVOID", "HIGH_RISK"]);
 
 export const CLASSIFICATION_LABELS: Record<string, string> = {

@@ -117,7 +117,14 @@ export function providerReliability(source: DataSource | null | undefined): numb
       return 1;
     case "keepa":
     case "csv_import":
+    case "seller_hub":
       return 0.9;
+    case "ebay_product_research":
+      return 0.85; // eBay's own research data, transcribed by the user
+    case "supplier_observation":
+      return 0.8;
+    case "google_trends":
+      return 0.6; // search interest only — never sales
     case "user":
       return 0.85;
     case "observed":

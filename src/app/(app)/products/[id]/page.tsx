@@ -21,6 +21,7 @@ import { VerdictBadge } from "@/components/metrics/verdict-badge";
 import { getProductIntelligence, type ProductIntelligence } from "@/lib/services/intelligence/intelligence-service";
 import { OpportunityIntelligenceCard } from "@/components/intelligence/opportunity/opportunity-card";
 import { ObservationHistoryCard } from "@/components/intelligence/opportunity/observation-history-card";
+import { ImportedEvidenceCard } from "@/components/intelligence/opportunity/imported-evidence-card";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       </div>
 
       {intelligence ? <OpportunityIntelligenceCard intel={intelligence.intel} productId={product.id} /> : null}
+      {intelligence ? <ImportedEvidenceCard evidence={intelligence.evidence} applied={intelligence.intel.importedEvidence.applied} note={intelligence.intel.importedEvidence.note} /> : null}
 
       <DemandPanel result={result} />
       <CompetitionPanel result={result} />

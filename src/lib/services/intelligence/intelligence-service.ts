@@ -6,6 +6,7 @@ import type { DataSource } from "@/lib/domain/types";
 import { isUuid } from "@/lib/validation/ids";
 import { factsFromAnalysis } from "@/lib/intelligence/context";
 import { buildMarketPulse, type MarketPulse, type PulseFilters, type PulseItem } from "@/lib/intelligence/market-pulse";
+import type { ImportedEvidence } from "@/lib/intelligence/evidence";
 import type { ProductObservation, Signal } from "@/lib/intelligence/observations";
 import { analyseOpportunity, type OpportunityIntelligence } from "@/lib/intelligence/opportunity";
 import { productSeasonality } from "@/lib/intelligence/seasonal";
@@ -19,6 +20,7 @@ import {
   type SellerObservationInput,
   type SellerPerformance,
 } from "@/lib/intelligence/seller-intel";
+import { loadEvidenceByProduct, loadImportedEvidence } from "../ingestion/evidence-service";
 import { loadObservationsByProduct, loadProductObservations, loadSignals, loadUserSettings } from "./observation-service";
 
 /**
@@ -34,14 +36,23 @@ export interface ProductIntelligence {
   intel: OpportunityIntelligence;
   observations: ProductObservation[];
   signals: Signal[];
+  /** Imported evidence linked to this product (shown even when it can't be combined, e.g. demo). */
+  evidence: ImportedEvidence | null;
 }
 
 /** Intelligence for the latest (or a given) analysis of one product, with its stored history. */
 export async function getProductIntelligence(userId: string, productId: string, result: AnalysisResult, db?: Db): Promise<ProductIntelligence> {
   const d = db ?? (await getDb());
-  const [settings, observations, signals] = await Promise.all([loadUserSettings(d, userId), loadProductObservations(d, userId, productId), loadSignals(d, userId, { productId, limit: 50 })]);
-  const history = observations.filter((o) => o.observedAt < result.calculatedAt);
-  return { intel: analyseOpportunity(result, history, settings, new Date()), observations, signals };
+  const now = new Date();
+  const [settings, observations, signals, evidence] = await Promise.all([
+    loadUserSettings(d, userId),
+    loadProductObservations(d, userId, productId),
+    loadSignals(d, userId, { productId, limit: 50 }),
+    loadImportedEvidence(d, userId, productId, now),
+  ]);
+  // History excludes this analysis; import observations made after it still count as history.
+  const history = observations.filter((o) => o.observedAt < result.calculatedAt || o.trigger === "import");
+  return { intel: analyseOpportunity(result, history, settings, now, evidence), observations, signals, evidence };
 }
 
 // ---------------------------------------------------------------------------
@@ -63,10 +74,11 @@ export async function getPulseItems(userId: string, db?: Db, now = new Date()): 
   for (const r of rows) if (!latest.has(r.productId)) latest.set(r.productId, r);
   const ids = [...latest.keys()].slice(0, 200);
   if (!ids.length) return [];
-  const [obsBy, signals, watched] = await Promise.all([
+  const [obsBy, signals, watched, evidenceBy] = await Promise.all([
     loadObservationsByProduct(d, userId, ids),
     loadSignals(d, userId, { sinceDays: 30, limit: 1000 }),
     d.select({ productId: schema.watchlists.productId }).from(schema.watchlists).where(eq(schema.watchlists.userId, userId)),
+    loadEvidenceByProduct(d, userId, ids, now),
   ]);
   const watchSet = new Set(watched.map((w) => w.productId));
   const items: PulseItem[] = [];
@@ -74,8 +86,10 @@ export async function getPulseItems(userId: string, db?: Db, now = new Date()): 
     const row = latest.get(id)!;
     const result = row.result as AnalysisResult;
     const observations = obsBy.get(id) ?? [];
-    const history = observations.filter((o) => o.observedAt < result.calculatedAt);
-    const intel = analyseOpportunity(result, history, settings, now);
+    const history = observations.filter((o) => o.observedAt < result.calculatedAt || o.trigger === "import");
+    const evidence = evidenceBy.get(id) ?? null;
+    const intel = analyseOpportunity(result, history, settings, now, evidence);
+    const ep = intel.evidenceProfit;
     const facts = factsFromAnalysis(result);
     const seasons = productSeasonality({ title: facts.title, category: facts.category, features: facts.features }, now)
       .filter((m) => m.relevance >= 40)
@@ -90,9 +104,9 @@ export async function getPulseItems(userId: string, db?: Db, now = new Date()): 
       observedAt: result.calculatedAt,
       firstObservedAt: observations[0]?.observedAt ?? result.calculatedAt,
       observations: Math.max(observations.length, 1),
-      supplierPrice: result.profit.supplierPrice.value,
-      marginPct: result.profit.result?.marginPct ?? null,
-      uniqueSellers: result.listings.length ? result.competition.uniqueSellers : null,
+      supplierPrice: ep ? ep.supplierPrice : result.profit.supplierPrice.value,
+      marginPct: ep ? ep.marginPct : (result.profit.result?.marginPct ?? null),
+      uniqueSellers: result.listings.length ? result.competition.uniqueSellers : intel.importedEvidence.applied ? (evidence?.research?.sellerCount ?? null) : null,
       opportunity: intel.opportunity.score,
       confidenceLevel: intel.confidence.level,
       classification: intel.classification.code,
@@ -101,6 +115,8 @@ export async function getPulseItems(userId: string, db?: Db, now = new Date()): 
       seasonalEventIds: seasons,
       watched: watchSet.has(id),
       historicalSalesUnavailable: intel.historicalSalesUnavailable,
+      evidenceBadges: intel.evidenceBadges,
+      sellThroughPct: intel.importedEvidence.applied ? (evidence?.research?.sellThroughPct ?? null) : null,
     });
   }
   return items;

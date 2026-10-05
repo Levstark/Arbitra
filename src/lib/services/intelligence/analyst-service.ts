@@ -14,6 +14,10 @@ import {
   type AnalystResult,
   type SellerSeries,
 } from "@/lib/intelligence/analyst";
+import { computeConfidence } from "@/lib/intelligence/core";
+import { OWN_STORE_LABEL } from "@/lib/ingestion/own-business";
+import { loadImportedEvidence } from "../ingestion/evidence-service";
+import { getOwnBusiness } from "../ingestion/import-service";
 import { getPulseItems } from "./intelligence-service";
 import { loadProductObservations, loadSignals } from "./observation-service";
 
@@ -59,6 +63,14 @@ export const ANALYST_TOOLS = {
       category: z.string().max(200).optional(),
       minConfidence: confidenceLevel.optional(),
     }),
+  },
+  importedEvidence: {
+    description: "What does the user's imported data say about this product? Latest eBay Product Research, supplier capture, Google Trends export and own Seller Hub sales, with provenance and whether it was combined into the scores.",
+    input: z.object({ productId: uuid }),
+  },
+  ownStorePerformance: {
+    description: "How is the user's own eBay store doing? OWN STORE VERIFIED DATA from their Seller Hub imports: revenue, units, average price, profit where costs are known, conversion, ad efficiency, velocity and top products (historical, not live).",
+    input: z.object({}).default({}),
   },
 } as const;
 
@@ -137,6 +149,41 @@ export async function runAnalystTool(userId: string, tool: string, rawInput: unk
     case "findProducts": {
       const input = ANALYST_TOOLS.findProducts.input.parse(rawInput ?? {});
       return findProducts(await getPulseItems(userId, undefined, now), input, now);
+    }
+    case "importedEvidence": {
+      const input = ANALYST_TOOLS.importedEvidence.input.parse(rawInput);
+      const db = await getDb();
+      const [owned] = await db.select({ id: schema.products.id, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, input.productId), eq(schema.products.userId, userId))).limit(1);
+      if (!owned) throw new AppError("NOT_FOUND", "Product not found.");
+      const ev = await loadImportedEvidence(db, userId, input.productId, now);
+      const evidence: AnalystResult<unknown>["evidence"] = [];
+      if (ev?.research) evidence.push({ kind: "import", ref: ev.research.id ?? "research", observedAt: ev.research.observedAt, note: "EBAY_PRODUCT_RESEARCH_USER_SUPPLIED" });
+      if (ev?.supplier) evidence.push({ kind: "import", ref: ev.supplier.id ?? "supplier", observedAt: ev.supplier.observedAt, note: `Supplier observation (${ev.supplier.supplier})` });
+      if (ev?.trend) evidence.push({ kind: "import", ref: ev.trend.id ?? "trend", observedAt: ev.trend.observedAt, note: "Google Trends — relative search interest, never sales" });
+      if (ev?.ownSales) evidence.push({ kind: "import", ref: "own_sales", observedAt: ev.ownSales.lastSaleAt, note: "VERIFIED OWN SALES (Seller Hub)" });
+      const notes = ["Imported data is historical (as of its capture / report dates), never live."];
+      if (owned.isDemo) notes.push("This product uses demo data, so imported values are shown but never combined into its scores.");
+      if (!ev) notes.push("No imported data is linked to this product yet.");
+      return {
+        tool: name,
+        generatedAt: now.toISOString(),
+        data: { evidence: ev, combinedIntoScores: Boolean(ev) && !owned.isDemo },
+        evidence,
+        confidence: computeConfidence({ freshnessHours: evidence.length ? Math.min(...evidence.map((e) => (now.getTime() - Date.parse(e.observedAt ?? now.toISOString())) / 3_600_000)) : null, supportingPoints: evidence.length, pointsForFullSupport: 3, providerReliability: evidence.length ? 0.85 : 0 }),
+        notes,
+      };
+    }
+    case "ownStorePerformance": {
+      ANALYST_TOOLS.ownStorePerformance.input.parse(rawInput ?? {});
+      const ob = await getOwnBusiness(userId, undefined, now);
+      return {
+        tool: name,
+        generatedAt: now.toISOString(),
+        data: { ...ob, products: ob.products.slice(0, 20) },
+        evidence: ob.period ? [{ kind: "import", ref: "own_sales", observedAt: ob.period.end, note: `${OWN_STORE_LABEL} ${ob.period.start.slice(0, 10)} → ${ob.period.end.slice(0, 10)}` }] : [],
+        confidence: computeConfidence({ freshnessHours: ob.period ? (now.getTime() - Date.parse(ob.period.end)) / 3_600_000 : null, supportingPoints: Math.min(5, ob.totals.orders), pointsForFullSupport: 5, providerReliability: ob.hasData ? 0.9 : 0 }),
+        notes: [...ob.notes, "Measures YOUR store only — not the whole market."],
+      };
     }
   }
 }

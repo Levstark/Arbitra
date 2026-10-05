@@ -1,0 +1,4 @@
+query,marketplace,period,avg sold price,sold price min,sold price max,sell through %,total sold,total sellers,avg shipping,free shipping %,trend,filters,notes,captured at
+atomic wall clock,EBAY_GB,Last 90 days,£22.40,£9.99,£39.99,68.5%,412,57,£1.10,74%,Up,"Condition: New; Fixed price",Strong around clocks change,2026-10-04
+desk fan usb,EBAY_GB,Last 90 days,£14.95,£6.50,£29.99,41%,980,212,£0.85,81%,Down,,,2026-10-04
+mystery item,EBAY_GB,Last 30 days,,,,,,,,,,,,2026-10-04

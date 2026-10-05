@@ -1,6 +1,68 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 5 Oct 2026 (session 7, Commerce Intelligence milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 5 Oct 2026 (session 8, Real Data Ingestion milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 8 — Real Data Ingestion layer (DONE, branch `milestone/real-data-ingestion` from `6f8fc7e`, tag `phase4-real-data-ingestion`)
+**Why:** the eBay Developers Program registration was rejected, so Arbitra must work on data the user legitimately owns or can see. The official eBay provider stays intact as a dormant optional provider (with its mocked tests). Arbitra does not scrape, does not touch private eBay APIs and does not automate retail-to-eBay fulfilment.
+
+- **Pipeline** (`src/lib/ingestion/*`, pure, runs in the browser):
+  - Parsing: CSV/TSV/semicolon (`text.ts`), a zero-dependency XLSX reader (`xlsx.ts`), JSON and pasted text.
+  - Detection (`detect.ts`) recognises Seller Hub orders/transactions, listings, traffic and Promoted Listings reports, Product Research, supplier sheets and Google Trends.
+  - Privacy (`privacy.ts`): buyer name/username/email/phone/address/postcode, notes, tracking and payment refs are DROPPED on the device before upload.
+  - Normalisers (`normalize.ts`, `trends.ts`) feed `pipeline.ts`, which handles validation, in-file dedupe, majority currency, staleness and the summary (ROWS IMPORTED / SKIPPED / DUPLICATES / WARNINGS / DATA CONFIDENCE).
+  - Every record carries provenance: source, source type, import date, observation date, confidence, raw ref, `historical: true`.
+- **Server side:**
+  - `schemas.ts` re-validates every record with zod: unknown keys are dropped, free text is redacted (emails, +/0-prefixed phone numbers), identifiers are kept verbatim, unsafe links and future dates are rejected. The server also rebuilds provenance.
+  - `services/ingestion/import-service.ts`:
+    - Chunked flow: `beginImport` → `appendImportRecords` (≤1 MB chunks, DB dedupe on `(user_id, dedupe_key)`, product linking) → `finishImport` (refresh).
+    - Also: `captureRecord`, `listImports`, `deleteImport`, `getOwnBusiness`, `listImportedRecords`, `listProductOptions`.
+  - `evidence-service.ts` loads the latest research/supplier/trend evidence plus own sales per product.
+- **Product linking:**
+  - Explicit product id first.
+  - Then supplier ref/URL ↔ product ASIN/id/URL.
+  - Research/trends match by query only when every query word (2+ words) is in exactly one product title.
+  - Own sales link when the Seller Hub custom label (SKU) = the product's ASIN/id.
+- **Provider-independent products** (`capture-product.ts`): a supplier capture with no matching product becomes a NON-demo product (`source_marketplace = SUPPLIER_CAPTURE`). Its analysis has no marketplace candidates (none invented), and new captures re-analyse it.
+- **Intelligence:**
+  - `intelligence/evidence.ts` defines the badges and research/own-sales demand.
+  - `opportunity.ts` takes `evidence` and applies it to NON-demo analyses only:
+    - Demand: verified own sales > Product Research (cap 85; opportunity capped at 80 for query-level research).
+    - Competition: from the research seller count when there are no matched listings.
+    - Profit: from captured supplier price + research average sold price.
+    - Risk: stock-out, low stock, slow delivery and stale captures.
+    - Momentum: Google Trends and the research trend (labelled "never sales").
+    - Confidence rises with verified research values.
+  - Demo products show imported data but never combine it (`importedEvidence.note`).
+  - `classification.ts` adds evidence-aware concerns (query-level match = severity 1, low sell-through, research seller count, captured stock-out).
+  - New signals: SELL_THROUGH_RISE/DROP, SEARCH_INTEREST_RISE/DROP, STOCK_OUT, BACK_IN_STOCK (`signals.ts`, Market Pulse).
+  - After an import, every affected non-demo product gets a NEW observation (`trigger = 'import'`, never overwriting) plus signals (`recordImportObservation`).
+  - AI Analyst tools: `importedEvidence`, `ownStorePerformance`.
+- **Own Business Intelligence** (`own-business.ts`, labelled OWN STORE VERIFIED DATA):
+  - Revenue, units, ASP, fees.
+  - Profit only where unit costs are known (from the user's supplier captures).
+  - Conversion and CTR, ACoS/ROAS, velocity (30 days to the last sale in the data — historical), repeat products, monthly and category figures.
+- **Database — migration `0006_real_data_ingestion.sql`, APPLIED to Supabase:**
+  - New tables: `data_imports`, `own_sales`, `own_listing_snapshots`, `own_ad_stats`, `market_research_observations` (provenance label `EBAY_PRODUCT_RESEARCH_USER_SUPPLIED`), `supplier_observations`, `trend_observations`.
+  - New `product_observations` columns: `sell_through_pct`, `research_seller_count`, `research_avg_sold_price`, `search_interest`, `stock_status`, `evidence_sources`, `trigger`, `import_id`.
+  - Updated CHECKs for signal types and sales evidence (`own_sales`, `research`).
+  - RLS on all 7 tables with an owner-select policy (no anon access, no client writes).
+  - No buyer columns exist anywhere. User deletion cascades to every table; none stores eBay usernames, so the eBay account-deletion handler is unaffected.
+- **API** (all session-auth'd, per-user, rate limited):
+  - `GET/POST /api/imports`, `POST /api/imports/:id/records`, `POST /api/imports/:id/finish`, `DELETE /api/imports/:id`.
+  - `POST /api/ingest/capture`: browser-companion contract v1 (`src/lib/ingestion/companion.ts`), `userInitiated: true` required, one record per request. No extension or crawler exists.
+  - `GET /api/own-business`.
+- **UI — `/data` "Data Inbox"** (nav item), tabs IMPORT DATA / SELLER HUB / PRODUCT RESEARCH / SUPPLIER DATA / TREND DATA / IMPORT HISTORY:
+  - Flow: drag/drop/file/paste → detect (with override) → preview → validate → privacy note → warnings → import in chunks → result.
+  - Product Research fast-capture form (with paste-to-fill), supplier capture form, Own Business view, research/supplier/trend lists, history with a two-step delete.
+  - Provenance badges (`components/intelligence/evidence-badge.tsx`) on the opportunity card, reason lists (inline source tags) and Market Pulse.
+  - Product page "Your imported data" card.
+  - Tab list lives in `components/data-inbox/tabs-config.ts`: a plain module, because a server page can't read arrays exported from a "use client" file.
+- **Tests:**
+  - Unit/integration: `ingestion`, `ingestion-server`, `imported-evidence`, `imports-db` (PGlite end to end), `data-inbox-render`. Totals: 395 in the cloud copy; 396 on the Mac (plus `zz-dbg.test.ts`, see below).
+  - UI e2e: `ui-flow.mjs`, 62/62 (7 new Data Inbox steps).
+  - Supabase e2e: setup 9/9, verify 7/7, isolation 9/9 (import persistence + cross-user isolation added).
+- **Leftover to clean up:** `tests/unit/zz-dbg.test.ts` is a debug script committed by mistake in `6f8fc7e`. It's harmless (no assertions, writes /tmp/dbg.json). Delete it in a later session.
+- **Not started (by instruction):** browser companion extension, PostHog, Inngest automation, deployment, final JARVIS redesign.
 
 ### Session 7 — Commerce Intelligence layer (DONE, committed on branch `milestone/commerce-intelligence`, tag `phase3-commerce-intelligence`)
 **eBay status: the user's eBay Developers Program registration was REJECTED.** Live eBay API access is an external blocker only. Don't bypass it, don't create other developer accounts and don't scrape. The official eBay provider and its mocked tests (Milestone B) stay exactly as they are. Everything below is provider-independent and works on demo data or on any future official data source.
