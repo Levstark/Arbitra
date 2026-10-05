@@ -1,0 +1,53 @@
+import Link from "next/link";
+import { Activity } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { activeFilterCount, parsePulseFilters, seasonOptions } from "@/lib/intelligence/market-pulse";
+import { getMarketPulse } from "@/lib/services/intelligence/intelligence-service";
+import { getUserContext } from "@/lib/services/settings-service";
+import { PageHeader } from "@/components/common/page-header";
+import { EmptyState } from "@/components/common/empty-state";
+import { Button } from "@/components/ui/button";
+import { DemoNotice, Note } from "@/components/intelligence/shared";
+import { MarketPulseView, PulseFiltersForm } from "@/components/intelligence/pulse/market-pulse-view";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Market Pulse" };
+
+export default async function MarketPulsePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requireUser();
+  const filters = parsePulseFilters(await searchParams);
+  const [{ pulse, anyDemo }, ctx] = await Promise.all([getMarketPulse(user.id, filters), getUserContext(user.id)]);
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Market Pulse"
+        description="What's changing across the products you research: opportunities, momentum, cooling competition, margin moves and threats — built only from Arbitra's own stored analyses and observations."
+      />
+      {pulse.total === 0 ? (
+        <EmptyState
+          icon={Activity}
+          title="No researched products yet"
+          description="Market Pulse summarises the products you analyse. Analyse a few products — and re-analyse them over time — to see signals and momentum here."
+          action={
+            <Button asChild>
+              <Link href="/analyse">Analyse a product</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <DemoNotice show={anyDemo} />
+          <Note>
+            Sections are rule-based (each entry says why it&apos;s there). Signals only come from comparing stored observations of the same product, so a product needs at least two analyses before it can show momentum or a change. Items without data for a filter you set are hidden — missing data is never treated as zero.
+          </Note>
+          <PulseFiltersForm filters={filters} categories={pulse.categories} marketplaces={pulse.marketplaces} seasons={seasonOptions(pulse.seasons)} />
+          <p className="text-xs text-muted-foreground">
+            Showing {pulse.shown} of {pulse.total} researched product{pulse.total === 1 ? "" : "s"}
+            {activeFilterCount(filters) ? ` (${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} applied)` : ""}.
+          </p>
+          <MarketPulseView pulse={pulse} currency={ctx.settings.currency} />
+        </>
+      )}
+    </div>
+  );
+}

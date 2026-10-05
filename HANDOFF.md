@@ -1,9 +1,92 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 4 Oct 2026 (session 6, Production Phase 2, Milestone B pre-approval). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 5 Oct 2026 (session 7, Commerce Intelligence milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 7 — Commerce Intelligence layer (DONE, committed on branch `milestone/commerce-intelligence`, tag `phase3-commerce-intelligence`)
+**eBay status: the user's eBay Developers Program registration was REJECTED.** Live eBay API access is an external blocker only. Don't bypass it, don't create other developer accounts and don't scrape. The official eBay provider and its mocked tests (Milestone B) stay exactly as they are. Everything below is provider-independent and works on demo data or on any future official data source.
+
+- **Where it lives:**
+  - `src/lib/intelligence/*`: pure, no I/O, safe in client components.
+  - `src/lib/services/intelligence/*`: database and read models.
+  - `src/components/intelligence/*`: UI.
+  - Shared base `core.ts`:
+    - Confidence levels VERY HIGH / HIGH / MEDIUM / LOW / INSUFFICIENT DATA (`computeConfidence`: freshness, amount of data, match quality, observations, provider reliability, conflicting signals; estimates and demo are capped).
+    - `ExplainedScore` (every score has reasons + confidence), plus ProductFacts / ListingDraft / MarketContext.
+- **Opportunity engine** (`opportunity.ts`): six explainable scores plus OPPORTUNITY 0–100.
+  - The six scores: DEMAND, COMPETITION, PROFITABILITY, RISK, MOMENTUM, DATA CONFIDENCE.
+  - OPPORTUNITY = settings weights + momentum + seasonal timing; every point is shown as weight × score.
+  - No sold data → demand null, "HISTORICAL SALES DATA UNAVAILABLE", opportunity capped at 60 and confidence at MEDIUM. LOW confidence caps it at 70.
+- **Sell / Avoid** (`classification.ts`): SELL / INVESTIGATE vs AVOID / HIGH RISK / INSUFFICIENT DATA.
+  - Never from one metric.
+  - AVOID needs independent concerns from 2+ dimensions, at least one of them a market or economics concern. Concerns with the same evidence id count once.
+  - HIGH RISK needs a serious compliance/IP concern plus corroboration.
+  - SELL needs real demand evidence, MEDIUM+ confidence and 3+ supports across 2+ dimensions.
+  - Product checks (`product-risk.ts`): safety/compliance, IP/VeRO, returns, shipping, differentiation. These are heuristics, not legal advice.
+- **Seasonal Intelligence** (`seasonal.ts`, `/seasonal`):
+  - 17 UK events and periods with computed dates (Easter computus, Mothering Sunday, Father's Day, Black Friday…).
+  - Research windows open before selling windows.
+  - Late-entry risk uses a 12-day lead time.
+  - Views NOW / NEXT 30 / 60 / 90 days.
+  - No demand figures.
+- **Seller Intelligence** (`seller-intel.ts`; `/sellers` "Sellers in your research", `/sellers/[sellerKey]` SELLER DOSSIER, `/sellers/compare?ids=`):
+  - Dossier: strength, threat, pricing aggressiveness, categories, positioning, postage, activity.
+  - Comparison of 2–6 sellers.
+  - BEST/WEAKEST OBSERVED PRODUCTS only with reported sold history; otherwise STRONGEST/WEAKEST OBSERVED LISTINGS (observed counters or a labelled estimate); otherwise HISTORICAL SALES DATA UNAVAILABLE.
+  - Additions/removals need 2+ seller-research observations.
+  - Scoped to the user's own research.
+- **Market Pulse** (`market-pulse.ts`, `/pulse`):
+  - Sections: EMERGING / HIGH OPPORTUNITY / MOMENTUM / COMPETITION COOLING / MARGIN EXPANSION / WATCH / THREAT. Each entry says why it's there.
+  - Filters are URL params: category, supplier cost, marketplace, margin, competition, confidence, opportunity, season, freshness. A missing value fails a filter instead of counting as zero.
+- **Profit Intelligence** (`profit-intel.ts`, `/calculator`):
+  - Outputs: gross / net / risk-adjusted profit, margin, ROI, break-even, minimum viable price.
+  - Inputs: ad rate, packaging, payment %, return reserve, supplier change %.
+  - Scenarios for 1/3/5/10/custom sales per day, and sensitivity for supplier +5/10/15%, sale −5/−10%, return rate and ad rate. All labelled "What-if scenario, not a forecast".
+  - Keeps the Playwright ids (`#pc-*`, `#profit`); the £14.75 check still passes.
+- **Product Autopsy** (`autopsy.ts`, `/autopsy`): LOW DEMAND / LISTING / PRICING / COMPETITION / TIMING / SUPPLIER / INSUFFICIENT DATA, each LIKELY / POSSIBLE / NOT INDICATED / UNKNOWN with evidence and what to check. It never calls missing sold data "low demand" and never claims causation. Optional user-supplied listing stats.
+- **Listing Studio** (`listing-studio.ts` + `uk-trust.ts`, `/studio/listing`):
+  - Generates balanced / search / conversion titles (≤80 chars), description with placeholders, bullets, item specifics plus missing ones, pricing, postage and returns guidance.
+  - Scores: TITLE / COMPLETENESS / SEARCH RELEVANCE / READABILITY.
+  - Built only from product facts. Competitor titles are used only for term popularity, never copied.
+  - Tabs: Listing, UK trust (never implies UK dispatch; flags misleading claims and typed-in badges), Psychology, Reviews.
+- **Behavioural commerce** (`behavioural.ts`):
+  - CONVERSION PSYCHOLOGY SCORE with 13 sub-scores, kept separate from SEARCH VISIBILITY. The disclaimer says psychology doesn't guarantee ranking.
+  - `ETHICAL_GUARDRAILS` / `violatesGuardrails` block fake scarcity/urgency, fake reviews or badges, misleading location claims and deceptive pricing.
+  - Dark patterns in the seller's own text are detected.
+- **Reviews + cross-analysis** (`reviews.ts`, `cross-analysis.ts`):
+  - Analyses pasted reviews in the browser (nothing uploaded or stored), with mandatory provenance.
+  - Sections: love / complaints / objections / return risk / unmet needs / opportunities, each with verbatim snippets and confidence.
+  - UNMET BUYER INFORMATION NEED only when complaints recur AND fewer than 50% of matched competitors show that information.
+- **Creative Studio** (`creative.ts`, `/studio/creative`):
+  - 6 shot prompts built from facts. The negative prompt always excludes text, logos, badges, flags and borders.
+  - IMAGE QUALITY SCORE from metrics measured locally in the browser (`measure-image.ts`) plus the user's tri-state checklist. Unknown answers are never assumed. eBay's 500px minimum and 1600px recommendation are stated.
+- **Historical observation model** (migration `0005_intelligence_observations_and_signals`, applied to Supabase):
+  - `product_observations`: one per analysis; re-scoring updates it in place. Stores seller UUIDs, never usernames.
+  - `seller_observations`: per user's seller research; cascades with the seller.
+  - `intelligence_signals`: idempotent per (user, key).
+  - RLS on all three with owner-only SELECT policies; anon has nothing.
+  - Recorded automatically in `persistAnalysis` / `rescoreProduct` (best effort, never breaks an analysis) and in seller research (which now also stores the listings it saw).
+  - **History starts from Arbitra's first observation (5 Oct 2026); nothing is back-filled.**
+  - eBay account deletion also removes the seller's ids from observations; seller observations cascade.
+- **Signal engine** (`signals.ts`): COMPETITION DROP/SPIKE, SUPPLIER PRICE DROP/INCREASE, MARGIN EXPANSION/COMPRESSION, PRICE ANOMALY, MATCH CONFIDENCE DROP, SEASONAL WINDOW OPENING/CLOSING.
+  - Only from two stored observations of the same product (plus the calendar).
+  - Never compares demo with real data, and never treats null as 0.
+  - Shown on product pages ("Signals & observation history") and in Market Pulse.
+- **AI Analyst foundation** (`analyst.ts` + `analyst-service.ts`, `GET/POST /api/analyst`):
+  - 6 tools with Zod schemas and a JSON-schema catalogue: explainScoreChange, researchThisMonth, compareProducts, sellersBecomingStronger, productsNeedingAttention, findProducts.
+  - Each returns structured data + evidence + confidence + caveats. **No LLM and no generated answers yet.**
+- **Product page:** new "Commerce intelligence" card (collapsed details, links to the studios) and "Signals & observation history" card.
+- **Navigation:**
+  - Main: Market Pulse, Seller Intelligence (was Seller Research), Seasonal Intelligence.
+  - Tools: Listing Studio, Creative Studio, Product Autopsy, Profit Intelligence (was Profit Calculator), Supplier Match.
+- **Verified (session 7):**
+  - typecheck, lint, **334/334 unit tests** (23 files, incl. PGlite DB integration and a server-render check of every new component), `next build` (cloud + Cowork VM).
+  - UI e2e **54/54** (local PGlite production server; adds intelligence card, dossier, compare, pulse filter, seasonal, Listing Studio tabs incl. reviews, Creative, Autopsy, Profit Intelligence, analyst API).
+  - Supabase e2e **22/22** (setup 8, verify 6, isolation 8; B gets 404 on A's dossier, an empty pulse and nothing from the analyst).
+  - Supabase advisors: nothing new.
+- **Not built (later milestones):** final JARVIS visual redesign, browser extension, PostHog SDK, Inngest automation, deployment, live eBay work, LLM answers for the AI Analyst, persistent review storage.
 
 ### Session 6 — Milestone B: eBay UK integration, built and mock-tested (NOT live-tested)
-The user's **eBay Developers Program account is pending approval**, so nothing has called eBay. Everything that doesn't need credentials is built and tested against mocked responses shaped like eBay's official OpenAPI contracts (Browse v1.20.4, OAuth, Notification API). **Don't claim live eBay works until the steps under "After eBay approval" pass.** No scraping, no approval workarounds, and seller data stays (the user chose the Marketplace Account Deletion route, option b).
+**Update (session 7): the eBay developer registration was rejected** — see Session 7; the steps below apply only if official access is ever granted. Originally: the user's eBay Developers Program account was pending approval, so nothing has called eBay. Everything that doesn't need credentials is built and tested against mocked responses shaped like eBay's official OpenAPI contracts (Browse v1.20.4, OAuth, Notification API). **Don't claim live eBay works until the steps under "After eBay approval" pass.** No scraping, no approval workarounds, and seller data stays (the user chose the Marketplace Account Deletion route, option b).
 
 - **Provider architecture** (`src/lib/providers/ebay/`):
   - `config.ts`: production/sandbox hosts (`api.ebay.com` / `api.sandbox.ebay.com`), marketplace table (EBAY_GB = GBP, en-GB, ebay.co.uk; plus US/DE/FR/IT/ES/CA/AU), `X-EBAY-C-ENDUSERCTX` builder, Browse limits (limit ≤200, offset ≤9999, ≤10,000 results, getItems ≤20 ids).
@@ -329,7 +412,7 @@ Phase 1 features are all implemented. Before calling it done:
 - [x] Copy the project to the Mac (`~/Desktop/arbitra`).
 - [x] **On the Mac:** `npm install && npm run dev` works, and the app is running at http://localhost:3000 (session 4).
 - [x] Git baseline: commit "Stable Phase 1 MVP before production integrations", tag `phase1-mvp-baseline` (session 4).
-- [ ] Live eBay test: blocked until the user's eBay developer account is approved. The integration is built and mock-tested (session 6); follow "After eBay approval" at the top of this file.
+- [ ] Live eBay test: blocked — the eBay developer registration was rejected (external blocker; no workarounds). The integration is built and mock-tested (session 6); follow "After eBay approval" at the top of this file.
 - [x] Supabase project created, `DATABASE_URL` set, migrations applied and `AUTH_MODE=supabase` tested (session 5, Milestone A).
 
 Phase 2 is already built and working in demo: scanner with background jobs, seller research, discover, price-history snapshots, watchlist alerts and CSV import. Phase 3 is partly built: Exact Product Match, Alternative Product Finder, and AI explanation (Claude via `ANTHROPIC_API_KEY`, falling back to a rule-based summary). Not started: the browser extension.
@@ -354,7 +437,7 @@ With no eBay keys you get clearly labelled **DEMO DATA**. Try the sample-product
 ```bash
 npm run typecheck     # tsc --noEmit
 npm run lint          # eslint .
-npm test              # vitest run (139 tests, incl. mocked eBay)
+npm test              # vitest run (334 tests, incl. mocked eBay + Commerce Intelligence)
 BASE_URL=http://localhost:3000 node tests/e2e/ui-flow.mjs   # UI e2e (needs Playwright; PLAYWRIGHT_MODULE=… if not resolvable)
 npm run build         # next build
 # production start requires secrets (the server refuses to boot without them):

@@ -17,6 +17,7 @@ import { burstLimit, hourlyUsage, recordUsage } from "@/lib/security/rate-limit"
 import { evaluateAlerts } from "./alert-service";
 import { insertListingSnapshots, upsertListings } from "./listing-repository";
 import { getUserContext, providersFor, type UserContext } from "./settings-service";
+import { tryRecordProductObservation } from "./intelligence/observation-service";
 
 /**
  * Product analysis service — orchestrates providers, the pure analysis engine
@@ -197,7 +198,7 @@ export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts
     result.notes.unshift("No eBay listings matched the generated searches. The product may not be sold on eBay yet — or try adding the brand/model in manual entry.");
   }
 
-  const saved = await persistAnalysis(db, ctx.userId, product, result, { overrides: input.overrides ? overrides : undefined, sales });
+  const saved = await persistAnalysis(db, ctx.userId, product, result, { overrides: input.overrides ? overrides : undefined, sales, settings });
   if (opts.recordUsage !== false) await recordUsage(ctx.userId, "analysis");
   return { productId: saved.productId, analysisId: saved.analysisId, result, warnings: [...new Set(warnings)], mode: providers.mode };
 }
@@ -213,7 +214,7 @@ export async function persistAnalysis(
   userId: string,
   product: SourceProduct,
   result: AnalysisResult,
-  opts: { overrides?: Overrides; sales: Map<string, ListingSales> },
+  opts: { overrides?: Overrides; sales: Map<string, ListingSales>; settings?: ResearchSettings },
 ): Promise<{ productId: string; analysisId: string }> {
   const isDemo = product.source === "demo";
   const now = new Date();
@@ -309,6 +310,8 @@ export async function persistAnalysis(
     .returning({ id: schema.productAnalysis.id });
 
   await evaluateAlerts(db, userId, p.id, result, (previous?.result as AnalysisResult | undefined) ?? null);
+  // Commerce Intelligence: record what we observed + detect signals vs the previous observation.
+  await tryRecordProductObservation(db, { userId, productId: p.id, analysisId: a.id, result, settings: opts.settings });
   return { productId: p.id, analysisId: a.id };
 }
 
@@ -357,6 +360,7 @@ export async function rescoreProduct(userId: string, productId: string, override
   const result = rerun(latest.result as AnalysisResult, ctx.settings, overrides, await loadPriceHistory(db, productId));
   await db.update(schema.products).set({ overrides, updatedAt: new Date() }).where(eq(schema.products.id, productId));
   await db.update(schema.productAnalysis).set(analysisColumns(result)).where(eq(schema.productAnalysis.id, latest.id));
+  await tryRecordProductObservation(db, { userId, productId, analysisId: latest.id, result, settings: ctx.settings });
   return { analysisId: latest.id, result };
 }
 

@@ -180,7 +180,7 @@ export async function evaluateListing(
   let productId: string | null = null;
   if (opts.persist && supplierProduct) {
     const db = await getDb();
-    const saved = await persistAnalysis(db, ctx.userId, supplierProduct, analysis, { sales });
+    const saved = await persistAnalysis(db, ctx.userId, supplierProduct, analysis, { sales, settings: ctx.settings });
     productId = saved.productId;
   }
   const d = analysis.scores.demand.score ?? 0;

@@ -135,7 +135,7 @@ await step("analyse a demo product via the form", async () => {
 
 await step("product page renders every section", async () => {
   if (!productUrl) throw new Error("no product page");
-  for (const t of ["Competitor listings", "How we searched"]) await page.getByText(t, { exact: false }).first().waitFor({ timeout: 20000 });
+  for (const t of ["Competitor listings", "How we searched"]) await page.getByText(t, { exact: true }).first().waitFor({ timeout: 20000 });
   await page.getByText("DEMO DATA", { exact: false }).first().waitFor();
   await assertCleanText("product page");
   await shot("product");
@@ -226,7 +226,7 @@ await step("history opens a past analysis", async () => {
   if ((await links.count()) < 2) throw new Error("expected at least 2 history entries after a refresh");
   await links.nth(1).click();
   await page.waitForURL(/\?analysis=/, { timeout: 20000 });
-  await page.getByText("Competitor listings").first().waitFor({ timeout: 20000 });
+  await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 20000 });
   await assertCleanText("past analysis");
 });
 
@@ -263,19 +263,127 @@ await step("seller research (demo seller)", async () => {
   await shot("sellers-result");
 });
 
+// ---------------------------------------------------------------------------
+// Commerce Intelligence (milestone 3)
+// ---------------------------------------------------------------------------
+const productId = () => productUrl.split("/").pop();
+
+await step("product page shows commerce intelligence + observation history", async () => {
+  await page.goto(productUrl);
+  await page.getByText("Commerce intelligence").first().waitFor({ timeout: 30000 });
+  await page.getByText("Signals & observation history").first().waitFor({ timeout: 10000 });
+  await page.getByText("How the opportunity score is built").first().click();
+  await assertCleanText("product intelligence");
+  await shot("product-intelligence");
+});
+
+await step("seller intelligence: dossier and comparison", async () => {
+  await page.goto(`${BASE}/sellers`);
+  const links = page.locator("#known-sellers a[href^='/sellers/']");
+  await links.first().waitFor({ timeout: 20000 });
+  if ((await links.count()) < 2) throw new Error("expected at least two sellers in your research");
+  await links.first().click();
+  await page.getByText("SELLER DOSSIER").first().waitFor({ timeout: 20000 });
+  await assertCleanText("seller dossier");
+  await shot("seller-dossier");
+  await page.goto(`${BASE}/sellers`);
+  const boxes = page.locator("#known-sellers input[type=checkbox]");
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole("button", { name: "Compare selected sellers" }).click();
+  await page.getByText("COMPARE SELLERS").first().waitFor({ timeout: 20000 });
+  await assertCleanText("compare sellers");
+  await shot("compare-sellers");
+});
+
+await step("market pulse renders sections and applies a filter", async () => {
+  await page.goto(`${BASE}/pulse`);
+  await page.locator("#pulse-high_opportunity").waitFor({ timeout: 20000 });
+  await page.fill("#f-opp", "1");
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await page.waitForURL(/minOpportunity=1/, { timeout: 20000 });
+  await page.getByText(/filter applied/).first().waitFor({ timeout: 10000 });
+  await assertCleanText("market pulse");
+  await shot("market-pulse");
+});
+
+await step("seasonal intelligence views", async () => {
+  await page.goto(`${BASE}/seasonal?view=NEXT_30`);
+  await page.locator("main h1").first().waitFor({ timeout: 20000 });
+  await page.getByText(/not demand figures/i).first().waitFor({ timeout: 10000 });
+  await assertCleanText("seasonal");
+});
+
+await step("listing studio: titles, live title score, psychology and reviews", async () => {
+  await page.goto(`${BASE}/studio/listing?product=${productId()}`);
+  await page.getByText("Title options").first().waitFor({ timeout: 20000 });
+  await page.fill("#ls-title", "L@@K!!! BEST CHEAP CLOCK CLOCK CLOCK");
+  await page.getByText(/TITLE SCORE \d+/).first().waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: "UK trust" }).click();
+  await page.fill("#ut-loc", "CN");
+  await page.getByText(/real location \(CN\)/).first().waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: "Psychology" }).click();
+  await page.getByText(/Conversion psychology score/i).first().waitFor({ timeout: 5000 });
+  await page.getByRole("tab", { name: "Reviews" }).click();
+  await page.fill("#rv-text", "Much smaller than expected, sent it back.\nSmaller than I expected but works.\nGreat value, love it.\nSmaller than expected.");
+  await page.fill("#rv-source", "Test reviews typed by the e2e suite");
+  await page.getByRole("button", { name: "Analyse reviews" }).click();
+  await page.getByText(/Customers complain about/i).first().waitFor({ timeout: 5000 });
+  await assertCleanText("listing studio");
+  await shot("listing-studio");
+});
+
+await step("creative studio prompts", async () => {
+  await page.goto(`${BASE}/studio/creative?product=${productId()}`);
+  await page.getByText("Hero product shot").first().waitFor({ timeout: 20000 });
+  await assertCleanText("creative studio");
+});
+
+await step("product autopsy diagnosis", async () => {
+  await page.goto(`${BASE}/autopsy?product=${productId()}`);
+  await page.getByText("WHY THIS PRODUCT MAY BE UNDERPERFORMING").first().waitFor({ timeout: 20000 });
+  await page.fill("#ap-views", "900");
+  await page.fill("#ap-sales", "0");
+  await assertCleanText("autopsy");
+  await shot("autopsy");
+});
+
+await step("profit intelligence scenarios", async () => {
+  await page.goto(`${BASE}/calculator?product=${productId()}`);
+  await page.getByText("Risk-adjusted profit").first().waitFor({ timeout: 20000 });
+  await page.getByText(/What-if scenario, not a forecast/).first().waitFor({ timeout: 5000 });
+  await assertCleanText("profit intelligence");
+});
+
+await step("AI analyst API returns structured data (no prose)", async () => {
+  const cat = await page.request.get(`${BASE}/api/analyst`);
+  if (!cat.ok()) throw new Error(`catalogue HTTP ${cat.status()}`);
+  const tools = (await cat.json()).tools.map((t) => t.name);
+  if (!tools.includes("findProducts")) throw new Error(`tools: ${tools}`);
+  const r = await page.request.post(`${BASE}/api/analyst`, { data: { tool: "findProducts", input: { maxSupplierCost: 1000 } } });
+  if (!r.ok()) throw new Error(`findProducts HTTP ${r.status()}`);
+  const body = await r.json();
+  if (!Array.isArray(body.data?.matches) || !Array.isArray(body.evidence)) throw new Error("unexpected analyst payload");
+});
+
 const PAGES = [
   ["/dashboard", "Dashboard"],
   ["/analyse", "Analyse Product"],
   ["/scanner", "Scanner"],
   ["/competitors", "Competitors"],
-  ["/sellers", "Seller Research"],
+  ["/pulse", "Market Pulse"],
+  ["/sellers", "Seller Intelligence"],
+  ["/seasonal", "Seasonal Intelligence"],
   ["/discover", "Discover"],
   ["/watchlist", "Watchlist"],
   ["/alerts", "Alerts"],
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/supplier-match", "Supplier Match"],
-  ["/calculator", "Profit Calculator"],
+  ["/studio/listing", "Listing Studio"],
+  ["/studio/creative", "Creative Studio"],
+  ["/autopsy", "Product Autopsy"],
+  ["/calculator", "Profit Intelligence"],
 ];
 
 for (const [href, label] of PAGES) {
@@ -308,7 +416,7 @@ await step("mobile nav opens and navigates", async () => {
 
 await step("mobile product page has no horizontal overflow", async () => {
   await page.goto(productUrl);
-  await page.getByText("Competitor listings").first().waitFor({ timeout: 20000 });
+  await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 20000 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 2) throw new Error(`horizontal overflow of ${overflow}px at 390px`);
   await shot("mobile-product");

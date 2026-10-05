@@ -102,7 +102,7 @@ if (PHASE === "setup") {
     state.productUrl = page.url().split("?")[0];
     state.productId = state.productUrl.split("/").pop();
     state.productTitle = (await page.locator("main h2, main h1, main [class*='font-semibold']").first().innerText()).slice(0, 40);
-    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+    await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 30000 });
   });
 
   await step("add to watchlist", async () => {
@@ -129,6 +129,20 @@ if (PHASE === "setup") {
     state.analysisHref = await page.locator(`main a[href^="/products/${state.productId}?analysis="]`).first().getAttribute("href");
   });
 
+  await step("commerce intelligence is recorded in Supabase (observations, pulse, sellers)", async () => {
+    await page.goto(state.productUrl);
+    await page.getByText("Commerce intelligence").first().waitFor({ timeout: 30000 });
+    await page.getByText("Signals & observation history").first().waitFor({ timeout: 10000 });
+    await page.goto(`${BASE}/pulse`);
+    await page.locator("#pulse-high_opportunity").waitFor({ timeout: 20000 });
+    await page.goto(`${BASE}/sellers`);
+    const link = page.locator("#known-sellers a[href^='/sellers/']").first();
+    await link.waitFor({ timeout: 20000 });
+    state.sellerHref = await link.getAttribute("href");
+    await link.click();
+    await page.getByText("SELLER DOSSIER").first().waitFor({ timeout: 20000 });
+  });
+
   await context.storageState({ path: A_SESSION });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await context.close();
@@ -148,13 +162,13 @@ if (PHASE === "verify") {
 
   await step("saved product still opens", async () => {
     await page.goto(state.productUrl);
-    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+    await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 30000 });
     await page.getByRole("button", { name: "Watching" }).waitFor({ timeout: 20000 });
   });
 
   await step("saved analysis still opens from history", async () => {
     await page.goto(`${BASE}${state.analysisHref}`);
-    await page.getByText("Competitor listings").first().waitFor({ timeout: 30000 });
+    await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 30000 });
   });
 
   await step("watchlist entry still there", async () => {
@@ -233,6 +247,20 @@ if (PHASE === "isolation") {
     if (await page.locator(`main a[href*="${id}"]`).count()) throw new Error("A's analysis visible in B's history");
     await page.goto(`${BASE}/competitors`);
     if (await page.locator(`main a[href*="${id}"]`).count()) throw new Error("A's product visible in B's competitors");
+  });
+
+  await step("B can't see A's intelligence: dossier 404, empty pulse, analyst returns nothing", async () => {
+    if (state.sellerHref) {
+      const r = await page.goto(`${BASE}${state.sellerHref}`);
+      if (r?.status() !== 404) throw new Error(`A's seller dossier → ${r?.status()}`);
+    }
+    await page.goto(`${BASE}/pulse`);
+    await page.getByText("No researched products yet").waitFor({ timeout: 20000 });
+    const res = await page.request.post(`${BASE}/api/analyst`, { data: { tool: "findProducts", input: {} } });
+    const body = await res.json();
+    if (!res.ok() || body.data.matches.length !== 0) throw new Error(`analyst leaked: HTTP ${res.status()}, ${body.data?.matches?.length} matches`);
+    const why = await page.request.post(`${BASE}/api/analyst`, { data: { tool: "explainScoreChange", input: { productId: id } } });
+    if (why.status() !== 404) throw new Error(`explainScoreChange on A's product → ${why.status()}`);
   });
 
   await step("B's settings are B's own (defaults)", async () => {

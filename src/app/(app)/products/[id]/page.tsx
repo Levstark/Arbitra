@@ -18,6 +18,9 @@ import { ExplainPanel } from "@/components/product/explain-panel";
 import { AlertsDialog, RefreshButton, WatchButton } from "@/components/product/product-actions";
 import { SourceBadge } from "@/components/metrics/source-badge";
 import { VerdictBadge } from "@/components/metrics/verdict-badge";
+import { getProductIntelligence, type ProductIntelligence } from "@/lib/services/intelligence/intelligence-service";
+import { OpportunityIntelligenceCard } from "@/components/intelligence/opportunity/opportunity-card";
+import { ObservationHistoryCard } from "@/components/intelligence/opportunity/observation-history-card";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +42,13 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const ctx = await getUserContext(user.id);
   const overrides = product.overrides as { supplierPrice?: number; targetSalePrice?: number; shippingCost?: number; otherCosts?: number };
   const cur = result.product.currency;
+  let intelligence: ProductIntelligence | null = null;
+  try {
+    intelligence = await getProductIntelligence(user.id, product.id, result);
+  } catch (err) {
+    // Intelligence is additive — the classic analysis still renders if it fails.
+    console.warn(JSON.stringify({ event: "product-intelligence-failed", error: err instanceof Error ? err.message : String(err) }));
+  }
 
   return (
     <div className="space-y-6">
@@ -78,6 +88,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </div>
       </div>
 
+      {intelligence ? <OpportunityIntelligenceCard intel={intelligence.intel} productId={product.id} /> : null}
+
       <DemandPanel result={result} />
       <CompetitionPanel result={result} />
 
@@ -110,6 +122,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       </Card>
 
       <PriceHistoryCard stats={result.priceHistory} points={detail.priceHistory} currency={cur} />
+
+      {intelligence ? <ObservationHistoryCard observations={intelligence.observations} signals={intelligence.signals} currency={cur} /> : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

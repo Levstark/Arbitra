@@ -1,0 +1,84 @@
+import Link from "next/link";
+import { Stethoscope } from "lucide-react";
+import { requireUser } from "@/lib/auth/session";
+import { getDb } from "@/lib/db/client";
+import type { AutopsySeasonalContext, AutopsyTrend } from "@/lib/intelligence/autopsy";
+import { seasonalRelevance } from "@/lib/intelligence/seasonal";
+import { loadProductObservations } from "@/lib/services/intelligence/observation-service";
+import { getProductContext, listResearchedProducts } from "@/lib/services/intelligence/product-context";
+import { PageHeader } from "@/components/common/page-header";
+import { EmptyState } from "@/components/common/empty-state";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { DemoNotice } from "@/components/intelligence/shared";
+import { ProductPicker } from "@/components/intelligence/product-picker";
+import { AutopsyPanel } from "@/components/intelligence/autopsy/autopsy-panel";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Product Autopsy" };
+
+export default async function AutopsyPage({ searchParams }: { searchParams: Promise<{ product?: string }> }) {
+  const user = await requireUser();
+  const { product } = await searchParams;
+  const products = await listResearchedProducts(user.id);
+  const ctx = product ? await getProductContext(user.id, product) : null;
+
+  let seasonal: AutopsySeasonalContext | null = null;
+  let trend: AutopsyTrend | null = null;
+  if (ctx) {
+    const s = seasonalRelevance({ title: ctx.facts.title, category: ctx.facts.category, features: ctx.facts.features }, new Date());
+    seasonal = s.best ? { name: s.best.name, phase: s.best.phase, daysRemaining: s.best.daysRemaining } : null;
+    // trend only from Arbitra's own stored observations (first vs latest, same data kind)
+    try {
+      const obs = (await loadProductObservations(await getDb(), user.id, ctx.productId)).filter((o) => o.isDemo === ctx.isDemo);
+      if (obs.length >= 2) {
+        const a = obs[0];
+        const b = obs[obs.length - 1];
+        trend = {
+          competitorChange: a.competitorCount !== null && b.competitorCount !== null ? b.competitorCount - a.competitorCount : null,
+          supplierPriceChangePct: a.supplierPrice && b.supplierPrice !== null ? Math.round(((b.supplierPrice - a.supplierPrice) / a.supplierPrice) * 1000) / 10 : null,
+          marginChangePts: a.marginPct !== null && b.marginPct !== null ? Math.round((b.marginPct - a.marginPct) * 10) / 10 : null,
+        };
+      }
+    } catch {
+      trend = null;
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Product Autopsy"
+        description="Why a product may be underperforming — separated into low demand, listing, pricing, competition, timing and supplier problems, or insufficient data. It points at evidence; it never claims a cause it can't show."
+      />
+      {!products.length ? (
+        <EmptyState
+          icon={Stethoscope}
+          title="Analyse a product first"
+          description="Product Autopsy diagnoses one of your analysed products."
+          action={
+            <Button asChild>
+              <Link href="/analyse">Analyse a product</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          <ProductPicker products={products} value={ctx?.productId ?? null} />
+          {ctx ? (
+            <>
+              <DemoNotice show={ctx.isDemo} />
+              <Card>
+                <CardContent className="pt-6">
+                  <AutopsyPanel key={ctx.productId} analysis={ctx.result} seasonal={seasonal} trend={trend} currency={ctx.settings.currency} />
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">Choose one of your analysed products to diagnose.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,63 @@
+import type { ProductObservation, Signal } from "@/lib/intelligence/observations";
+import { formatMoney } from "@/lib/domain/format";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SignalList } from "@/components/intelligence/signals/signal-list";
+import { ClassificationBadge } from "./opportunity-card";
+
+const dash = <span className="text-muted-foreground">—</span>;
+
+/** Arbitra's own observations of this product over time, plus the signals detected between them. */
+export function ObservationHistoryCard({ observations, signals, currency }: { observations: ProductObservation[]; signals: Signal[]; currency: string }) {
+  const rows = [...observations].reverse().slice(0, 12);
+  return (
+    <Card id="observations">
+      <CardHeader>
+        <CardTitle>Signals &amp; observation history</CardTitle>
+        <CardDescription>
+          Recorded by Arbitra each time this product is analysed{observations.length ? ` — since ${new Date(observations[0].observedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : ""}. History is never back-filled.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <SignalList signals={signals} currency={currency} compact max={8} />
+        {rows.length ? (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Observed</TableHead>
+                  <TableHead className="text-right">Opportunity</TableHead>
+                  <TableHead>Classification</TableHead>
+                  <TableHead className="text-right">Supplier</TableHead>
+                  <TableHead className="text-right">Market median</TableHead>
+                  <TableHead className="text-right">Margin</TableHead>
+                  <TableHead className="text-right">Sellers</TableHead>
+                  <TableHead className="text-right">Match</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((o) => (
+                  <TableRow key={o.id ?? o.observedAt}>
+                    <TableCell className="text-xs whitespace-nowrap">
+                      {new Date(o.observedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                      {o.isDemo ? <span className="ml-1.5 text-[10px] text-excellent uppercase">demo</span> : null}
+                    </TableCell>
+                    <TableCell className="text-right tabular">{o.opportunityScore ?? dash}</TableCell>
+                    <TableCell>
+                      <ClassificationBadge code={o.classification} className="text-[10px]" />
+                    </TableCell>
+                    <TableCell className="text-right tabular">{o.supplierPrice === null ? dash : formatMoney(o.supplierPrice, currency)}</TableCell>
+                    <TableCell className="text-right tabular">{o.marketMedianPrice === null ? dash : formatMoney(o.marketMedianPrice, currency)}</TableCell>
+                    <TableCell className="text-right tabular">{o.marginPct === null ? dash : `${o.marginPct.toFixed(1)}%`}</TableCell>
+                    <TableCell className="text-right tabular">{o.uniqueSellers ?? dash}</TableCell>
+                    <TableCell className="text-right tabular">{o.matchConfidence === null ? dash : `${o.matchConfidence}%`}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

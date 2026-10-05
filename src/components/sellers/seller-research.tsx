@@ -65,6 +65,7 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
     setError(null);
     try {
       setData(await api<SellerResult>("/api/sellers/analyse", { body: { seller, keyword: keyword || null, filters: filtersToPayload(filters) } }));
+      router.refresh(); // refresh the server-rendered "sellers in your research" list (Seller Intelligence)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Seller research failed");
     } finally {

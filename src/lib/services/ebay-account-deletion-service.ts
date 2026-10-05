@@ -58,6 +58,7 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
       const names = [...new Set([...(username ? [username] : []), ...sellers.map((s) => s.sellerId.toLowerCase())])];
 
       let listingsDeleted = 0;
+      const deletedListingIds: string[] = [];
       let analysesScrubbed = 0;
       let scanResultsScrubbed = 0;
       let scansScrubbed = 0;
@@ -65,8 +66,9 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
         const deleted = await tx
           .delete(schema.marketplaceListings)
           .where(inArray(schema.marketplaceListings.sellerId, names))
-          .returning({ id: schema.marketplaceListings.id });
+          .returning({ id: schema.marketplaceListings.id, listingId: schema.marketplaceListings.listingId });
         listingsDeleted = deleted.length;
+        deletedListingIds.push(...deleted.map((d) => d.listingId));
 
         for (const name of names) {
           const jsonValue = `"${escapeRegex(name)}"`; // the username as a whole JSON string value
@@ -97,6 +99,20 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
             .returning({ id: schema.scans.id });
           scansScrubbed += s.length;
         }
+      }
+
+      // Commerce Intelligence observations reference listings and sellers only by id — drop those ids too.
+      // (seller_observations rows cascade with the seller row.)
+      const sellerUuids = sellers.map((s) => s.id);
+      if (deletedListingIds.length || sellerUuids.length) {
+        const arr = (xs: string[]) => sql`ARRAY[${sql.join(xs.length ? xs.map((x) => sql`${x}`) : [sql`''`], sql`, `)}]::text[]`;
+        await tx
+          .update(schema.productObservations)
+          .set({
+            competitorListingIds: sql`${schema.productObservations.competitorListingIds} - ${arr(deletedListingIds)}`,
+            competitorSellerKeys: sql`${schema.productObservations.competitorSellerKeys} - ${arr(sellerUuids)}`,
+          })
+          .where(sql`${schema.productObservations.competitorListingIds} ?| ${arr(deletedListingIds)} or ${schema.productObservations.competitorSellerKeys} ?| ${arr(sellerUuids)}`);
       }
 
       let sellersDeleted = 0;

@@ -358,6 +358,115 @@ export const scanResults = pgTable("scan_results", {
 ]);
 
 // ---------------------------------------------------------------------------
+// Commerce Intelligence: historical observations and signals
+// ---------------------------------------------------------------------------
+
+/**
+ * What Arbitra actually saw for one of the user's products at one analysis (section 16).
+ * History starts with the first row — it is never back-filled. One row per analysis
+ * (re-scoring an analysis updates its row).
+ */
+export const productObservations = pgTable("product_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  analysisId: uuid("analysis_id").references(() => productAnalysis.id, { onDelete: "set null" }),
+  observedAt: ts("observed_at").notNull(),
+  isDemo: boolean("is_demo").notNull().default(false),
+  dataSource: text("data_source").notNull(),
+  supplierPrice: money("supplier_price"),
+  supplierPriceSource: text("supplier_price_source"),
+  marketMedianPrice: money("market_median_price"),
+  marketLowestPrice: money("market_lowest_price"),
+  marketHighestPrice: money("market_highest_price"),
+  competitorCount: integer("competitor_count"),
+  uniqueSellers: integer("unique_sellers"),
+  similarCount: integer("similar_count"),
+  /** Marketplace listing ids of the competitor set (public item ids). */
+  competitorListingIds: jsonb("competitor_listing_ids").notNull().default([]),
+  /** sellers.id UUIDs of the competitor set — never usernames. */
+  competitorSellerKeys: jsonb("competitor_seller_keys").notNull().default([]),
+  marginPct: numeric("margin_pct", { precision: 7, scale: 2, mode: "number" }),
+  netProfit: numeric("net_profit", { precision: 12, scale: 2, mode: "number" }),
+  matchConfidence: integer("match_confidence"),
+  dataConfidence: integer("data_confidence"),
+  opportunityScore: integer("opportunity_score"),
+  demandScore: integer("demand_score"),
+  competitionScore: integer("competition_score"),
+  profitabilityScore: integer("profitability_score"),
+  riskScore: integer("risk_score"),
+  momentumScore: integer("momentum_score"),
+  classification: text("classification"),
+  salesEvidence: text("sales_evidence").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("product_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("product_obs_user_time_idx").on(t.userId, t.observedAt),
+  uniqueIndex("product_obs_analysis_key").on(t.analysisId),
+  check("product_obs_sales_evidence_check", sql`${t.salesEvidence} in ('real', 'observed', 'estimated', 'none')`),
+  check(
+    "product_obs_scores_check",
+    sql`(${t.opportunityScore} is null or ${t.opportunityScore} between 0 and 100) and (${t.demandScore} is null or ${t.demandScore} between 0 and 100) and (${t.competitionScore} is null or ${t.competitionScore} between 0 and 100) and (${t.profitabilityScore} is null or ${t.profitabilityScore} between 0 and 100) and (${t.riskScore} is null or ${t.riskScore} between 0 and 100) and (${t.momentumScore} is null or ${t.momentumScore} between 0 and 100) and (${t.matchConfidence} is null or ${t.matchConfidence} between 0 and 100) and (${t.dataConfidence} is null or ${t.dataConfidence} between 0 and 100)`,
+  ),
+  check(
+    "product_obs_amounts_check",
+    sql`(${t.supplierPrice} is null or ${t.supplierPrice} >= 0) and (${t.marketMedianPrice} is null or ${t.marketMedianPrice} >= 0) and (${t.marketLowestPrice} is null or ${t.marketLowestPrice} >= 0) and (${t.marketHighestPrice} is null or ${t.marketHighestPrice} >= 0) and (${t.competitorCount} is null or ${t.competitorCount} >= 0) and (${t.uniqueSellers} is null or ${t.uniqueSellers} >= 0) and (${t.similarCount} is null or ${t.similarCount} >= 0)`,
+  ),
+]);
+
+/** One look at a seller's listings during the user's seller research (seller activity over time). */
+export const sellerObservations = pgTable("seller_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** sellers.id — deleting the seller (e.g. an eBay account-deletion notice) deletes these rows. */
+  sellerUuid: uuid("seller_uuid").notNull().references(() => sellers.id, { onDelete: "cascade" }),
+  observedAt: ts("observed_at").notNull().defaultNow(),
+  feedbackScore: integer("feedback_score"),
+  feedbackPercentage: real("feedback_percentage"),
+  activeListingsSeen: integer("active_listings_seen").notNull(),
+  listingIds: jsonb("listing_ids").notNull().default([]),
+  isDemo: boolean("is_demo").notNull().default(false),
+  dataSource: text("data_source").notNull(),
+}, (t) => [
+  index("seller_obs_seller_time_idx").on(t.sellerUuid, t.observedAt),
+  index("seller_obs_user_time_idx").on(t.userId, t.observedAt),
+  check("seller_obs_counts_check", sql`${t.activeListingsSeen} >= 0 and (${t.feedbackScore} is null or ${t.feedbackScore} >= 0)`),
+]);
+
+/** Deterministic signals detected between stored observations (section 17). Idempotent per key. */
+export const intelligenceSignals = pgTable("intelligence_signals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
+  signalKey: text("signal_key").notNull(),
+  type: text("type").notNull(),
+  severity: text("severity").notNull(),
+  detectedAt: ts("detected_at").notNull(),
+  fromObservedAt: ts("from_observed_at"),
+  toObservedAt: ts("to_observed_at").notNull(),
+  title: text("title").notNull(),
+  detail: text("detail").notNull(),
+  before: numeric("before_value", { precision: 14, scale: 4, mode: "number" }),
+  after: numeric("after_value", { precision: 14, scale: 4, mode: "number" }),
+  change: numeric("change_value", { precision: 14, scale: 4, mode: "number" }),
+  changePct: numeric("change_pct", { precision: 10, scale: 2, mode: "number" }),
+  eventId: text("event_id"),
+  evidence: jsonb("evidence").notNull().default([]),
+  confidence: jsonb("confidence").notNull().default({}),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("signals_user_key").on(t.userId, t.signalKey),
+  index("signals_user_time_idx").on(t.userId, t.detectedAt),
+  index("signals_product_time_idx").on(t.productId, t.detectedAt),
+  check(
+    "signals_type_check",
+    sql`${t.type} in ('COMPETITION_DROP', 'COMPETITION_SPIKE', 'SUPPLIER_PRICE_DROP', 'SUPPLIER_PRICE_INCREASE', 'MARGIN_EXPANSION', 'MARGIN_COMPRESSION', 'PRICE_ANOMALY', 'MATCH_CONFIDENCE_DROP', 'SEASONAL_WINDOW_OPENING', 'SEASONAL_WINDOW_CLOSING')`,
+  ),
+  check("signals_severity_check", sql`${t.severity} in ('positive', 'info', 'warning', 'critical')`),
+]);
+
+// ---------------------------------------------------------------------------
 // eBay Marketplace Account Deletion notifications (compliance)
 // ---------------------------------------------------------------------------
 

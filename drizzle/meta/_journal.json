@@ -36,6 +36,13 @@
       "when": 1791135672720,
       "tag": "0004_ebay_seller_ids_and_deletion_log",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791215945246,
+      "tag": "0005_intelligence_observations_and_signals",
+      "breakpoints": true
     }
   ]
 }

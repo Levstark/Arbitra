@@ -6,6 +6,8 @@ import { recordUsage } from "@/lib/security/rate-limit";
 import { enforceAnalysisQuota } from "./analysis-service";
 import { prefilter, soldInPeriod, type ScanFilters } from "./opportunity-service";
 import { getUserContext, providersFor } from "./settings-service";
+import { insertListingSnapshots, upsertListings } from "./listing-repository";
+import { recordSellerObservation } from "./intelligence/observation-service";
 
 /**
  * Seller research: a seller's active listings with whatever sold data the
@@ -64,8 +66,28 @@ export async function analyseSeller(userId: string, input: { seller: string; key
     };
   });
 
-  // Matched researched products: this seller's listings that matched products you analysed.
   const db = await getDb();
+  // Commerce Intelligence: keep what we saw (shared listing cache + one seller observation for this
+  // user) so Seller Intelligence can show activity over time. Best-effort — never breaks research.
+  try {
+    if (res.seller?.username && listings.length) {
+      const ids = await upsertListings(db, listings);
+      await insertListingSnapshots(db, listings, ids);
+      await recordSellerObservation(db, {
+        userId,
+        marketplace: ctx.settings.ebayMarketplace,
+        username: res.seller.username,
+        feedbackScore: res.seller.feedbackScore ?? null,
+        feedbackPercentage: res.seller.feedbackPercentage ?? null,
+        listings,
+        source: listings[0].source,
+      });
+    }
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "seller-observation-failed", error: err instanceof Error ? err.message : String(err) }));
+  }
+
+  // Matched researched products: this seller's listings that matched products you analysed.
   const ids = listings.map((l) => l.listingId);
   let researched = 0;
   if (ids.length) {
