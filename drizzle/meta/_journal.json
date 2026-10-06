@@ -57,6 +57,13 @@
       "when": 1791239497885,
       "tag": "0007_browser_companion",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1791298793334,
+      "tag": "0008_ai_analyst",
+      "breakpoints": true
     }
   ]
 }

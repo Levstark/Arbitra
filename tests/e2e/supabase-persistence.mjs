@@ -198,6 +198,22 @@ if (PHASE === "setup") {
     await page.locator('[data-testid="capture-detail"]').waitFor({ timeout: 20000 });
   });
 
+  await step("AI analyst: grounded answer + conversation persist in Supabase", async () => {
+    if (!state.captureProductId) throw new Error("setup did not record a capture product");
+    const r = await apiJson("/api/analyst/ask", "POST", { question: "Should I sell this product?", productIds: [state.captureProductId] });
+    if (r.status !== 200) throw new Error(`ask → ${r.status}`);
+    const a = r.json.answer;
+    if (a.products[0]?.productId !== state.captureProductId) throw new Error("analyst answered about the wrong product");
+    if (!a.verdict || !a.evidence.some((e) => e.provenance === "IMPORTED" && e.kind === "research")) throw new Error("answer missing verdict or IMPORTED research evidence");
+    if (!a.evidence.every((e) => (e.value === null) === (e.provenance === "UNAVAILABLE"))) throw new Error("evidence provenance inconsistent");
+    state.analystConversationId = r.json.conversationId;
+    state.analystVerdict = a.verdict.code;
+    const f = await apiJson("/api/analyst/ask", "POST", { question: "What evidence would change your mind?", conversationId: state.analystConversationId });
+    if (f.status !== 200 || f.json.answer.products[0]?.productId !== state.captureProductId) throw new Error("follow-up lost the conversation context");
+    await page.goto(`${BASE}/analyst?c=${state.analystConversationId}`);
+    await page.locator("[data-testid=analyst-turn]").nth(1).waitFor({ timeout: 20000 });
+  });
+
   await context.storageState({ path: A_SESSION });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await context.close();
@@ -255,6 +271,17 @@ if (PHASE === "verify") {
     if (rv.status !== 200) throw new Error(`revoke → ${rv.status}`);
     const s2 = await apiJson("/api/companion/session", "GET", null, { authorization: `Bearer ${state.companionToken}` });
     if (s2.status !== 401) throw new Error(`revoked token → ${s2.status}`);
+  });
+
+  await step("AI analyst conversation survives restart (structured turns, evidence ids, verdict)", async () => {
+    if (!state.analystConversationId) throw new Error("setup did not record an analyst conversation");
+    const c = await apiJson(`/api/analyst/conversations/${state.analystConversationId}`);
+    if (c.status !== 200) throw new Error(`conversation → ${c.status}`);
+    const msgs = c.json.messages;
+    const first = msgs.find((m) => m.role === "analyst");
+    if (msgs.length < 4 || !first || first.verdict !== state.analystVerdict || !first.evidenceIds.length || first.confidenceScore === null) throw new Error("stored turns incomplete");
+    await page.goto(`${BASE}/analyst?c=${state.analystConversationId}`);
+    await page.locator("[data-testid=analyst-turn]").nth(1).waitFor({ timeout: 20000 });
   });
 
   await step("sign out ends the session", async () => {
@@ -373,6 +400,26 @@ if (PHASE === "isolation") {
       const c = await apiJson("/api/companion/capture", "POST", manualCapture("B tries A's product", { options: { productId: state.companionProductId } }));
       if (c.status !== 404) throw new Error(`B capture linked to A's product → ${c.status}`);
     }
+  });
+
+  await step("B can't see A's analyst conversations or products through the analyst", async () => {
+    if (state.analystConversationId) {
+      const c = await apiJson(`/api/analyst/conversations/${state.analystConversationId}`);
+      if (c.status !== 404) throw new Error(`A's conversation → ${c.status}`);
+      const list = await apiJson("/api/analyst/conversations");
+      if (list.status !== 200 || list.json.conversations.some((x) => x.id === state.analystConversationId)) throw new Error("A's conversation listed for B");
+      const cont = await apiJson("/api/analyst/ask", "POST", { question: "Why?", conversationId: state.analystConversationId });
+      if (cont.status !== 404) throw new Error(`B continuing A's conversation → ${cont.status}`);
+      const del = await apiJson(`/api/analyst/conversations/${state.analystConversationId}`, "DELETE");
+      if (del.status !== 404) throw new Error(`B deleting A's conversation → ${del.status}`);
+      const r = await page.goto(`${BASE}/analyst?c=${state.analystConversationId}`);
+      if (r?.status() !== 200 || (await page.locator("[data-testid=analyst-turn]").count()) !== 0) throw new Error("A's turns rendered for B");
+    }
+    const pinned = await apiJson("/api/analyst/ask", "POST", { question: "Should I sell this product?", productIds: [state.captureProductId, id].filter(Boolean) });
+    if (pinned.status !== 200 || pinned.json.answer.products.length || !pinned.json.plan.needs.product) throw new Error("A's product ids were accepted for B");
+    const top = await apiJson("/api/analyst/ask", "POST", { question: "Find my strongest current opportunities." });
+    const blob = JSON.stringify(top.json);
+    for (const x of [id, state.captureProductId, state.companionProductId].filter(Boolean)) if (blob.includes(x)) throw new Error(`A's product ${x} leaked into B's analyst answer`);
   });
 
   await step("B's settings are B's own (defaults)", async () => {

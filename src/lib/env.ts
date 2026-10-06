@@ -65,6 +65,11 @@ const schema = z.object({
   // AI (optional)
   ANTHROPIC_API_KEY: z.string().optional(),
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
+  // AI Analyst narrative provider (optional; the analyst is complete without one).
+  // "none" = deterministic engine only. "ollama" = a free local model on this machine.
+  ANALYST_LLM_PROVIDER: z.enum(["none", "ollama"]).default("none"),
+  OLLAMA_URL: z.string().default("http://127.0.0.1:11434"),
+  OLLAMA_MODEL: z.string().default("llama3.1"),
 
   // Abuse controls
   RATE_LIMIT_ANALYSES_PER_HOUR: z.coerce.number().int().positive().default(60),

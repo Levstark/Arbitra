@@ -858,6 +858,51 @@ export const usageEvents = pgTable("usage_events", {
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [index("usage_user_kind_time_idx").on(t.userId, t.kind, t.createdAt)]);
 
+// ---------------------------------------------------------------------------
+// AI Analyst conversations (Phase 6)
+// ---------------------------------------------------------------------------
+
+/** One analyst conversation per thread, owned by a user. */
+export const analystConversations = pgTable("analyst_conversations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  mode: text("mode").notNull().default("AUTO"),
+  messageCount: integer("message_count").notNull().default(0),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [index("analyst_conversations_user_updated_idx").on(t.userId, t.updatedAt)]);
+
+/**
+ * Messages: the user's question, or the analyst's answer stored as a STRUCTURED, user-visible
+ * summary (verdict, statements, evidence references with provenance, confidence factors).
+ * No hidden chain-of-thought is generated or stored.
+ */
+export const analystMessages = pgTable("analyst_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  conversationId: uuid("conversation_id").notNull().references(() => analystConversations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  /** The question text (user) or the answer headline (analyst). */
+  content: text("content").notNull(),
+  intent: text("intent"),
+  mode: text("mode"),
+  answer: jsonb("answer"),
+  verdict: text("verdict"),
+  confidenceScore: integer("confidence_score"),
+  confidenceLevel: text("confidence_level"),
+  productIds: jsonb("product_ids").notNull().default([]),
+  sellerKeys: jsonb("seller_keys").notNull().default([]),
+  evidenceIds: jsonb("evidence_ids").notNull().default([]),
+  provider: text("provider"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("analyst_messages_conversation_idx").on(t.conversationId, t.createdAt),
+  index("analyst_messages_user_time_idx").on(t.userId, t.createdAt),
+  check("analyst_messages_role_check", sql`${t.role} in ('user', 'analyst')`),
+  check("analyst_messages_confidence_check", sql`${t.confidenceScore} is null or ${t.confidenceScore} between 0 and 100`),
+]);
+
 export type User = typeof users.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type ProductAnalysisRow = typeof productAnalysis.$inferSelect;

@@ -1,6 +1,71 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 6 Oct 2026 (session 10, mobile LAN sign-in bugfix). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 6 Oct 2026 (session 11, Phase 6 AI Analyst). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 11 — Phase 6: AI Analyst (DONE, branch `milestone/ai-analyst`, tag `phase6-ai-analyst`)
+**Base:** `043fc9c` (phase5) → fast-forwarded onto the LAN sign-in fix `19e2fb2` (session 10) → Phase 6 commit.
+
+**What it is:** an evidence-grounded commerce analyst at **`/analyst`** (nav "AI Analyst"; "Ask the analyst" button on every product page).
+- It reasons only over the user's own Arbitra data. It is deterministic and needs **no LLM and no paid API**.
+- Every statement cites evidence ids. Every evidence item carries provenance: DIRECTLY OBSERVED / USER SUPPLIED / IMPORTED / OWN STORE VERIFIED DATA / MARKETPLACE API / INFERRED / DEMO / UNAVAILABLE.
+- Unknown facts are stated as UNAVAILABLE and never filled in.
+- **No hidden chain-of-thought is generated or stored.** Only a structured, user-visible reasoning summary (factors + evidence ids) is kept.
+
+- **Pure core (`src/lib/analyst/*`, no I/O, client-safe):**
+  - `types.ts`: modes (AUTO + PRODUCT, SELLER, MARKET, SEASONAL, PROFIT, RISK, LISTING_PSYCHOLOGY, REVIEW, COMPETITOR, OWN_BUSINESS), 30 intents, provenance classes, evidence refs, verdicts, the answer shape.
+  - `provenance.ts`: source → provenance mapping (never upgraded), freshness, formatting, and `EvidencePool` (a null value is always UNAVAILABLE, never 0).
+  - `planner.ts`: rule-based classification; tool routing (`INTENT_TOOLS`, only the relevant tools run); product/ASIN/id/seller/seasonal-event resolution.
+    - Conversation references: "why?", "this product", "the product we analysed yesterday" (across conversations, 14 days), "the seller I compared earlier" (asks which one if several were compared), "my Halloween products".
+    - Follow-ups continue the current subject, but a newly named unknown product is never replaced by the previous one.
+    - `detectFactRequests` feeds the guards: exact sales, forecasts, competitor private data, review→sales, Trends→sales, Amazon "bought" volume, sold prices, live data, search volume.
+  - `dossier.ts`: ProductDossier (the case file) → citable evidence with provenance.
+    - Scores and calculations are INFERRED. Research, supplier sheets and Trends are IMPORTED. Captures are DIRECTLY OBSERVED. Seller Hub data is OWN STORE VERIFIED. Asking prices are labelled as asking, never sold.
+  - `cross.ts`: 16 cross-analyses, e.g. Demand×Competition, Demand×Margin, Demand×Seasonality, Demand×Reviews, Competition×Seller strength, Supplier×Sale price, Delivery×Trust, Ratings×Recurring complaints, Momentum×Calendar, Own sales×Research, Signals×Opportunity, Price×Delivery, Risk×Profit, Profit×Confidence.
+    - Search interest × store conversion is a **contradiction, never "strong demand"**.
+    - Contradictions are explicit, each with a stated resolution.
+  - `confidence.ts`: analyst confidence, deliberately independent of the opportunity score.
+    - Inputs: source quality, independent sources, observations over time, freshness, own-store verification, imported research, contradictions (−10 each), missing critical data (−5 each), reliance on inference.
+    - Demo data is capped at 35 (LOW). Calendar dates count as reliable and timeless.
+  - `verdict.ts`: STRONG SELL / SELL / WATCH / RESEARCH MORE / AVOID / STRONG AVOID, starting from the Sell/Avoid classification, never one metric.
+    - STRONG SELL needs a SELL classification, opportunity ≥ 75, analyst confidence ≥ 70, sold-data demand, 2+ independent sources and no contradictions or key warnings.
+    - A contradiction caps SELL at WATCH. Confidence < 50 → RESEARCH MORE. Supplier out of stock → WATCH. Demo is never above WATCH.
+    - Upgrade and downgrade conditions are listed ("what would change my mind").
+  - `guards.ts`: `answerFactRequests` answers only from evidence or says UNAVAILABLE (e.g. "1K+ bought in past month" is quoted as text, never a number). `ungroundedNumbers` lists numbers that don't appear in the grounded sources.
+  - `case.ts` / `compose*.ts`: the deterministic answer writer (VERDICT / WHY / EVIDENCE / CONFIDENCE / RISKS / OPPORTUNITY / MISSING DATA / NEXT BEST ACTION when a decision is involved, a headline + list/table otherwise). `finalize` drops unknown ids and marks inferred-only statements. `answer.demo` = all / some / none.
+  - `provider.ts`: language-provider interface.
+    - Default `DETERMINISTIC_PROVIDER` (no narrative).
+    - `acceptNarrative` rejects model text with numbers not in the grounded answer, or with forbidden claims ("guaranteed", "risk-free", "official API data").
+- **Server (`src/lib/services/analyst/*`):**
+  - `dossier-service.ts`: `buildDossiers` **reuses** analyseOpportunity (scores, classification, seasonal, product checks), Profit Intelligence, explainScoreChange and the evidence loaders, plus the own Seller Hub listing linked by product id / custom label. Shaping only — no business logic duplicated.
+  - `tools.ts`: the 19 tools (getProductIntelligence, compareProducts, getSellerIntelligence, compareSellers, getMarketPulse, getSeasonalOpportunities, getProfitAnalysis, getProductRisks, getReviewIntelligence, getListingPsychology, getCreativeRecommendations, getOwnBusinessPerformance, getHistoricalChanges, getBrowserEvidence, getImportedEvidence, getWatchlist, searchProducts, searchSellers, getSignals).
+    - `gatherAnalystData` runs only the plan's tools and records timings. Portfolio questions read the 60 most recent products.
+    - Listing psychology uses the user's Seller Hub title when linked (OWN STORE VERIFIED). Otherwise it uses the listing generated from product facts, and says so.
+  - `engine.ts`: `askAnalyst`: validate → own-conversation check → catalogue → plan → tools → compose → optional narrative → `saveExchange`.
+  - `conversation-service.ts`: per-user conversations; turns used as references; question → answer order kept.
+  - `providers.ts`: `ANALYST_LLM_PROVIDER` = `none` (default) | `ollama` (free local model, `OLLAMA_URL`/`OLLAMA_MODEL`, localhost only). The narrative is still validated.
+  - `intelligence/analyst-service.ts`: `sellerSeries` is now exported (used for "sellers getting stronger").
+- **API (session-auth'd, per-user, rate limited):**
+  - `POST /api/analyst/ask` `{ question, mode?, conversationId?, productIds?, sellerKeys? }` → `{ conversationId, messageId, answer, plan }`.
+  - `GET /api/analyst/conversations`, `GET/DELETE /api/analyst/conversations/:id` (another user's id → 404).
+  - `GET/POST /api/analyst` keeps the 8 original tools and adds the new ones (a name in both resolves to the original).
+- **Database — migration `0008_ai_analyst.sql`, APPLIED to Supabase (9 migrations):**
+  - `analyst_conversations`: title, mode, message count.
+  - `analyst_messages`: role user|analyst, content, intent, mode, structured `answer` jsonb, verdict, confidence score/level at the time, product_ids, seller_keys, evidence_ids, provider.
+  - RLS on both: owner-select policy; anon has nothing; authenticated has SELECT only.
+  - Verified with real role + JWT claims: B sees 0 of A's rows, A sees only their own. Advisors: nothing new.
+- **UI (`src/components/analyst/*`):**
+  - `analyst-workspace.tsx`: conversations, mode picker, examples, question box, follow-up chips, delete.
+  - `answer-view.tsx`:
+    - Verdict badge with "Holding it back".
+    - Numbered citations → evidence cards (source, field/value, provenance badge, freshness, record confidence, Inspect link). INFERRED items are dashed.
+    - Contradictions box, "Not available — Arbitra won't guess", confidence factors, cross-analysis, "How Arbitra reached this", tools used.
+- **Tests:**
+  - New unit/integration tests: `analyst-planner` (56), `analyst-core` (29), `analyst-db` (27 — PGlite end to end incl. adversarial questions, persistence, references, route auth, isolation), `analyst-render` (3).
+  - Totals: **556 in the cloud copy; 557 on the Mac** (plus `zz-dbg`).
+  - `ui-flow.mjs`: **80/80**, no browser problems. 9 analyst steps: page, portfolio, product page → verdict/confidence/evidence cards, follow-up + reload, sales-figure refusal, SEASONAL mode, tools API + a second user gets 404, mobile overflow, sidebar.
+  - Supabase e2e: **setup 11/11, verify 9/9, isolation 11/11** (conversation persists across restart; B gets 404 on A's conversation, can't continue or delete it, A's product ids are ignored, nothing of A's leaks into B's answers).
+  - typecheck, lint and build pass (cloud + Cowork VM). Secret scan clean.
+- **Not started (by instruction):** JARVIS redesign, deployment, PostHog, Inngest automation, paid AI providers. Phase 7 (multi-agent orchestration) builds on these analyst modules next.
 
 ### Session 10 — Bugfix: sign-in from a phone on the LAN (DONE, branch `bugfix/mobile-lan-auth` from `043fc9c`)
 **Symptom:** on an iPhone opening the Mac's dev server at its LAN address (`http://192.168.x.y:3000`), pages rendered but Supabase sign-in failed. The same account worked on the Mac at `localhost`.
@@ -35,8 +100,7 @@ Last updated 6 Oct 2026 (session 10, mobile LAN sign-in bugfix). **Don't restart
   - If the Mac's address changes (a new Wi-Fi network), restart `npm run dev`. The allow-list is computed at start-up.
   - **Sign-up confirmation emails** opened on the phone: Supabase only redirects to allow-listed URLs. Otherwise it falls back to the Site URL (`localhost`), which the phone can't open.
   - To confirm accounts from the phone, add `http://<Mac LAN IP>:3000/**` under Supabase → Authentication → URL Configuration → Redirect URLs. This is a dashboard setting, not changed here. Password sign-in doesn't need it.
-- **Phase 6 (AI Analyst):** in progress on `milestone/ai-analyst`, nothing committed yet.
-  - Its work-in-progress analyst core is archived in `_transfer/phase6-wip.tgz` (git-ignored). It continues after this fix.
+- **Phase 6 (AI Analyst):** was in progress when this fix was made; completed in session 11, above. The work-in-progress archive `_transfer/phase6-wip.tgz` is no longer needed and is safe to delete.
 
 ### Session 9 — Browser Companion (DONE, branch `milestone/browser-companion` from `078ba00`, tag `phase5-browser-companion`)
 **What it is:** a user-initiated, browser-assisted research workflow. The user clicks the Arbitra button on a page they're viewing, reviews and edits what was detected, and sends ONE capture to their own Arbitra.
@@ -628,6 +692,7 @@ None are needed for local demo use. See `.env.example` for the full annotated li
   - AI: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`).
   - Other: `DATA_MODE` (auto/demo/live), `ALLOW_DEMO_DATA`, `RATE_LIMIT_ANALYSES_PER_HOUR`, `RATE_LIMIT_SCANS_PER_HOUR`.
   - Dev only: `DEV_ALLOWED_ORIGINS`, extra hostnames that may open `npm run dev` (this Mac's own LAN address is allowed automatically; see session 10).
+  - AI Analyst narrative (optional): `ANALYST_LLM_PROVIDER` (`none` default | `ollama`), `OLLAMA_URL` (default `http://127.0.0.1:11434`, localhost only), `OLLAMA_MODEL` (default `llama3.1`). The analyst is complete without any of them.
 
 ---
 

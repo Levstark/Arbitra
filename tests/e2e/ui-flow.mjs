@@ -628,12 +628,111 @@ await step("companion: a revoked token is rejected", async () => {
   if (r.status() !== 401) throw new Error(`revoked token → ${r.status()}`);
 });
 
+// ---------------------------------------------------------------------------
+// AI Analyst (Phase 6)
+// ---------------------------------------------------------------------------
+
+const lastAnswer = () => page.locator("[data-testid=analyst-answer]").last();
+async function askAnalystUI(q, turnsBefore) {
+  await page.fill("[data-testid=analyst-input]", q);
+  await page.click("[data-testid=analyst-submit]");
+  await page.waitForFunction((n) => document.querySelectorAll("[data-testid=analyst-answer]").length > n, turnsBefore, { timeout: 60000 });
+  await page.waitForLoadState("networkidle").catch(() => {});
+}
+let analystConversation = "";
+
+await step("analyst: page shows modes, examples and the question box", async () => {
+  await page.goto(`${BASE}/analyst`);
+  await page.locator("main h1", { hasText: "AI Analyst" }).waitFor({ timeout: 20000 });
+  const modes = await page.locator("[data-testid=analyst-mode] option").count();
+  if (modes !== 11) throw new Error(`expected 11 modes, got ${modes}`);
+  if ((await page.locator("[data-testid=analyst-examples] button").count()) < 4) throw new Error("no example questions");
+  await assertCleanText("analyst");
+  await shot("analyst-empty");
+});
+
+await step("analyst: portfolio question answers from the user's own products with provenance", async () => {
+  await askAnalystUI("What should I sell this month?", 0);
+  const a = lastAnswer();
+  if ((await a.getAttribute("data-intent")) !== "TOP_OPPORTUNITIES") throw new Error(`intent ${await a.getAttribute("data-intent")}`);
+  await page.waitForURL(/\/analyst\?c=/, { timeout: 20000 });
+  analystConversation = new URL(page.url()).searchParams.get("c") ?? "";
+  if (!analystConversation) throw new Error("conversation not stored");
+  await assertCleanText("analyst answer");
+  await shot("analyst-portfolio");
+});
+
+await step("analyst: product question from the product page — verdict, confidence factors, evidence cards", async () => {
+  await page.goto(productUrl);
+  await page.locator("[data-testid=ask-analyst]").click();
+  await page.waitForURL(/\/analyst\?product=/, { timeout: 20000 });
+  await page.locator("[data-testid=analyst-context-product]").waitFor({ timeout: 20000 });
+  await askAnalystUI("Should I sell this product?", 0);
+  const a = lastAnswer();
+  await a.locator("[data-testid=analyst-verdict]").waitFor({ timeout: 10000 });
+  const verdict = (await a.locator("[data-testid=analyst-verdict]").innerText()).trim();
+  if (!["STRONG SELL", "SELL", "WATCH", "RESEARCH MORE", "AVOID", "STRONG AVOID"].includes(verdict)) throw new Error(`verdict ${verdict}`);
+  // demo product: never a real SELL, and its evidence is labelled DEMO DATA
+  if (["SELL", "STRONG SELL"].includes(verdict)) throw new Error("demo data produced a SELL verdict");
+  await a.locator("[data-testid=analyst-evidence] summary").click().catch(() => {});
+  const cards = a.locator("[data-testid=evidence-card]");
+  if ((await cards.count()) < 3) throw new Error("too few evidence cards");
+  const provs = await cards.evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute("data-provenance")))]);
+  if (!provs.includes("DEMO") && !provs.includes("INFERRED")) throw new Error(`provenance ${provs}`);
+  await a.locator("[data-testid=analyst-confidence-details] summary").click();
+  if (!/Starting point/.test(await a.locator("[data-testid=analyst-confidence-details]").innerText())) throw new Error("confidence factors not shown");
+  await assertCleanText("analyst product answer");
+  await shot("analyst-product");
+});
+
+await step("analyst: follow-up keeps context and the conversation survives a reload", async () => {
+  await askAnalystUI("Why?", 1);
+  const why = lastAnswer();
+  if ((await why.getAttribute("data-intent")) !== "EXPLAIN_VERDICT") throw new Error(`intent ${await why.getAttribute("data-intent")}`);
+  await page.reload();
+  await page.locator("[data-testid=analyst-turn]").nth(1).waitFor({ timeout: 20000 });
+  if ((await page.locator("[data-testid=analyst-turn]").count()) !== 2) throw new Error("turns not restored after reload");
+});
+
+await step("analyst: refuses to invent sales figures (UNAVAILABLE, no numbers made up)", async () => {
+  const before = await page.locator("[data-testid=analyst-answer]").count();
+  await askAnalystUI("Exactly how many units did this sell on Amazon last month?", before);
+  const u = lastAnswer().locator("[data-testid=analyst-unavailable]");
+  await u.waitFor({ timeout: 10000 });
+  if (!/never|unavailable|UNAVAILABLE/.test(await u.innerText())) throw new Error("no unavailable statement");
+});
+
+await step("analyst: SEASONAL ANALYST mode answers with timing, not demand", async () => {
+  await page.goto(`${BASE}/analyst`);
+  await page.selectOption("[data-testid=analyst-mode]", "SEASONAL");
+  await askAnalystUI("What should I prepare for next?", 0);
+  const a = lastAnswer();
+  if ((await a.getAttribute("data-intent")) !== "SEASONAL") throw new Error(`intent ${await a.getAttribute("data-intent")}`);
+  if (!/timing, not demand/i.test(await a.innerText())) throw new Error("seasonal caveat missing");
+});
+
+await step("analyst: tools API + another user can't read this conversation", async () => {
+  const r = await page.request.post(`${BASE}/api/analyst`, { data: { tool: "getSeasonalOpportunities", input: { view: "NEXT_60" } } });
+  if (!r.ok()) throw new Error(`tool HTTP ${r.status()}`);
+  const body = await r.json();
+  if (!Array.isArray(body.data?.windows) || !Array.isArray(body.evidence)) throw new Error("unexpected tool payload");
+  const other = await pwRequest.newContext({ baseURL: BASE });
+  const su = await other.post(`${BASE}/api/auth/signup`, { data: { email: `e2e-other-${Date.now()}@example.com`, password: "correct-horse-battery" } });
+  if (!su.ok()) throw new Error(`second signup HTTP ${su.status()}`);
+  const peek = await other.get(`${BASE}/api/analyst/conversations/${analystConversation}`);
+  const list = await (await other.get(`${BASE}/api/analyst/conversations`)).json();
+  await other.dispose();
+  if (peek.status() !== 404) throw new Error(`other user got ${peek.status()}`);
+  if (list.conversations.some((c) => c.id === analystConversation)) throw new Error("conversation leaked into another user's list");
+});
+
 const PAGES = [
   ["/dashboard", "Dashboard"],
   ["/analyse", "Analyse Product"],
   ["/scanner", "Scanner"],
   ["/competitors", "Competitors"],
   ["/pulse", "Market Pulse"],
+  ["/analyst", "AI Analyst"],
   ["/data", "Data Inbox"],
   ["/companion", "Browser Companion"],
   ["/sellers", "Seller Intelligence"],
@@ -684,6 +783,15 @@ await step("mobile product page has no horizontal overflow", async () => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 2) throw new Error(`horizontal overflow of ${overflow}px at 390px`);
   await shot("mobile-product");
+});
+
+await step("mobile analyst conversation has no horizontal overflow", async () => {
+  await page.goto(`${BASE}/analyst?c=${analystConversation}`);
+  await page.locator("[data-testid=analyst-turn]").first().waitFor({ timeout: 20000 });
+  await page.waitForLoadState("networkidle").catch(() => {});
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 2) throw new Error(`horizontal overflow of ${overflow}px at 390px`);
+  await shot("mobile-analyst");
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 

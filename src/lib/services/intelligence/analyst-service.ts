@@ -81,7 +81,7 @@ export function describeAnalystTools() {
   return ANALYST_TOOL_NAMES.map((name) => ({ name, description: ANALYST_TOOLS[name].description, inputSchema: z.toJSONSchema(ANALYST_TOOLS[name].input) }));
 }
 
-async function sellerSeries(userId: string): Promise<SellerSeries[]> {
+export async function sellerSeries(userId: string): Promise<SellerSeries[]> {
   const db = await getDb();
   const obs = await db
     .select({ sellerUuid: schema.sellerObservations.sellerUuid, observedAt: schema.sellerObservations.observedAt, feedbackScore: schema.sellerObservations.feedbackScore, activeListingsSeen: schema.sellerObservations.activeListingsSeen, isDemo: schema.sellerObservations.isDemo })
