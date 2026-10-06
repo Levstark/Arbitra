@@ -1,6 +1,42 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 6 Oct 2026 (session 9, Browser Companion milestone). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 6 Oct 2026 (session 10, mobile LAN sign-in bugfix). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 10 — Bugfix: sign-in from a phone on the LAN (DONE, branch `bugfix/mobile-lan-auth` from `043fc9c`)
+**Symptom:** on an iPhone opening the Mac's dev server at its LAN address (`http://192.168.x.y:3000`), pages rendered but Supabase sign-in failed. The same account worked on the Mac at `localhost`.
+- **Root cause (reproduced with a before/after test):**
+  - Next.js 16's dev server only accepts its HMR websocket (`/_next/hmr`) from `localhost`.
+  - From any other host the HTML loads but the client **never hydrates**.
+  - Supabase sign-in runs in the browser (`auth-form.tsx` → `signInWithPassword`), so nothing happened.
+  - Worse: the form fell back to a native GET submit, which put the **email and password into the URL** and the dev log.
+- **Not the cause:** cookies, the proxy, the auth callback and env URLs were all fine.
+  - `@supabase/ssr` 0.12 cookies are path `/`, SameSite Lax, not Secure, host-only. They work over `http://<lan-ip>`.
+  - `src/proxy.ts` reads the session on any host.
+  - `/auth/callback` is unaffected.
+  - There are no hard-coded localhost URLs in the auth flow.
+  - `next start` (production) never had the restriction.
+- **Fix:**
+  1. `next.config.ts` sets `allowedDevOrigins: lanDevOrigins()`, from `src/lib/security/dev-origins.ts`.
+     - It allows only **this machine's own private (RFC 1918) IPv4 addresses**, its own `.local` name, and hostnames listed in the optional `DEV_ALLOWED_ORIGINS`.
+     - No wildcards and no public addresses. It's dev-only.
+     - Every other origin is still refused, which is tested.
+  2. The sign-in/up form has `method="post"`. If JavaScript hasn't loaded, a native submit never puts credentials in a URL or server log.
+  - Auth logic, cookies, RLS and Supabase settings are unchanged.
+- **Tests:**
+  - `tests/unit/dev-origins.test.ts` (4 tests). Totals: 442 in the cloud copy; 443 on the Mac.
+  - New `tests/e2e/lan-login.mjs`, run against **`next dev`**:
+    - Covers localhost and LAN-host sign-in, the session cookie, the server reading the session after reload, the password never appearing in a URL, the no-JS POST, LAN HMR accepted, and an unlisted host refused.
+    - Cloud (local auth, mapped host `arbitra-lan.test`): 14/14.
+    - Same run without the fix: the 5 LAN steps fail, as expected.
+    - Cowork VM (**real Supabase auth**, the VM's real private IP `172.16.10.3` detected automatically): 13/13.
+  - `ui-flow.mjs`: 71/71. Supabase e2e: setup 10/10, verify 8/8, isolation 10/10. typecheck, lint and build pass.
+  - Harness note: export `e2e-env.sh` **before** `with-server.sh`, so the server also gets `ALLOW_DEMO_DATA`. Without it, "analyse" returns 503.
+- **On the iPhone:** restart `npm run dev` on the Mac, then open `http://<Mac LAN IP>:3000` (shown as "Network:" in the terminal).
+  - If the Mac's address changes (a new Wi-Fi network), restart `npm run dev`. The allow-list is computed at start-up.
+  - **Sign-up confirmation emails** opened on the phone: Supabase only redirects to allow-listed URLs. Otherwise it falls back to the Site URL (`localhost`), which the phone can't open.
+  - To confirm accounts from the phone, add `http://<Mac LAN IP>:3000/**` under Supabase → Authentication → URL Configuration → Redirect URLs. This is a dashboard setting, not changed here. Password sign-in doesn't need it.
+- **Phase 6 (AI Analyst):** in progress on `milestone/ai-analyst`, nothing committed yet.
+  - Its work-in-progress analyst core is archived in `_transfer/phase6-wip.tgz` (git-ignored). It continues after this fix.
 
 ### Session 9 — Browser Companion (DONE, branch `milestone/browser-companion` from `078ba00`, tag `phase5-browser-companion`)
 **What it is:** a user-initiated, browser-assisted research workflow. The user clicks the Arbitra button on a page they're viewing, reviews and edits what was detected, and sends ONE capture to their own Arbitra.
@@ -591,6 +627,7 @@ None are needed for local demo use. See `.env.example` for the full annotated li
   - Inngest: `JOB_RUNNER=inngest`, `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`.
   - AI: `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`).
   - Other: `DATA_MODE` (auto/demo/live), `ALLOW_DEMO_DATA`, `RATE_LIMIT_ANALYSES_PER_HOUR`, `RATE_LIMIT_SCANS_PER_HOUR`.
+  - Dev only: `DEV_ALLOWED_ORIGINS`, extra hostnames that may open `npm run dev` (this Mac's own LAN address is allowed automatically; see session 10).
 
 ---
 

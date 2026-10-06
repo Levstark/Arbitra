@@ -68,7 +68,8 @@ export function AuthForm({ mode, authMode }: { mode: "login" | "signup"; authMod
         <CardDescription>{mode === "login" ? "Welcome back." : "Start researching products in under a minute."}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={onSubmit} className="space-y-4">
+        {/* method="post": if the page's JavaScript hasn't loaded, a native submit must never put the password in the URL or server logs. */}
+        <form onSubmit={onSubmit} method="post" className="space-y-4">
           {mode === "signup" ? (
             <div className="space-y-1.5">
               <Label htmlFor="displayName">Name (optional)</Label>
