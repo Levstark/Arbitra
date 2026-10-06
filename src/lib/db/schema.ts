@@ -903,6 +903,75 @@ export const analystMessages = pgTable("analyst_messages", {
   check("analyst_messages_confidence_check", sql`${t.confidenceScore} is null or ${t.confidenceScore} between 0 and 100`),
 ]);
 
+// ---------------------------------------------------------------------------
+// Multi-agent intelligence (Phase 7)
+// ---------------------------------------------------------------------------
+
+/**
+ * One ARBITRA CORE run: the objective, the agents selected/skipped, the Evidence Auditor's
+ * report, disagreements and the final verdict — stored as a STRUCTURED summary (no hidden
+ * chain-of-thought is generated or stored). Owned by one user; RLS lets a signed-in user read
+ * only their own runs.
+ */
+export const agentRuns = pgTable("agent_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  objective: text("objective").notNull(),
+  intent: text("intent"),
+  status: text("status").notNull(),
+  verdict: text("verdict"),
+  verdictLabel: text("verdict_label"),
+  headline: text("headline").notNull(),
+  confidenceScore: integer("confidence_score"),
+  confidenceLevel: text("confidence_level"),
+  auditStatus: text("audit_status"),
+  agentsInvoked: integer("agents_invoked").notNull().default(0),
+  agentsFailed: integer("agents_failed").notNull().default(0),
+  disagreements: integer("disagreements").notNull().default(0),
+  productIds: jsonb("product_ids").notNull().default([]),
+  sellerKeys: jsonb("seller_keys").notNull().default([]),
+  /** The AI Analyst conversation this run was started from (optional, same owner). */
+  analystConversationId: uuid("analyst_conversation_id").references(() => analystConversations.id, { onDelete: "set null" }),
+  provider: text("provider"),
+  result: jsonb("result").notNull(),
+  startedAt: ts("started_at").notNull(),
+  finishedAt: ts("finished_at").notNull(),
+  durationMs: integer("duration_ms").notNull().default(0),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("agent_runs_user_created_idx").on(t.userId, t.createdAt),
+  index("agent_runs_conversation_idx").on(t.analystConversationId),
+  check("agent_runs_status_check", sql`${t.status} in ('completed', 'partial', 'failed')`),
+  check("agent_runs_confidence_check", sql`${t.confidenceScore} is null or ${t.confidenceScore} between 0 and 100`),
+]);
+
+/** One agent actually invoked in a run (agents that were skipped are listed in the run, never stored as results). */
+export const agentResults = pgTable("agent_results", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  runId: uuid("run_id").notNull().references(() => agentRuns.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").notNull(),
+  wave: integer("wave").notNull().default(1),
+  status: text("status").notNull(),
+  verdict: text("verdict"),
+  stance: text("stance"),
+  headline: text("headline").notNull(),
+  confidenceScore: integer("confidence_score"),
+  evidenceIds: jsonb("evidence_ids").notNull().default([]),
+  provenance: jsonb("provenance").notNull().default({}),
+  result: jsonb("result").notNull(),
+  error: text("error"),
+  startedAt: ts("started_at").notNull(),
+  finishedAt: ts("finished_at").notNull(),
+  durationMs: integer("duration_ms").notNull().default(0),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("agent_results_run_role_idx").on(t.runId, t.role),
+  index("agent_results_user_created_idx").on(t.userId, t.createdAt),
+  check("agent_results_status_check", sql`${t.status} in ('completed', 'failed')`),
+  check("agent_results_confidence_check", sql`${t.confidenceScore} is null or ${t.confidenceScore} between 0 and 100`),
+]);
+
 export type User = typeof users.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type ProductAnalysisRow = typeof productAnalysis.$inferSelect;
@@ -910,3 +979,5 @@ export type Scan = typeof scans.$inferSelect;
 export type ScanResultRow = typeof scanResults.$inferSelect;
 export type AlertRow = typeof alerts.$inferSelect;
 export type WatchlistRow = typeof watchlists.$inferSelect;
+export type AgentRunRow = typeof agentRuns.$inferSelect;
+export type AgentResultRow = typeof agentResults.$inferSelect;

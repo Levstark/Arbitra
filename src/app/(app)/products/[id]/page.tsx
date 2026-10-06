@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, History, Sparkles } from "lucide-react";
+import { ArrowLeft, History, Sparkles, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/session";
 import { getProductDetail } from "@/lib/services/analysis-service";
@@ -62,6 +62,11 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           <Button asChild variant="outline" size="sm">
             <Link href={`/analyst?product=${product.id}`} data-testid="ask-analyst">
               <Sparkles className="size-4" /> Ask the analyst
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/agents?product=${product.id}`} data-testid="run-agents">
+              <Workflow className="size-4" /> Run agents
             </Link>
           </Button>
           <WatchButton productId={product.id} watched={!!detail.watch} />

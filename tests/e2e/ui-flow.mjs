@@ -726,6 +726,76 @@ await step("analyst: tools API + another user can't read this conversation", asy
   if (list.conversations.some((c) => c.id === analystConversation)) throw new Error("conversation leaked into another user's list");
 });
 
+// ---------------------------------------------------------------------------
+// Multi-agent intelligence (Phase 7)
+// ---------------------------------------------------------------------------
+let agentRunId = "";
+
+await step("agents: page explains read-only agents and offers examples", async () => {
+  await page.goto(`${BASE}/agents`);
+  await page.locator("[data-testid=agents-objective]").waitFor({ timeout: 20000 });
+  await page.locator("[data-testid=agents-empty]").waitFor({ timeout: 10000 });
+  if (!/never buy, order, change listings/i.test(await page.locator("[data-testid=agents-form]").innerText())) throw new Error("permission notice missing");
+  await assertCleanText("agents");
+  await shot("agents-empty");
+});
+
+await step("agents: run from the product page — selected agents, statuses, audit and a core verdict", async () => {
+  await page.goto(productUrl);
+  await page.locator("[data-testid=run-agents]").click();
+  await page.waitForURL(/\/agents\?product=/, { timeout: 20000 });
+  await page.locator("[data-testid=agents-context]").waitFor({ timeout: 20000 });
+  await page.click("[data-testid=agents-run]");
+  await page.locator("[data-testid=agent-run]").waitFor({ timeout: 90000 });
+  await page.waitForURL(/\/agents\?run=/, { timeout: 20000 });
+  agentRunId = new URL(page.url()).searchParams.get("run") ?? "";
+  if (!agentRunId) throw new Error("run not stored");
+  const roles = await page.locator("[data-testid=agent-card]").evaluateAll((els) => els.map((e) => e.getAttribute("data-role")));
+  for (const r of ["PRODUCT_HUNTER", "MARKET_ANALYST", "PROFIT_ANALYST", "RISK_ANALYST", "EVIDENCE_AUDITOR"]) if (!roles.includes(r)) throw new Error(`${r} did not run (${roles.join(", ")})`);
+  const skipped = await page.locator("[data-testid=skipped-agents] li").evaluateAll((els) => els.map((e) => e.getAttribute("data-role")));
+  for (const r of skipped) if (roles.includes(r)) throw new Error(`${r} shown as both run and skipped`);
+  if (roles.length + skipped.length !== 12) throw new Error(`agents unaccounted for: ${roles.length} ran + ${skipped.length} skipped`);
+  await page.locator("[data-testid=audit-panel]").waitFor({ timeout: 10000 });
+  const verdict = await page.locator("[data-testid=core-verdict]").getAttribute("data-verdict");
+  if (!verdict) throw new Error("no core verdict");
+  await page.locator("[data-testid=agent-card]").first().locator("summary").click();
+  await page.locator("[data-testid=agent-access]").first().waitFor({ timeout: 5000 });
+  await assertCleanText("agents run");
+  await shot("agents-run");
+});
+
+await step("agents: a run survives a reload; portfolio objective runs in waves", async () => {
+  await page.reload();
+  await page.locator("[data-testid=agent-run]").waitFor({ timeout: 20000 });
+  await page.goto(`${BASE}/agents`);
+  await page.fill("[data-testid=agents-objective]", "What should I sell this month?");
+  await page.click("[data-testid=agents-run]");
+  await page.locator("[data-testid=agent-run]").waitFor({ timeout: 90000 });
+  const lead = await page.locator('[data-testid=agent-card][data-wave="1"]').first().getAttribute("data-role");
+  if (lead !== "PRODUCT_HUNTER") throw new Error(`lead was ${lead}`);
+  // the list refreshes from the server after the run is stored
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=agents-runs] li").length >= 2, null, { timeout: 20000 }).catch(() => {});
+  if ((await page.locator("[data-testid=agents-runs] li").count()) < 2) throw new Error("previous runs not listed");
+  await assertCleanText("agents portfolio");
+  await shot("agents-portfolio");
+});
+
+await step("agents: catalogue lists forbidden actions + another user can't read this run", async () => {
+  const cat = await (await page.request.get(`${BASE}/api/agents`)).json();
+  if (!cat.agents?.some((a) => a.role === "EVIDENCE_AUDITOR")) throw new Error("catalogue missing auditor");
+  if (!cat.forbidden?.some((f) => f.capability === "purchase")) throw new Error("forbidden actions not listed");
+  const other = await pwRequest.newContext({ baseURL: BASE });
+  const su = await other.post(`${BASE}/api/auth/signup`, { data: { email: `e2e-agents-${Date.now()}@example.com`, password: "correct-horse-battery" } });
+  if (!su.ok()) throw new Error(`second signup HTTP ${su.status()}`);
+  const peek = await other.get(`${BASE}/api/agents/runs/${agentRunId}`);
+  const list = await (await other.get(`${BASE}/api/agents/runs`)).json();
+  const del = await other.delete(`${BASE}/api/agents/runs/${agentRunId}`);
+  await other.dispose();
+  if (peek.status() !== 404) throw new Error(`other user got ${peek.status()}`);
+  if (del.status() !== 404) throw new Error(`other user delete got ${del.status()}`);
+  if (list.runs.some((r) => r.id === agentRunId)) throw new Error("run leaked into another user's list");
+});
+
 const PAGES = [
   ["/dashboard", "Dashboard"],
   ["/analyse", "Analyse Product"],
@@ -733,6 +803,7 @@ const PAGES = [
   ["/competitors", "Competitors"],
   ["/pulse", "Market Pulse"],
   ["/analyst", "AI Analyst"],
+  ["/agents", "Multi-Agent"],
   ["/data", "Data Inbox"],
   ["/companion", "Browser Companion"],
   ["/sellers", "Seller Intelligence"],
@@ -792,6 +863,16 @@ await step("mobile analyst conversation has no horizontal overflow", async () =>
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   if (overflow > 2) throw new Error(`horizontal overflow of ${overflow}px at 390px`);
   await shot("mobile-analyst");
+});
+
+await step("mobile multi-agent run has no horizontal overflow", async () => {
+  await page.goto(`${BASE}/agents?run=${agentRunId}`);
+  await page.locator("[data-testid=agent-run]").waitFor({ timeout: 20000 });
+  await page.locator("[data-testid=agent-card]").first().locator("summary").click();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 2) throw new Error(`horizontal overflow of ${overflow}px at 390px`);
+  await shot("mobile-agents");
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 

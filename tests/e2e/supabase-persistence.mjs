@@ -214,6 +214,22 @@ if (PHASE === "setup") {
     await page.locator("[data-testid=analyst-turn]").nth(1).waitFor({ timeout: 20000 });
   });
 
+  await step("multi-agent run: agents, audit and verdict persist in Supabase", async () => {
+    if (!state.captureProductId) throw new Error("setup did not record a capture product");
+    const r = await apiJson("/api/agents/runs", "POST", { objective: "Should I sell this product?", productIds: [state.captureProductId], conversationId: state.analystConversationId ?? null });
+    if (r.status !== 200 || !r.json.runId) throw new Error(`run → ${r.status}`);
+    const res = r.json.result;
+    const roles = res.results.map((x) => x.role);
+    for (const role of ["PRODUCT_HUNTER", "MARKET_ANALYST", "PROFIT_ANALYST", "RISK_ANALYST", "EVIDENCE_AUDITOR"]) if (!roles.includes(role)) throw new Error(`${role} did not run`);
+    if (res.core.subject?.id !== state.captureProductId) throw new Error("run judged the wrong product");
+    if (!res.audit || res.results.length + res.skipped.length !== 12) throw new Error("audit missing or agents unaccounted for");
+    state.agentRunId = r.json.runId;
+    state.agentRunVerdict = res.core.verdict;
+    state.agentRunAgents = res.results.length;
+    await page.goto(`${BASE}/agents?run=${state.agentRunId}`);
+    await page.locator("[data-testid=agent-run]").waitFor({ timeout: 20000 });
+  });
+
   await context.storageState({ path: A_SESSION });
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
   await context.close();
@@ -282,6 +298,18 @@ if (PHASE === "verify") {
     if (msgs.length < 4 || !first || first.verdict !== state.analystVerdict || !first.evidenceIds.length || first.confidenceScore === null) throw new Error("stored turns incomplete");
     await page.goto(`${BASE}/analyst?c=${state.analystConversationId}`);
     await page.locator("[data-testid=analyst-turn]").nth(1).waitFor({ timeout: 20000 });
+  });
+
+  await step("multi-agent run survives restart (agent rows, verdict, conversation link)", async () => {
+    if (!state.agentRunId) throw new Error("setup did not record a multi-agent run");
+    const g = await apiJson(`/api/agents/runs/${state.agentRunId}`);
+    if (g.status !== 200) throw new Error(`run → ${g.status}`);
+    if (g.json.run.verdict !== state.agentRunVerdict || g.json.agents.length !== state.agentRunAgents) throw new Error("stored run incomplete");
+    if (state.analystConversationId && g.json.run.analystConversationId !== state.analystConversationId) throw new Error("conversation link lost");
+    const list = await apiJson("/api/agents/runs");
+    if (!list.json.runs.some((x) => x.id === state.agentRunId)) throw new Error("run missing from list");
+    await page.goto(`${BASE}/agents?run=${state.agentRunId}`);
+    await page.locator("[data-testid=agent-card]").first().waitFor({ timeout: 20000 });
   });
 
   await step("sign out ends the session", async () => {
@@ -420,6 +448,25 @@ if (PHASE === "isolation") {
     const top = await apiJson("/api/analyst/ask", "POST", { question: "Find my strongest current opportunities." });
     const blob = JSON.stringify(top.json);
     for (const x of [id, state.captureProductId, state.companionProductId].filter(Boolean)) if (blob.includes(x)) throw new Error(`A's product ${x} leaked into B's analyst answer`);
+  });
+
+  await step("B can't see, open or delete A's multi-agent runs", async () => {
+    if (state.agentRunId) {
+      const g = await apiJson(`/api/agents/runs/${state.agentRunId}`);
+      if (g.status !== 404) throw new Error(`A's run → ${g.status}`);
+      const list = await apiJson("/api/agents/runs");
+      if (list.status !== 200 || list.json.runs.some((x) => x.id === state.agentRunId)) throw new Error("A's run listed for B");
+      const del = await apiJson(`/api/agents/runs/${state.agentRunId}`, "DELETE");
+      if (del.status !== 404) throw new Error(`B deleting A's run → ${del.status}`);
+      const r = await page.goto(`${BASE}/agents?run=${state.agentRunId}`);
+      if (r?.status() !== 200 || (await page.locator("[data-testid=agent-run]").count()) !== 0) throw new Error("A's run rendered for B");
+    }
+    const pinned = await apiJson("/api/agents/runs", "POST", { objective: "Should I sell this product?", productIds: [state.captureProductId].filter(Boolean) });
+    if (pinned.status !== 200 || pinned.json.result.results.length || !pinned.json.result.plan.needs.product) throw new Error("A's product ids were accepted for B's run");
+    if (state.analystConversationId) {
+      const linked = await apiJson("/api/agents/runs", "POST", { objective: "Run it", conversationId: state.analystConversationId });
+      if (linked.status !== 404) throw new Error(`B linking A's conversation → ${linked.status}`);
+    }
   });
 
   await step("B's settings are B's own (defaults)", async () => {

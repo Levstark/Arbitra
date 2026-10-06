@@ -19,6 +19,7 @@ import {
   Stethoscope,
   Store,
   Users,
+  Workflow,
 } from "lucide-react";
 
 export const NAV = [
@@ -26,6 +27,7 @@ export const NAV = [
   { href: "/analyse", label: "Analyse Product", icon: ScanSearch },
   { href: "/pulse", label: "Market Pulse", icon: Activity },
   { href: "/analyst", label: "AI Analyst", icon: Sparkles },
+  { href: "/agents", label: "Multi-Agent", icon: Workflow },
   { href: "/data", label: "Data Inbox", icon: Inbox },
   { href: "/companion", label: "Browser Companion", icon: MousePointerClick },
   { href: "/scanner", label: "Scanner", icon: Radar },

@@ -39,7 +39,7 @@ export function ProvenanceBadge({ provenance, className }: { provenance: Provena
 
 const LEVEL_TONE = { VERY_HIGH: "good", HIGH: "good", MEDIUM: "ok", LOW: "warn", INSUFFICIENT_DATA: "muted" } as const;
 
-function Cites({ ids, index, prefix }: { ids: string[]; index: Map<string, number>; prefix: string }) {
+export function Cites({ ids, index, prefix }: { ids: string[]; index: Map<string, number>; prefix: string }) {
   if (!ids.length) return null;
   return (
     <span className="ml-1 inline-flex flex-wrap gap-0.5 align-baseline">
@@ -56,7 +56,7 @@ function Cites({ ids, index, prefix }: { ids: string[]; index: Map<string, numbe
   );
 }
 
-function StatementList({ items, index, prefix, testId, icon }: { items: Statement[]; index: Map<string, number>; prefix: string; testId?: string; icon?: React.ReactNode }) {
+export function StatementList({ items, index, prefix, testId, icon }: { items: Statement[]; index: Map<string, number>; prefix: string; testId?: string; icon?: React.ReactNode }) {
   if (!items.length) return null;
   return (
     <ul className="space-y-1.5 text-sm" data-testid={testId}>
@@ -74,7 +74,7 @@ function StatementList({ items, index, prefix, testId, icon }: { items: Statemen
   );
 }
 
-function Section({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "warn" | "bad" | "good" | "muted" }) {
+export function Section({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "warn" | "bad" | "good" | "muted" }) {
   return (
     <section className={cn("space-y-2 rounded-lg border p-3", tone === "warn" && "border-warn/40 bg-warn/5", tone === "bad" && "border-bad/40 bg-bad/5", tone === "good" && "border-good/30 bg-good/5", tone === "muted" && "bg-muted/30")}>
       <h4 className="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">{title}</h4>

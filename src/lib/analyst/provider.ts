@@ -67,12 +67,20 @@ const FORBIDDEN = [
   /\b(official|verified) (ebay|amazon) (api )?data\b/i,
 ];
 
-/** Accept a model narrative only if it is fully grounded in the deterministic answer. */
-export function acceptNarrative(text: string, a: AnalystAnswer): { ok: boolean; reasons: string[] } {
+/** Accept generated text only if every number in it appears in the grounded sources and it makes no forbidden claim. */
+export function acceptGroundedText(text: string, sources: string[]): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
   const t = text.trim();
   if (!t) reasons.push("empty");
   if (t.length > 1500) reasons.push("too long");
+  const bad = ungroundedNumbers(t, sources);
+  if (bad.length) reasons.push(`ungrounded numbers: ${bad.join(", ")}`);
+  for (const re of FORBIDDEN) if (re.test(t)) reasons.push(`forbidden claim: ${re.source}`);
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** Accept a model narrative only if it is fully grounded in the deterministic answer. */
+export function acceptNarrative(text: string, a: AnalystAnswer): { ok: boolean; reasons: string[] } {
   const sources = [
     a.headline,
     ...[...(a.verdict?.reasons ?? []), ...(a.verdict?.blockers ?? []), ...a.why, ...a.risks, ...a.opportunity, ...a.missing, ...a.next, ...a.unavailable].map((s) => s.text),
@@ -80,10 +88,7 @@ export function acceptNarrative(text: string, a: AnalystAnswer): { ok: boolean; 
     a.confidence.summary,
     String(a.confidence.score),
   ];
-  const bad = ungroundedNumbers(t, sources);
-  if (bad.length) reasons.push(`ungrounded numbers: ${bad.join(", ")}`);
-  for (const re of FORBIDDEN) if (re.test(t)) reasons.push(`forbidden claim: ${re.source}`);
-  return { ok: reasons.length === 0, reasons };
+  return acceptGroundedText(text, sources);
 }
 
 /** Optionally attach a validated narrative from a provider; never fails the answer. */

@@ -12,7 +12,7 @@ import type { ProvenanceClass } from "./types";
  * popularity — never copied competitor text, never fake urgency, scarcity, badges or reviews.
  */
 
-function listingIds(l: ListingBrief, pool: EvidencePool, title: string, marketSource: DataSource | null) {
+export function listingIds(l: ListingBrief, pool: EvidencePool, title: string, marketSource: DataSource | null) {
   const k = (x: string) => `l:${l.productId}:${x}`;
   const derived: ProvenanceClass = l.isDemo ? "DEMO" : "INFERRED";
   const base = { subject: title, productId: l.productId, href: `/studio/listing?product=${l.productId}` };

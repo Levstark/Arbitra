@@ -9,7 +9,7 @@ import type { AnswerTable, ProvenanceClass } from "./types";
 
 /** Seller, seller-comparison, seller-vs-you and own-store answers (pure). */
 
-interface SellerIds {
+export interface SellerIds {
   feedback: string | null;
   listings: string;
   strength: string;
@@ -23,7 +23,7 @@ interface SellerIds {
   performance: string;
 }
 
-function sellerEvidence(b: SellerBrief, pool: EvidencePool): SellerIds {
+export function sellerEvidence(b: SellerBrief, pool: EvidencePool): SellerIds {
   const d = b.dossier;
   const k = (x: string) => `s:${d.sellerKey}:${x}`;
   const prov: ProvenanceClass = d.isDemo ? "DEMO" : provenanceForSource(d.identity.source);
