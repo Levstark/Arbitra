@@ -4,8 +4,8 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * ARBITRA design system — "intelligence console".
- * Deep blue-graphite surfaces, hairline borders, one cool CORE accent and a small set of signal
+ * ARBITRA Phase 10 — Intelligence HUD / Visual System V2.
+ * Near-black navy surfaces, precise cyan rims, an electric-blue secondary accent and signal
  * colours that always mean the same thing: good / caution / bad / info, plus provenance colours.
  * Numbers are tabular; labels are small mono capitals. Motion only ever communicates something
  * real (scanning, analysing, agent execution, warnings, confidence changes) and is switched off
@@ -71,7 +71,7 @@
 
 /* Light tokens are kept for completeness; the app ships the dark console. */
 :root {
-  --radius: 0.5rem;
+  --radius: 0.375rem;
   --background: oklch(0.985 0.003 250);
   --foreground: oklch(0.2 0.015 250);
   --card: oklch(1 0 0);
@@ -79,12 +79,14 @@
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.2 0.015 250);
   --primary: oklch(0.52 0.12 225);
-  --primary-foreground: oklch(0.99 0 0);
+  --primary-foreground: #ffffff;
+  --primary-highlight: #087c96;
+  --destructive-foreground: #ffffff;
   --secondary: oklch(0.95 0.006 250);
   --secondary-foreground: oklch(0.25 0.015 250);
   --muted: oklch(0.955 0.005 250);
   --muted-foreground: oklch(0.46 0.02 250);
-  --subtle: oklch(0.55 0.02 250);
+  --subtle: #596d7d;
   --accent: oklch(0.95 0.012 225);
   --accent-foreground: oklch(0.25 0.03 225);
   --destructive: oklch(0.55 0.21 25);
@@ -117,48 +119,51 @@
 }
 
 .dark {
-  --background: oklch(0.142 0.013 252);
-  --foreground: oklch(0.955 0.006 250);
-  --card: oklch(0.172 0.015 252);
-  --card-foreground: oklch(0.955 0.006 250);
-  --popover: oklch(0.2 0.017 252);
-  --popover-foreground: oklch(0.955 0.006 250);
-  --primary: oklch(0.82 0.11 215);
-  --primary-foreground: oklch(0.17 0.03 235);
-  --secondary: oklch(0.225 0.017 252);
-  --secondary-foreground: oklch(0.93 0.008 250);
-  --muted: oklch(0.215 0.016 252);
-  --muted-foreground: oklch(0.73 0.017 250);
-  --subtle: oklch(0.64 0.02 250);
-  --accent: oklch(0.25 0.03 230);
-  --accent-foreground: oklch(0.96 0.01 220);
-  --destructive: oklch(0.68 0.19 25);
-  --border: oklch(0.27 0.017 252);
-  --border-strong: oklch(0.35 0.02 252);
-  --input: oklch(0.3 0.018 252);
-  --ring: oklch(0.82 0.11 215);
-  --sidebar: oklch(0.128 0.012 252);
-  --sidebar-foreground: oklch(0.84 0.01 250);
-  --sidebar-accent: oklch(0.21 0.022 240);
-  --sidebar-border: oklch(0.23 0.016 252);
-  --surface-1: oklch(0.172 0.015 252);
-  --surface-2: oklch(0.198 0.016 252);
-  --surface-3: oklch(0.232 0.018 252);
-  --core: oklch(0.82 0.11 215);
-  --excellent: oklch(0.79 0.15 58);
-  --good: oklch(0.79 0.14 160);
-  --ok: oklch(0.85 0.13 100);
-  --warn: oklch(0.82 0.14 72);
-  --bad: oklch(0.72 0.18 25);
-  --info: oklch(0.77 0.11 245);
-  --inferred: oklch(0.78 0.11 295);
-  --prov-own: oklch(0.79 0.14 160);
-  --prov-api: oklch(0.77 0.11 245);
-  --prov-imported: oklch(0.8 0.1 190);
-  --prov-observed: oklch(0.82 0.11 215);
-  --prov-user: oklch(0.78 0.03 250);
-  --prov-external: oklch(0.82 0.12 85);
-  --prov-third: oklch(0.78 0.1 45);
+  color-scheme: dark;
+  --background: #030810;
+  --foreground: #e8f0f6;
+  --card: #07111c;
+  --card-foreground: #e8f0f6;
+  --popover: #0b1724;
+  --popover-foreground: #e8f0f6;
+  --primary: #21d9ef;
+  --primary-highlight: #65edfa;
+  --primary-foreground: #02141c;
+  --secondary: #102234;
+  --secondary-foreground: #e5eef7;
+  --muted: #102030;
+  --muted-foreground: #a1b7c8;
+  --subtle: #849eaf;
+  --accent: #102c3c;
+  --accent-foreground: #e4f9ff;
+  --destructive: #ff7682;
+  --destructive-foreground: #24090d;
+  --border: #1b3244;
+  --border-strong: #345468;
+  --input: #2b465b;
+  --ring: #36e1f5;
+  --sidebar: #03080f;
+  --sidebar-foreground: #b4c5d2;
+  --sidebar-accent: #0a2230;
+  --sidebar-border: #182b3b;
+  --surface-1: #07111c;
+  --surface-2: #0b1826;
+  --surface-3: #112536;
+  --core: #27ddf1;
+  --excellent: #ffbd4a;
+  --good: #46dda3;
+  --ok: #ded279;
+  --warn: #ffbd4a;
+  --bad: #ff7882;
+  --info: #459cff;
+  --inferred: #baa4f4;
+  --prov-own: #46dda3;
+  --prov-api: #68adff;
+  --prov-imported: #64d4cc;
+  --prov-observed: #57dceb;
+  --prov-user: #afc0d1;
+  --prov-external: #e6cd78;
+  --prov-third: #e4b58e;
 }
 
 @layer base {
@@ -211,18 +216,43 @@
 @utility bg-console {
   background-color: var(--background);
   background-image:
-    radial-gradient(1200px 600px at 70% -10%, color-mix(in oklch, var(--core) 7%, transparent), transparent 60%),
-    linear-gradient(color-mix(in oklch, var(--border) 35%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in oklch, var(--border) 35%, transparent) 1px, transparent 1px);
-  background-size: auto, 48px 48px, 48px 48px;
+    radial-gradient(1200px 600px at 70% -10%, color-mix(in oklch, var(--core) 4%, transparent), transparent 60%),
+    linear-gradient(color-mix(in oklch, var(--core) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklch, var(--core) 5%, transparent) 1px, transparent 1px);
+  background-size: auto, 24px 24px, 24px 24px;
   background-position: 0 0, -1px -1px, -1px -1px;
 }
 
-/* Raised module surface with a hairline top highlight. */
+/* Static instrument surfaces. The fine upper rim echoes the approved HUD. */
 @utility surface-panel {
   background-color: var(--surface-1);
+  background-image: linear-gradient(160deg, color-mix(in oklch, var(--core) 4%, transparent), transparent 38%);
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 0 color-mix(in oklch, white 4%, transparent), 0 1px 2px 0 oklch(0 0 0 / 0.25);
+  border-top-color: color-mix(in oklch, var(--core) 30%, var(--border));
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--core) 6%, transparent), 0 8px 24px -16px rgb(0 0 0 / 0.7);
+}
+
+/* Corner marks belong to modules, never to chart data or activity indicators. */
+@utility hud-corners {
+  &::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background:
+      linear-gradient(var(--core), var(--core)) left top / 14px 1px no-repeat,
+      linear-gradient(var(--core), var(--core)) left top / 1px 12px no-repeat,
+      linear-gradient(var(--core), var(--core)) right bottom / 14px 1px no-repeat,
+      linear-gradient(var(--core), var(--core)) right bottom / 1px 12px no-repeat;
+    opacity: 0.28;
+  }
+}
+
+@utility hud-primary {
+  background-color: var(--primary);
+  background-image: linear-gradient(180deg, var(--primary-highlight), var(--primary));
+  box-shadow: inset 0 1px 0 color-mix(in oklch, white 32%, transparent), 0 0 0 1px color-mix(in oklch, var(--core) 45%, transparent), 0 4px 18px -9px var(--core);
 }
 
 @utility safe-bottom {
@@ -294,9 +324,9 @@
   --chart-axis: oklch(0.55 0.01 250);
 }
 .dark {
-  --series-1: #3987e5;
-  --series-2: #2cb59d;
-  --series-3: #d9922f;
-  --chart-grid: oklch(0.26 0.014 252);
-  --chart-axis: oklch(0.66 0.015 250);
+  --series-1: #459cff;
+  --series-2: #46dda3;
+  --series-3: #ffbd4a;
+  --chart-grid: #182b3b;
+  --chart-axis: #849eaf;
 }

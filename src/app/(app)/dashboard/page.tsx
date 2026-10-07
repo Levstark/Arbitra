@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { VerdictChip } from "@/components/system/verdict";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/system/panel";
-import { Metric } from "@/components/system/metric";
+import { IntelligenceCore } from "@/components/command/intelligence-core";
 import { Freshness } from "@/components/system/status";
 import { OpportunityRadar } from "@/components/command/opportunity-radar";
 import { ActiveSignals, AgentActivity, ConfidenceEvidence, DataFreshness, IntelligenceStream, MarketState, OwnBusinessHealth, RiskModule, SeasonalWindows } from "@/components/command/modules";
@@ -25,17 +25,15 @@ export default async function CommandCenterPage() {
   const user = await requireUser();
   const now = new Date();
   const [cc, dash, ctx] = await Promise.all([getCommandCenter(user.id, { now }), getDashboard(user.id), getUserContext(user.id)]);
-  const v = cc.verdictCounts;
   const latest = cc.freshness.map((f) => f.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
-  const evidenced = v.STRONG_SELL + v.SELL;
 
   return (
     <div className="space-y-4 md:space-y-5" data-testid="command-center">
       {/* ---- header ---- */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0 space-y-1.5">
-          <p className="label-caps">Arbitra · Command Center</p>
-          <h1 className="text-xl font-semibold tracking-tight sm:text-[22px]">Welcome back{user.displayName ? `, ${user.displayName}` : ""}</h1>
+        <div className="min-w-0 space-y-2">
+          <p className="label-caps flex items-center gap-2.5 text-core"><span className="h-px w-5 bg-core/70" aria-hidden />Arbitra · Command Center</p>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-[24px]">Welcome back{user.displayName ? `, ${user.displayName}` : ""}</h1>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span>
               <b className="text-foreground tabular">{cc.portfolio.products}</b> product{cc.portfolio.products === 1 ? "" : "s"} tracked
@@ -66,24 +64,17 @@ export default async function CommandCenterPage() {
         </div>
       </div>
 
-      {/* ---- key readings ---- */}
-      <section aria-label="Key readings" className="surface-panel grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Metric label="Evidenced" value={evidenced} tone={evidenced ? "good" : "default"} hint="SELL / STRONG SELL" href="/pulse" />
-        <Metric label="Worth watching" value={v.WATCH} tone={v.WATCH ? "info" : "default"} hint="WATCH" />
-        <Metric label="Need research" value={v.RESEARCH_MORE} hint="evidence gaps" />
-        <Metric label="Risk flags" value={cc.risk.flagged.length} tone={cc.risk.flagged.length ? "bad" : "default"} hint="AVOID / high risk" />
-        <Metric label="Signals · 7 days" value={(cc.signals.counts7.warning ?? 0) + (cc.signals.counts7.critical ?? 0) + (cc.signals.counts7.positive ?? 0) + (cc.signals.counts7.info ?? 0)} tone={cc.risk.warnings7 ? "warn" : "default"} hint={`${cc.risk.warnings7} warning`} href="/signals" />
-        <Metric label="Avg confidence" value={cc.confidence.average} unit="/100" tone="core" hint="analyst, not the score" />
-      </section>
-
-      {/* ---- radar + market ---- */}
-      <div className="grid gap-4 xl:grid-cols-12">
-        <Panel label="Opportunity Radar" icon={Crosshair} title="Opportunity × evidence confidence" meta={<span>{cc.radar.length} of {cc.portfolio.products} plotted</span>} className="xl:col-span-8" tone="core">
-          <OpportunityRadar points={cc.radar} />
-        </Panel>
-        <Panel label="Market State" icon={Activity} title="Market Pulse over your products" meta={<Link href="/pulse" className="hover:text-foreground">Open →</Link>} className="xl:col-span-4">
-          <MarketState market={cc.market} />
-        </Panel>
+      {/* The CORE is the first instrument on phones; radar and market sit beside it on desktop. */}
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.83fr)_minmax(0,1.17fr)]">
+        <IntelligenceCore cc={cc} now={now} />
+        <div className="grid min-w-0 gap-4">
+          <Panel label="Opportunity Radar" icon={Crosshair} title="Opportunity × evidence confidence" meta={<span>{cc.radar.filter((p) => p.opportunity !== null).length} of {cc.portfolio.products} plotted</span>} tone="core">
+            <OpportunityRadar points={cc.radar} />
+          </Panel>
+          <Panel label="Market State" icon={Activity} title="Market Pulse over your products" meta={<Link href="/pulse" className="hover:text-foreground">Open →</Link>}>
+            <MarketState market={cc.market} />
+          </Panel>
+        </div>
       </div>
 
       {/* ---- stream / signals / agents ---- */}
@@ -104,10 +95,10 @@ export default async function CommandCenterPage() {
         <Panel label="Confidence & Evidence" icon={Gauge} title="How much the conclusions can be trusted">
           <ConfidenceEvidence confidence={cc.confidence} evidence={cc.evidence} count={cc.radar.length} />
         </Panel>
-        <Panel label="Data Freshness" icon={Database} title="Newest evidence per source" meta={<Link href="/data" className="hover:text-foreground">Data Inbox →</Link>}>
+        <Panel id="freshness" label="Data Freshness" icon={Database} title="Newest evidence per source" meta={<Link href="/data" className="hover:text-foreground">Data Inbox →</Link>}>
           <DataFreshness rows={cc.freshness} now={now} />
         </Panel>
-        <Panel label="Risk" icon={ShieldAlert} title="Products to keep away from" tone={cc.risk.flagged.length ? "bad" : undefined}>
+        <Panel id="risk" label="Risk" icon={ShieldAlert} title="Products to keep away from" tone={cc.risk.flagged.length ? "bad" : undefined}>
           <RiskModule risk={cc.risk} />
         </Panel>
       </div>
