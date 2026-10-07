@@ -344,6 +344,43 @@ describe("permission boundaries", () => {
   });
 });
 
+describe("live execution events", () => {
+  it("are emitted in real order: wave → start → end for every invoked agent, never for skipped ones; core last", async () => {
+    const events: import("@/lib/agents/types").AgentEvent[] = [];
+    const ds = [dossier(), dossier({ productId: PID.bed, title: "Orthopaedic Dog Bed", opportunity: { score: 66, summary: "Good" } })];
+    const q = "What should I sell this month?";
+    const r = await orchestrate({ objective: q, plan: plan(q, ds), data: data(ds), options: { onEvent: (e) => events.push(e) } });
+    const starts = events.filter((e) => e.type === "agent_start").map((e) => (e as { role: string }).role);
+    const ends = events.filter((e) => e.type === "agent_end").map((e) => (e as { role: string }).role);
+    expect(starts.sort()).toEqual(r.results.map((x) => x.role).sort());
+    expect(ends.sort()).toEqual(starts.sort());
+    for (const s of r.skipped) expect(starts).not.toContain(s.role);
+    for (const role of starts) {
+      const iStart = events.findIndex((e) => e.type === "agent_start" && e.role === role);
+      const iEnd = events.findIndex((e) => e.type === "agent_end" && e.role === role);
+      const iWave = events.findIndex((e) => e.type === "wave" && e.roles.includes(role as never));
+      expect(iWave).toBeGreaterThanOrEqual(0);
+      expect(iWave).toBeLessThan(iStart);
+      expect(iStart).toBeLessThan(iEnd);
+    }
+    // the lead finishes before wave 2 starts (shortlist first), the auditor runs after everyone
+    const leadEnd = events.findIndex((e) => e.type === "agent_end" && e.role === "PRODUCT_HUNTER");
+    const firstWave2 = events.findIndex((e) => e.type === "agent_start" && e.wave === 2);
+    if (firstWave2 >= 0) expect(leadEnd).toBeLessThan(firstWave2);
+    const auditStart = events.findIndex((e) => e.type === "agent_start" && e.role === "EVIDENCE_AUDITOR");
+    const lastSpecialistEnd = Math.max(...events.map((e, i) => (e.type === "agent_end" && e.role !== "EVIDENCE_AUDITOR" ? i : -1)));
+    expect(auditStart).toBeGreaterThan(lastSpecialistEnd);
+    expect(events[events.length - 1].type).toBe("core");
+  });
+
+  it("a throwing listener never breaks a run", async () => {
+    const q = "Should I sell the quiet pet fountain?";
+    const r = await orchestrate({ objective: q, plan: plan(q, [dossier()]), data: data([dossier()]), options: { onEvent: () => { throw new Error("socket closed"); } } });
+    expect(r.status).toBe("completed");
+    expect(r.core.verdict).toBe("STRONG_SELL");
+  });
+});
+
 describe("failure handling and providers", () => {
   it("throwing, hanging and malformed agents are isolated; the run is partial and cautious", async () => {
     const reg = defineRegistry([...Object.values(SPECIALIST_DEFINITIONS), EVIDENCE_AUDITOR].map((d) => (d.role === "MARKET_ANALYST" ? { ...d, run: () => new Promise<AgentOutput>(() => {}) } : d.role === "PROFIT_ANALYST" ? { ...d, run: () => null as unknown as AgentOutput } : d)));

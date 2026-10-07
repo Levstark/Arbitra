@@ -5,7 +5,9 @@ import { DEMO_CATALOG } from "@/lib/providers/demo/catalog";
 import { PageHeader } from "@/components/common/page-header";
 import { AnalyseForm } from "@/components/product/analyse-form";
 import { AnalysisList } from "@/components/product/analysis-list";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
+import { History } from "lucide-react";
+import { Panel } from "@/components/system/panel";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Analyse Product" };
@@ -33,21 +35,17 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
   const demoProducts = mode === "demo" ? DEMO_CATALOG.filter((a) => DEMO_NAMES[a.asin]).map((a) => ({ asin: a.asin, name: DEMO_NAMES[a.asin] })) : [];
   const recent = (await getHistory(user.id)).flatMap((g) => g.items).slice(0, 8);
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
+    <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader
+        eyebrow="Command · Analyse"
         title="Product Analyser"
         description="Paste an Amazon product link. We find matching eBay listings, separate exact matches from variations, and score demand, competition, profit and risk — showing where every number comes from."
       />
       <AnalyseForm demoProducts={demoProducts} initialUrl={url} />
       {recent.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent analyses</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <AnalysisList items={recent} currency={ctx.settings.currency} />
-          </CardContent>
-        </Card>
+        <Panel label="Recent analyses" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
+          <AnalysisList items={recent} currency={ctx.settings.currency} />
+        </Panel>
       ) : null}
     </div>
   );

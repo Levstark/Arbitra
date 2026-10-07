@@ -26,8 +26,8 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
     console.warn(JSON.stringify({ event: "known-sellers-failed", error: err instanceof Error ? err.message : String(err) }));
   }
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <div className="space-y-4">
+      <PageHeader eyebrow="Intelligence · Sellers"
         title="Seller Intelligence"
         description="Research a seller's listings, then open their SELLER DOSSIER or compare sellers. Sold figures come only from sources that legitimately provide them, labelled on every row; activity over time comes only from Arbitra's own observations."
       />

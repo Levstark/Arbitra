@@ -12,8 +12,25 @@ export default async function SettingsPage() {
   const user = await requireUser();
   const data = await getSettingsPageData(user.id);
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <PageHeader title="Settings" description="Data sources, research filters, scoring weights and your own fee assumptions." />
+    <div className="mx-auto max-w-5xl space-y-4">
+      <PageHeader eyebrow="System · Settings" title="Settings" description="Data sources, research filters, scoring weights and your own fee assumptions." />
+      <nav aria-label="Settings sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/60 bg-background/85 px-3 py-2 backdrop-blur sm:mx-0 sm:rounded-md sm:border">
+        <ul className="flex gap-1 whitespace-nowrap">
+          {[
+            ["#data-sources", "Data sources"],
+            ["#research", "Research filters"],
+            ["#scoring", "Scoring"],
+            ["#fees", "Fees & VAT"],
+            ["#csv", "CSV import"],
+          ].map(([href, label]) => (
+            <li key={href}>
+              <a href={href} className="rounded px-2.5 py-1 font-mono text-[11px] tracking-[0.06em] text-muted-foreground uppercase hover:bg-surface-2 hover:text-foreground">
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
       <ResearchSettingsForm initial={data.settings} />
       <CsvImport />

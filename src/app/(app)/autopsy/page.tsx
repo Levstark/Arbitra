@@ -9,9 +9,9 @@ import { getProductContext, listResearchedProducts } from "@/lib/services/intell
 import { PageHeader } from "@/components/common/page-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
 import { DemoNotice } from "@/components/intelligence/shared";
-import { ProductPicker } from "@/components/intelligence/product-picker";
+import { SubjectBar } from "@/components/intelligence/subject-bar";
 import { AutopsyPanel } from "@/components/intelligence/autopsy/autopsy-panel";
 
 export const dynamic = "force-dynamic";
@@ -46,8 +46,9 @@ export default async function AutopsyPage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
+        eyebrow="Studios · Product autopsy"
         title="Product Autopsy"
         description="Why a product may be underperforming — separated into low demand, listing, pricing, competition, timing and supplier problems, or insufficient data. It points at evidence; it never claims a cause it can't show."
       />
@@ -64,18 +65,16 @@ export default async function AutopsyPage({ searchParams }: { searchParams: Prom
         />
       ) : (
         <>
-          <ProductPicker products={products} value={ctx?.productId ?? null} />
+          <SubjectBar products={products} value={ctx?.productId ?? null} />
           {ctx ? (
             <>
               <DemoNotice show={ctx.isDemo} />
-              <Card>
-                <CardContent className="pt-6">
-                  <AutopsyPanel key={ctx.productId} analysis={ctx.result} seasonal={seasonal} trend={trend} currency={ctx.settings.currency} />
-                </CardContent>
-              </Card>
+              <Panel label="Diagnosis" title={ctx.title} icon={Stethoscope} meta={<span className="font-mono">{trend ? "trend from your stored observations" : "no observation trend yet"}</span>}>
+                <AutopsyPanel key={ctx.productId} analysis={ctx.result} seasonal={seasonal} trend={trend} currency={ctx.settings.currency} />
+              </Panel>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">Choose one of your analysed products to diagnose.</p>
+            <EmptyState icon={Stethoscope} title="Choose a product" description="Pick one of your analysed products above to diagnose it." className="py-10" />
           )}
         </>
       )}

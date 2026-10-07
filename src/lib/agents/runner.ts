@@ -3,7 +3,7 @@ import type { ProvenanceClass, Statement } from "@/lib/analyst/types";
 import type { AgentContext, AgentDefinition, AgentOutput } from "./context";
 import { checkRecommendation, PermissionDeniedError } from "./permissions";
 import { inferredShareOf } from "./specialists";
-import { AGENT_LABELS, type AgentClaim, type AgentResult, type AgentStance, type AgentSubject, type AgentTask, type AuditReport } from "./types";
+import { AGENT_LABELS, type AgentClaim, type AgentEventSink, type AgentResult, type AgentStance, type AgentSubject, type AgentTask, type AuditReport } from "./types";
 
 /**
  * Agent runner. Runs independent agents concurrently with a small limit (agents are CPU-light
@@ -20,6 +20,8 @@ export interface RunnerOptions {
   concurrency?: number;
   timeoutMs?: number;
   clock?: () => number;
+  /** Receives agent_start / agent_end as they actually happen (for the live execution view). */
+  onEvent?: AgentEventSink;
 }
 
 export interface AgentJob {
@@ -69,6 +71,14 @@ export async function runAgent(job: AgentJob, opts: RunnerOptions = {}): Promise
   const timeoutMs = opts.timeoutMs ?? RUNNER_DEFAULTS.timeoutMs;
   const { def, task, ctx } = job;
   const started = clock();
+  const emit: AgentEventSink = (e) => {
+    try {
+      opts.onEvent?.(e);
+    } catch {
+      /* a broken listener never breaks a run */
+    }
+  };
+  emit({ type: "agent_start", at: started, role: def.role, wave: task.wave });
   const meta = () => {
     const finished = clock();
     const usage = ctx.usage();
@@ -121,9 +131,12 @@ export async function runAgent(job: AgentJob, opts: RunnerOptions = {}): Promise
       ...meta(),
       error: null,
     };
+    emit({ type: "agent_end", at: clock(), role: def.role, wave: task.wave, status: "completed", verdict: result.verdict, stance: result.stance, durationMs: result.durationMs, error: null });
     return { result, audit: out.audit ?? null, ctx };
   } catch (err) {
-    return { result: failedResult(def, task, errorText(err), meta()), audit: null, ctx };
+    const failed = failedResult(def, task, errorText(err), meta());
+    emit({ type: "agent_end", at: clock(), role: def.role, wave: task.wave, status: "failed", verdict: null, stance: "insufficient", durationMs: failed.durationMs, error: failed.error });
+    return { result: failed, audit: null, ctx };
   }
 }
 

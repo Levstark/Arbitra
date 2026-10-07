@@ -64,7 +64,7 @@ export function ReviewIntelligencePanel({ market, draft }: { market: MarketConte
 
           {result.insights.length ? (
             <div className="space-y-2">
-              <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Unmet buyer information needs</div>
+              <div className="label-caps">Unmet buyer information needs</div>
               {result.insights.map((i) => (
                 <div key={i.theme} className="space-y-1.5 rounded-lg border border-warn/30 bg-warn/5 p-3 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
@@ -91,8 +91,8 @@ export function ReviewIntelligencePanel({ market, draft }: { market: MarketConte
 
           <div className="grid gap-4 md:grid-cols-2">
             {reviewSections(result.analysis).map((sec) => (
-              <div key={sec.key} className="space-y-2 rounded-lg border p-3">
-                <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{sec.label}</div>
+              <div key={sec.key} className="space-y-2 rounded-md border border-border/70 bg-surface-1/50 p-3">
+                <div className="label-caps">{sec.label}</div>
                 {sec.items.length ? (
                   <ul className="space-y-2 text-sm">
                     {sec.items.slice(0, 6).map((t) => (

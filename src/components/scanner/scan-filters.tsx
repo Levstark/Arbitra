@@ -38,10 +38,10 @@ export function ScanFilters({ value, onChange, show = ["minSold", "period", "add
   const field = (k: keyof FilterState, label: string, placeholder = "optional", prefix?: string) =>
     show.includes(k) ? (
       <div className="space-y-1.5">
-        <Label htmlFor={`f-${k}`}>{label}</Label>
+        <Label htmlFor={`f-${k}`} className="text-[11px] text-muted-foreground">{label}</Label>
         <div className="relative">
           {prefix ? <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted-foreground">{prefix}</span> : null}
-          <Input id={`f-${k}`} inputMode="decimal" value={value[k]} onChange={set(k)} placeholder={placeholder} className={prefix ? "pl-7" : ""} />
+          <Input id={`f-${k}`} inputMode="decimal" value={value[k]} onChange={set(k)} placeholder={placeholder} className={prefix ? "pl-7 font-mono" : "font-mono"} />
         </div>
       </div>
     ) : null;
@@ -50,9 +50,9 @@ export function ScanFilters({ value, onChange, show = ["minSold", "period", "add
       {field("minSold", "Minimum sold quantity", "3")}
       {show.includes("period") ? (
         <div className="space-y-1.5">
-          <Label>Period</Label>
+          <Label className="text-[11px] text-muted-foreground">Period</Label>
           <Select value={value.period} onValueChange={(v) => onChange({ ...value, period: v })}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Period">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

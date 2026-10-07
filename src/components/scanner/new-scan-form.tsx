@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Radar } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,37 +49,33 @@ export function NewScanForm({ defaults, initialSeller, demoSellers }: { defaults
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>New scan</CardTitle>
-        <CardDescription>Scans run in the background — you can leave this page and come back. Each result is analysed for demand, competition and a supplier match.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
+    <Panel label="New scan" icon={Radar} tone="core" bodyClassName="space-y-5">
+        <p className="text-xs text-muted-foreground">Scans run in the background — you can leave this page and come back. Each result is analysed for demand, competition and a supplier match.</p>
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList>
+          <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
             <TabsTrigger value="seller">Scan an eBay seller</TabsTrigger>
             <TabsTrigger value="asin_list">Scan Amazon products</TabsTrigger>
           </TabsList>
           <TabsContent value="seller" className="space-y-3 pt-2">
             <div className="grid gap-3 sm:grid-cols-[2fr_2fr_1fr]">
               <div className="space-y-1.5">
-                <Label htmlFor="seller">eBay seller username</Label>
-                <Input id="seller" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="e.g. homeharbour_uk" />
+                <Label htmlFor="seller" className="label-caps text-core">eBay seller username</Label>
+                <Input id="seller" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="e.g. homeharbour_uk" className="font-mono" autoComplete="off" autoCapitalize="none" />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="kw">Keyword (optional)</Label>
+                <Label htmlFor="kw" className="label-caps">Keyword (optional)</Label>
                 <Input id="kw" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Narrows the search and saves API calls" />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="max">Max results</Label>
-                <Input id="max" inputMode="numeric" value={maxListings} onChange={(e) => setMaxListings(e.target.value)} />
+                <Label htmlFor="max" className="label-caps">Max results</Label>
+                <Input id="max" inputMode="numeric" className="font-mono" value={maxListings} onChange={(e) => setMaxListings(e.target.value)} />
               </div>
             </div>
             {demoSellers.length ? (
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                Demo sellers:
+                <span className="label-caps mr-1">Demo sellers</span>
                 {demoSellers.map((s) => (
-                  <button key={s} type="button" onClick={() => setSeller(s)} className="rounded border px-1.5 py-0.5 hover:bg-accent hover:text-foreground">
+                  <button key={s} type="button" onClick={() => setSeller(s)} className="rounded border border-border/70 bg-surface-2/60 px-1.5 py-0.5 font-mono text-[11px] hover:border-core/40 hover:text-foreground">
                     {s}
                   </button>
                 ))}
@@ -87,7 +83,7 @@ export function NewScanForm({ defaults, initialSeller, demoSellers }: { defaults
             ) : null}
           </TabsContent>
           <TabsContent value="asin_list" className="space-y-2 pt-2">
-            <Label htmlFor="urls">Amazon URLs or ASINs (one per line, up to 50)</Label>
+            <Label htmlFor="urls" className="label-caps text-core">Amazon URLs or ASINs (one per line, up to 50)</Label>
             <Textarea id="urls" rows={5} value={urls} onChange={(e) => setUrls(e.target.value)} placeholder={"https://www.amazon.co.uk/dp/B0XXXXXXXX\nB0YYYYYYYY"} className="font-mono text-xs" />
           </TabsContent>
         </Tabs>
@@ -104,7 +100,6 @@ export function NewScanForm({ defaults, initialSeller, demoSellers }: { defaults
             Listings without sold data can&apos;t be checked against a minimum-sold filter, so they&apos;re left out (and counted in the scan summary).
           </p>
         </div>
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }

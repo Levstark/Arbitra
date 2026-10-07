@@ -1,16 +1,15 @@
 import type { LucideIcon } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 export function StatCard({ label, value, sub, icon: Icon, className }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon?: LucideIcon; className?: string }) {
   return (
-    <Card className={cn("gap-2 px-5 py-4", className)}>
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>{label}</span>
-        {Icon ? <Icon className="size-4 opacity-60" /> : null}
+    <div className={cn("surface-panel flex min-w-0 flex-col gap-1.5 rounded-lg px-4 py-3", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="label-caps truncate">{label}</span>
+        {Icon ? <Icon className="size-3.5 shrink-0 text-core/70" aria-hidden /> : null}
       </div>
       <div className="text-2xl font-semibold tracking-tight tabular">{value}</div>
-      {sub ? <div className="text-xs text-muted-foreground">{sub}</div> : null}
-    </Card>
+      {sub ? <div className="truncate text-[11px] text-muted-foreground">{sub}</div> : null}
+    </div>
   );
 }

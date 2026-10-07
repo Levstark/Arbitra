@@ -30,7 +30,7 @@ export function OpportunityPanel({ result }: { result: AnalysisResult }) {
         </div>
         <div className="grid gap-5 md:grid-cols-2">
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold tracking-wider text-good uppercase">Why</h3>
+            <h3 className="label-caps text-good">Why</h3>
             {result.why.length ? (
               <ul className="space-y-1.5">
                 {result.why.map((w) => (
@@ -45,7 +45,7 @@ export function OpportunityPanel({ result }: { result: AnalysisResult }) {
             )}
           </div>
           <div className="space-y-2">
-            <h3 className="text-xs font-semibold tracking-wider text-warn uppercase">Risks</h3>
+            <h3 className="label-caps text-warn">Risks</h3>
             {result.risks.length ? (
               <ul className="space-y-1.5">
                 {result.risks.map((r) => (
@@ -73,7 +73,7 @@ export function DataConfidencePanel({ dc }: { dc: AnalysisResult["dataConfidence
     <div className="rounded-lg border bg-muted/30 p-4">
       <div className="flex items-center gap-2">
         <Icon className={cn("size-4", tone)} />
-        <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">Data confidence</span>
+        <span className="label-caps">Data confidence</span>
         <span className={cn("ml-auto text-sm font-semibold tabular", tone)}>
           {dc.score}% {dc.level}
         </span>

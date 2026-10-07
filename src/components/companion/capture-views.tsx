@@ -6,7 +6,7 @@ import { CategoryChip, OriginChip } from "./provenance";
 
 const money = (n: unknown, cur: unknown) => (typeof n === "number" ? `${cur === "GBP" || !cur ? "£" : `${String(cur)} `}${n.toFixed(2)}` : "—");
 const ADAPTER_LABEL: Record<string, string> = { amazon: "Amazon product", ebay_listing: "eBay listing", google_trends: "Google Trends", generic: "Generic page", manual: "Typed in" };
-const th = "px-2 py-1.5 text-left font-medium";
+const th = "px-2 py-1.5 text-left font-mono text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase";
 const td = "px-2 py-1.5";
 
 function headlineValue(c: CaptureRowView): string {
@@ -21,11 +21,11 @@ function headlineValue(c: CaptureRowView): string {
 
 /** Capture history: every capture with its provenance category, link and missing-field count. */
 export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[]; titles: Map<string, string> }) {
-  if (!captures.length) return <p className="rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">No captures yet. Use the extension on a product page, or the generic capture form above.</p>;
+  if (!captures.length) return <p className="rounded-lg border border-dashed border-border-strong/60 bg-surface-1/40 px-3 py-4 text-center text-xs text-muted-foreground">No captures yet. Use the extension on a product page, or the generic capture form above.</p>;
   return (
-    <div className="overflow-x-auto rounded-lg border" data-testid="capture-history">
+    <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="capture-history">
       <table className="w-full text-xs">
-        <thead className="bg-muted/50">
+        <thead className="bg-surface-2/70">
           <tr>
             {["Captured", "Page", "Adapter", "Value", "Provenance", "Product", "Missing", ""].map((h, i) => (
               <th key={`${h}-${i}`} className={th}>
@@ -36,7 +36,7 @@ export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[
         </thead>
         <tbody>
           {captures.map((c) => (
-            <tr key={c.id} className="border-t align-top">
+            <tr key={c.id} className="border-t border-border/60 align-top transition-colors hover:bg-surface-2/40">
               <td className={td}>
                 {c.capturedAt.slice(0, 16).replace("T", " ")}
                 {c.status === "duplicate" ? <Badge variant="muted" className="ml-1 text-[9px]">duplicate</Badge> : null}
@@ -48,13 +48,13 @@ export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[
                 <span className="block text-[10px] text-muted-foreground">{c.sourceDomain}</span>
               </td>
               <td className={td}>{ADAPTER_LABEL[c.adapter] ?? c.adapter}</td>
-              <td className={`${td} tabular-nums`}>{headlineValue(c)}</td>
+              <td className={`${td} font-mono tabular-nums`}>{headlineValue(c)}</td>
               <td className={td}>
                 <CategoryChip category={c.provenanceCategory} />
               </td>
               <td className={td}>
                 {c.productId ? (
-                  <Link className="text-primary underline" href={`/products/${c.productId}`}>
+                  <Link className="text-core underline-offset-2 hover:underline" href={`/products/${c.productId}`}>
                     {(titles.get(c.productId) ?? "product").slice(0, 40)}
                   </Link>
                 ) : (
@@ -63,7 +63,7 @@ export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[
               </td>
               <td className={td}>{c.unavailable.length || "—"}</td>
               <td className={td}>
-                <Link className="text-primary underline" href={`/companion/captures/${c.id}`}>
+                <Link className="text-core underline-offset-2 hover:underline" href={`/companion/captures/${c.id}`}>
                   Details
                 </Link>
               </td>
@@ -99,15 +99,15 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
         <CategoryChip category={capture.provenanceCategory as ProvenanceCategory} />
         <span>{ADAPTER_LABEL[capture.adapter] ?? capture.adapter}</span>
         <span>·</span>
-        <a className="text-primary underline" href={capture.sourceUrl} target="_blank" rel="noreferrer noopener">
+        <a className="text-core underline-offset-2 hover:underline" href={capture.sourceUrl} target="_blank" rel="noreferrer noopener">
           {capture.sourceUrl}
         </a>
         <span>· captured {capture.capturedAt.slice(0, 16).replace("T", " ")} · completeness {Math.round(capture.confidence * 100)}%</span>
       </div>
       {sections.map((s) => (
-        <div key={s} className="overflow-x-auto rounded-lg border">
+        <div key={s} tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
           <table className="w-full text-xs">
-            <thead className="bg-muted/50">
+            <thead className="bg-surface-2/70">
               <tr>
                 <th className={th}>{s === "product" ? "Product / supplier" : s === "listing" ? "Listing" : s === "reviews" ? "Reviews" : "Trend"}</th>
                 <th className={th}>Value</th>
@@ -130,7 +130,7 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
         </div>
       ))}
       {capture.payload.reviews?.excerpts?.length ? (
-        <div className="rounded-lg border p-3 text-xs">
+        <div className="rounded-md border border-border/70 bg-surface-1/50 p-3 text-xs">
           <p className="mb-1 font-medium">Review excerpts you captured (no reviewer names)</p>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
             {capture.payload.reviews.excerpts.map((e, i) => (
@@ -163,9 +163,9 @@ export function CaptureComparison({ capture, earlier }: { capture: CaptureRowVie
     ["Seller", (c) => c.payload.listing?.seller ?? c.payload.product?.seller],
   ];
   return (
-    <div className="overflow-x-auto rounded-lg border" data-testid="capture-compare">
+    <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="capture-compare">
       <table className="w-full text-xs">
-        <thead className="bg-muted/50">
+        <thead className="bg-surface-2/70">
           <tr>
             {cols.map(([h]) => (
               <th key={h} className={th}>
@@ -177,7 +177,7 @@ export function CaptureComparison({ capture, earlier }: { capture: CaptureRowVie
         </thead>
         <tbody>
           {rows.map((c, i) => (
-            <tr key={c.id} className={`border-t ${i === 0 ? "bg-primary/5" : ""}`}>
+            <tr key={c.id} className={`border-t border-border/60 ${i === 0 ? "bg-core/[0.06]" : ""}`}>
               {cols.map(([h, f]) => (
                 <td key={h} className={`${td} max-w-48 truncate`}>
                   {i === 0 && h === "Captured" ? <strong>{val(c, f)} (this)</strong> : val(c, f)}

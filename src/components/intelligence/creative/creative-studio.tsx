@@ -22,7 +22,7 @@ export function PromptList({ prompts }: { prompts: CreativePrompt[] }) {
   return (
     <ul className="grid gap-3 md:grid-cols-2">
       {prompts.map((p) => (
-        <li key={p.shot} className="space-y-2 rounded-lg border p-3 text-sm">
+        <li key={p.shot} className="space-y-2 rounded-md border border-border/70 bg-surface-1/50 p-3 text-sm">
           <div className="flex items-center justify-between gap-2">
             <span className="font-medium">{p.title}</span>
             <Button type="button" size="sm" variant="ghost" onClick={() => copy(`${p.prompt}\n\nNegative prompt: ${p.negativePrompt}`)} aria-label={`Copy ${p.title} prompt`}>
@@ -34,7 +34,7 @@ export function PromptList({ prompts }: { prompts: CreativePrompt[] }) {
             <span className="font-medium">Negative:</span> {p.negativePrompt}
           </p>
           <details>
-            <summary className="cursor-pointer text-[11px] text-primary select-none">Notes</summary>
+            <summary className="cursor-pointer font-mono text-[10.5px] tracking-[0.08em] text-core uppercase select-none">Notes</summary>
             <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
               {p.notes.map((n) => (
                 <li key={n}>• {n}</li>
@@ -87,17 +87,17 @@ export function ImageAnalyser() {
       </Note>
       <div className="flex flex-wrap items-center gap-3">
         <Input type="file" accept="image/*" aria-label="Choose an image to analyse" className="max-w-sm" onChange={(e) => void onFile(e.target.files?.[0])} />
-        {busy ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
+        {busy ? <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin text-core motion-reduce:animate-none" aria-hidden /> Measuring image…</span> : null}
         {error ? <span className="text-xs text-bad">{error}</span> : null}
       </div>
       <fieldset className="grid gap-2 sm:grid-cols-2">
-        <legend className="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Your checklist (unanswered = unknown, never assumed)</legend>
+        <legend className="mb-1 label-caps">Your checklist (unanswered = unknown, never assumed)</legend>
         {CHECK_LABELS.map((c) => (
-          <div key={c.key} className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5">
+          <div key={c.key} className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-surface-1/40 px-2.5 py-1.5">
             <Label htmlFor={`ck-${c.key}`} className="text-xs font-normal">{c.label}</Label>
             <select
               id={`ck-${c.key}`}
-              className="h-8 rounded-md border border-input bg-background/40 px-1.5 text-xs"
+              className="h-8 shrink-0 rounded-md border border-input bg-surface-2/70 px-1.5 text-xs focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none"
               value={checks[c.key] === null ? "" : checks[c.key] ? "yes" : "no"}
               onChange={(e) => setChecks((x) => ({ ...x, [c.key]: e.target.value === "" ? null : e.target.value === "yes" }))}
             >

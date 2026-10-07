@@ -1,10 +1,11 @@
+import { Camera, ImagePlus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { creativePrompts } from "@/lib/intelligence/creative";
 import { getProductContext, listResearchedProducts } from "@/lib/services/intelligence/product-context";
 import { PageHeader } from "@/components/common/page-header";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
 import { DemoNotice } from "@/components/intelligence/shared";
-import { ProductPicker } from "@/components/intelligence/product-picker";
+import { SubjectBar } from "@/components/intelligence/subject-bar";
 import { ImageAnalyser, PromptList } from "@/components/intelligence/creative/creative-studio";
 
 export const dynamic = "force-dynamic";
@@ -15,36 +16,32 @@ export default async function CreativeStudioPage({ searchParams }: { searchParam
   const { product } = await searchParams;
   const products = await listResearchedProducts(user.id);
   const ctx = product ? await getProductContext(user.id, product) : null;
+  const prompts = ctx ? creativePrompts(ctx.facts) : [];
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
+        eyebrow="Studios · Creative"
         title="Creative Studio"
         description="Image prompts built only from your product's real details, and an IMAGE QUALITY SCORE for your own photos — visibility, crop, clutter, lighting, background, scale, resolution and policy risk."
       />
-      <Card>
-        <CardHeader>
-          <CardTitle>Image prompts</CardTitle>
-          <CardDescription>Hero, lifestyle, close-up, scale-reference, use-case and clean ecommerce shots. No added text, logos, badges or flags.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {products.length ? <ProductPicker products={products} value={ctx?.productId ?? null} /> : <p className="text-sm text-muted-foreground">Analyse a product to generate prompts from its details.</p>}
+      {products.length ? <SubjectBar products={products} value={ctx?.productId ?? null} /> : null}
+      <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
+        <Panel label="Image prompts" title={ctx ? ctx.title : "Hero, lifestyle, close-up, scale and use-case shots"} icon={Camera} meta={ctx ? <span className="font-mono tabular">{prompts.length} prompts</span> : null}>
+          <p className="mb-3 text-sm text-muted-foreground">Hero, lifestyle, close-up, scale-reference, use-case and clean ecommerce shots. No added text, logos, badges or flags.</p>
+          {!products.length ? <p className="text-sm text-muted-foreground">Analyse a product to generate prompts from its details.</p> : null}
+          {products.length && !ctx ? <p className="text-sm text-muted-foreground">Choose an analysed product above to generate its prompts.</p> : null}
           {ctx ? (
-            <>
+            <div className="space-y-3">
               <DemoNotice show={ctx.isDemo} />
-              <PromptList prompts={creativePrompts(ctx.facts)} />
-            </>
+              <PromptList prompts={prompts} />
+            </div>
           ) : null}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Analyse your image</CardTitle>
-          <CardDescription>Measured locally from the image itself plus your answers. Unanswered checks stay unknown and lower the confidence instead of being assumed.</CardDescription>
-        </CardHeader>
-        <CardContent>
+        </Panel>
+        <Panel label="Image quality" title="Analyse your image" icon={ImagePlus}>
+          <p className="mb-3 text-sm text-muted-foreground">Measured locally from the image itself plus your answers. Unanswered checks stay unknown and lower the confidence instead of being assumed.</p>
           <ImageAnalyser />
-        </CardContent>
-      </Card>
+        </Panel>
+      </div>
     </div>
   );
 }

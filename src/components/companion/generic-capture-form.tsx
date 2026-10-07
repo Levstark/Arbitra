@@ -22,7 +22,7 @@ interface Outcome {
 }
 
 const EMPTY = { url: "", title: "", price: "", currency: "GBP", seller: "", shipping: "", delivery: "", availability: "", productId: "", rating: "", reviewCount: "", notes: "" };
-const selectCls = "h-9 w-full rounded-md border border-input bg-background/40 px-2 text-sm";
+const selectCls = "h-10 w-full rounded-md border border-input bg-surface-2/70 px-2 text-base sm:h-9 sm:text-sm focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none";
 
 /**
  * GENERIC CAPTURE for sites without an adapter (or without the extension): type or paste what the

@@ -70,9 +70,9 @@ function Empty({ children }: { children: React.ReactNode }) {
 export function ResearchList({ rows }: { rows: ResearchRowView[] }) {
   if (!rows.length) return <Empty>No Product Research captured yet.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-lg border" data-testid="research-list">
+    <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="research-list">
       <table className="w-full text-xs">
-        <thead className="bg-muted/50">
+        <thead className="bg-surface-2/70">
           <tr>
             {["Captured", "Query", "Period", "Avg sold", "Sell-through", "Sold", "Sellers", "Product", "Source"].map((h) => (
               <th key={h} className={th}>
@@ -110,9 +110,9 @@ export function ResearchList({ rows }: { rows: ResearchRowView[] }) {
 export function SupplierList({ rows }: { rows: SupplierRowView[] }) {
   if (!rows.length) return <Empty>No supplier captures yet.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-lg border" data-testid="supplier-list">
+    <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="supplier-list">
       <table className="w-full text-xs">
-        <thead className="bg-muted/50">
+        <thead className="bg-surface-2/70">
           <tr>
             {["Captured", "Supplier", "Title", "Price", "Postage", "Stock", "Delivery", "Product", "Source"].map((h) => (
               <th key={h} className={th}>
@@ -156,9 +156,9 @@ export function TrendList({ rows }: { rows: TrendRowView[] }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">{TRENDS_CAVEAT}</p>
-      <div className="overflow-x-auto rounded-lg border" data-testid="trend-list">
+      <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="trend-list">
         <table className="w-full text-xs">
-          <thead className="bg-muted/50">
+          <thead className="bg-surface-2/70">
             <tr>
               {["Keyword", "Region", "Dates", "Points", "Latest", "Direction", "Change", "Product", "Source"].map((h) => (
                 <th key={h} className={th}>
@@ -201,9 +201,9 @@ export function TrendList({ rows }: { rows: TrendRowView[] }) {
 export function ImportHistoryList({ imports }: { imports: ImportOutcome[] }) {
   if (!imports.length) return <Empty>No imports yet. Everything you import or capture is listed here with its provenance.</Empty>;
   return (
-    <div className="overflow-x-auto rounded-lg border" data-testid="import-history">
+    <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none" data-testid="import-history">
       <table className="w-full text-xs">
-        <thead className="bg-muted/50">
+        <thead className="bg-surface-2/70">
           <tr>
             {["Imported", "Type", "File / source", "Imported", "Skipped", "Duplicates", "Warnings", "Confidence", "Privacy", "Products", ""].map((h, i) => (
               <th key={`${h}-${i}`} className={th}>

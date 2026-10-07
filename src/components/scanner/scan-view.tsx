@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, OctagonX, Radar } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
+import { Metric } from "@/components/system/metric";
+import { StatusDot } from "@/components/system/status";
+import { ErrorState } from "@/components/system/states";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,17 +71,22 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
   }
 
   const s = data.scan;
+  const tone = s.status === "completed" ? "good" : s.status === "failed" ? "bad" : active ? "live" : "idle";
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <p className="label-caps">Intelligence · Scan</p>
+          <h1 className="text-xl font-semibold tracking-tight sm:text-[22px]">
             Scanner · {data.results.length} result{data.results.length === 1 ? "" : "s"}
           </h1>
-          <p className="text-sm text-muted-foreground">{s.name}</p>
+          <p className="truncate text-sm text-muted-foreground">{s.name}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant={STATUS[s.status] ?? "muted"}>{s.status}</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={STATUS[s.status] ?? "muted"}>
+            <StatusDot tone={tone} label="" pulse={active} />
+            {s.status}
+          </Badge>
           {s.isDemo ? <Badge variant="excellent">Demo data</Badge> : null}
           {active ? (
             <Button variant="outline" size="sm" onClick={cancel}>
@@ -88,44 +96,38 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
         </div>
       </div>
 
-      <Card>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-3">
-            {active ? <Loader2 className="size-4 animate-spin text-primary" /> : <Radar className="size-4 text-muted-foreground" />}
-            <span className="text-sm font-medium">{s.stage ?? s.status}</span>
-            <span className="ml-auto text-sm font-semibold tabular">{s.progress}%</span>
+      <Panel label="Scan progress" icon={Radar} tone={s.status === "failed" ? "bad" : active ? "core" : s.status === "completed" ? "good" : undefined} className="relative" data-testid="scan-progress" data-status={s.status}>
+        {active ? (
+          <div className="absolute inset-x-0 top-0 h-0.5 overflow-hidden" aria-hidden>
+            <span className="absolute inset-y-0 left-0 w-1/3 animate-scan bg-gradient-to-r from-transparent via-core to-transparent" />
           </div>
-          <Progress value={s.progress} />
-          <div className="grid grid-cols-3 gap-4 text-sm">
-            <div>
-              <div className="text-xs text-muted-foreground">Processed</div>
-              <div className="font-semibold tabular">
-                {s.processed} / {s.total || "…"}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">{s.type === "asin_list" ? "Products with eBay matches" : "Supplier matches found"}</div>
-              <div className="font-semibold tabular">{s.matchesFound}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Strong opportunities</div>
-              <div className="font-semibold text-good tabular">{s.strongFound}</div>
-            </div>
+        ) : null}
+        <div className="space-y-4">
+          <div className="flex items-center gap-3" role="status" aria-live="polite">
+            {active ? <Loader2 className="size-4 animate-spin text-core motion-reduce:animate-none" aria-hidden /> : <Radar className="size-4 text-muted-foreground" aria-hidden />}
+            <span className="text-sm font-medium">{s.stage ?? s.status}</span>
+            <span className="ml-auto font-mono text-sm font-semibold tabular">{s.progress}%</span>
+          </div>
+          <Progress value={s.progress} aria-label="Scan progress" />
+          <div className="grid grid-cols-3 gap-4">
+            <Metric label="Processed" value={`${s.processed} / ${s.total || "…"}`} size="sm" />
+            <Metric label={s.type === "asin_list" ? "Products with eBay matches" : "Supplier matches found"} value={s.matchesFound} size="sm" />
+            <Metric label="Strong opportunities" value={s.strongFound} tone={s.strongFound ? "good" : "muted"} size="sm" />
           </div>
           {active ? <p className="text-xs text-muted-foreground">You can leave this page — the scan keeps running and results are saved as they arrive.</p> : null}
-          {s.error ? <p className="rounded-md border border-bad/30 bg-bad/10 px-3 py-2 text-sm text-bad">{s.error}</p> : null}
+          {s.error ? <ErrorState title="Scan failed" detail={s.error} /> : null}
           {s.warnings?.length ? (
-            <ul className="space-y-1 border-t pt-3 text-xs text-muted-foreground">
+            <ul className="space-y-1 border-t border-border/60 pt-3 text-xs text-muted-foreground">
               {s.warnings.slice(0, 12).map((w, i) => (
                 <li key={i}>• {w}</li>
               ))}
             </ul>
           ) : null}
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
 
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Results</h2>
+        <h2 className="label-caps">Results</h2>
         <div className="w-48">
           <Select
             value={sort}
@@ -134,7 +136,7 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
               load(v);
             }}
           >
-            <SelectTrigger>
+            <SelectTrigger aria-label="Sort results">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -148,7 +150,7 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
         </div>
       </div>
       {data.results.length ? (
-        <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {data.results.map((r) => (
             <ScanResultCard key={r.id} data={r.data} currency={currency} />
           ))}

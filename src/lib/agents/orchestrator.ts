@@ -76,9 +76,17 @@ export async function orchestrate(input: OrchestrateInput): Promise<MultiAgentRu
     wave: c.wave,
     summary: taskSummary(c.role, c.mode, plan.intent, productIds.length, route.sellerKeys.length),
   });
+  const emit = (e: Parameters<NonNullable<RunnerOptions["onEvent"]>>[0]) => {
+    try {
+      input.options?.onEvent?.(e);
+    } catch {
+      /* listeners never break a run */
+    }
+  };
   const launch = async (cands: RouteCandidate[], productIds: string[]) => {
     const { selected: chosen, skipped: notChosen } = confirmCandidates(cands, data, productIds, plan);
     skipped.push(...notChosen);
+    if (chosen.length || notChosen.length) emit({ type: "wave", at: clock(), wave: cands[0]?.wave ?? 1, roles: chosen.map((c) => c.role), skipped: notChosen });
     const jobs = chosen.map((c) => {
       const def = registry.get(c.role)!;
       const task = makeTask(c, productIds);
@@ -101,7 +109,9 @@ export async function orchestrate(input: OrchestrateInput): Promise<MultiAgentRu
       const lead = wave1.find((r) => r.result.role === route.lead);
       focus = lead?.result.status === "completed" ? lead.result.shortlist : [];
       if (!focus.length) {
-        for (const c of wave2) skipped.push({ role: c.role, reason: lead?.result.status === "failed" ? `${AGENT_LABELS[route.lead]} failed, so there was no shortlist to vet.` : `${AGENT_LABELS[route.lead]} shortlisted no products — nothing to vet.` });
+        const why = (c: RouteCandidate) => ({ role: c.role, reason: lead?.result.status === "failed" ? `${AGENT_LABELS[route.lead!]} failed, so there was no shortlist to vet.` : `${AGENT_LABELS[route.lead!]} shortlisted no products — nothing to vet.` });
+        for (const c of wave2) skipped.push(why(c));
+        if (wave2.length) emit({ type: "wave", at: clock(), wave: 2, roles: [], skipped: wave2.map(why) });
       } else await launch(wave2, focus);
     } else if (wave2.length) await launch(wave2, focus);
 
@@ -112,6 +122,7 @@ export async function orchestrate(input: OrchestrateInput): Promise<MultiAgentRu
         const def = registry.get("EVIDENCE_AUDITOR")!;
         const task = makeTask(auditorCandidate, focus);
         selected.push({ role: "EVIDENCE_AUDITOR", task: task.summary, reason: auditorCandidate.reason, wave: 3, required: true });
+        emit({ type: "wave", at: clock(), wave: 3, roles: ["EVIDENCE_AUDITOR"], skipped: [] });
         const [ar] = await runJobs([{ def, task, ctx: new AgentContext(def.policy, task, env, { pool: merged, peers: runs.map((r) => r.result) }) }], input.options);
         runs.push(ar);
         audit = ar.result.status === "completed" ? ar.audit : null;
@@ -124,6 +135,7 @@ export async function orchestrate(input: OrchestrateInput): Promise<MultiAgentRu
   for (const r of runs) pool.merge(r.ctx.pool.all());
   const results = runs.map((r) => cleanResult(r.result, pool));
   const core = synthesise({ route, plan, data, results, audit, auditorExpected: Boolean(auditorCandidate) && runs.length > 0, focus, registry, pool, objective: input.objective });
+  emit({ type: "core", at: clock(), verdict: core.verdict, label: core.label, headline: core.headline });
 
   // ---- what the run cites ----
   const cited = new Set<string>();

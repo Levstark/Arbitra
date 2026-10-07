@@ -19,7 +19,7 @@ export default async function MarketPulsePage({ searchParams }: { searchParams: 
   const [{ pulse, anyDemo }, ctx] = await Promise.all([getMarketPulse(user.id, filters), getUserContext(user.id)]);
   return (
     <div className="space-y-6">
-      <PageHeader
+      <PageHeader eyebrow="Intelligence · Market pulse"
         title="Market Pulse"
         description="What's changing across the products you research: opportunities, momentum, cooling competition, margin moves and threats — built only from Arbitra's own stored analyses and observations."
       />

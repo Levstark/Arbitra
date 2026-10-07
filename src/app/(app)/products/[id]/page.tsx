@@ -23,6 +23,10 @@ import { getProductIntelligence, type ProductIntelligence } from "@/lib/services
 import { OpportunityIntelligenceCard } from "@/components/intelligence/opportunity/opportunity-card";
 import { ObservationHistoryCard } from "@/components/intelligence/opportunity/observation-history-card";
 import { ImportedEvidenceCard } from "@/components/intelligence/opportunity/imported-evidence-card";
+import { Metric } from "@/components/system/metric";
+import { ConfidenceMeter } from "@/components/system/meter";
+import { Freshness } from "@/components/system/status";
+import { VerdictChip } from "@/components/system/verdict";
 
 export const dynamic = "force-dynamic";
 
@@ -53,11 +57,19 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <Link href="/analyse" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-4" /> Analyse another product
-        </Link>
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 space-y-1.5">
+          <Link href="/analyse" className="label-caps inline-flex items-center gap-1 hover:text-foreground">
+            <ArrowLeft className="size-3" aria-hidden /> Product intelligence
+          </Link>
+          <h1 className="line-clamp-2 text-lg font-semibold tracking-tight text-balance sm:text-xl">{product.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            {intelligence ? <VerdictChip verdict={intelligence.intel.classification.code} size="md" /> : <VerdictBadge code={result.verdict.code} />}
+            {result.isDemo ? <VerdictChip verdict="DEMO DATA" tone="warn" /> : null}
+            <Freshness at={result.calculatedAt} now={new Date()} label="analysed" />
+          </div>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="outline" size="sm">
             <Link href={`/analyst?product=${product.id}`} data-testid="ask-analyst">
@@ -92,7 +104,44 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </Alert>
       ) : null}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <section aria-label="Key readings" className="surface-panel grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
+        <Metric label="Opportunity" value={intelligence?.intel.opportunity.score ?? result.opportunity} unit="/100" tone="core" />
+        <Metric label="Demand" value={intelligence?.intel.scores.demand.score ?? null} unit="/100" hint={intelligence?.intel.historicalSalesUnavailable ? "no sold data" : "scored from sold data"} />
+        <Metric label="Competition" value={intelligence?.intel.scores.competition.score ?? null} unit="/100" hint={`${result.competition.uniqueSellers} sellers`} />
+        <Metric label="Est. margin" value={result.profit.result ? Math.round(result.profit.result.marginPct * 10) / 10 : null} unit="%" tone={result.profit.result && result.profit.result.marginPct >= ctx.settings.minMarginPct ? "good" : "default"} hint={`min ${ctx.settings.minMarginPct}%`} />
+        <Metric label="Risk" value={intelligence?.intel.scores.risk.score ?? null} unit="/100" hint="lower is better" />
+        <div className="col-span-2 sm:col-span-1">
+          <ConfidenceMeter score={intelligence?.intel.confidence.score ?? result.dataConfidence.score} level={intelligence?.intel.confidence.level} label="Data confidence" />
+        </div>
+      </section>
+
+      <nav aria-label="Sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/70 bg-background/85 px-3 py-1.5 backdrop-blur sm:-mx-5 sm:px-5 md:-mx-8 md:px-8">
+        <ul className="flex gap-1 text-xs whitespace-nowrap">
+          {[
+            ["#overview", "Overview"],
+            ...(intelligence
+              ? [
+                  ["#intelligence", "Intelligence"],
+                  ["#evidence", "Evidence"],
+                ]
+              : []),
+            ["#demand", "Demand"],
+            ["#competition", "Competition"],
+            ["#profit", "Profit"],
+            ["#listings", "Listings"],
+            ["#history", "History"],
+            ["#method", "Method"],
+          ].map(([href, label]) => (
+            <li key={href}>
+              <a href={href} className="inline-flex rounded-md px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-surface-2 hover:text-foreground">
+                {label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <div id="overview" className="grid scroll-mt-28 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <SourceProductCard product={result.product} />
         <div className="space-y-6">
           <OpportunityPanel result={result} />
@@ -101,11 +150,12 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       </div>
 
       {intelligence ? <OpportunityIntelligenceCard intel={intelligence.intel} productId={product.id} /> : null}
-      {intelligence ? <ImportedEvidenceCard evidence={intelligence.evidence} applied={intelligence.intel.importedEvidence.applied} note={intelligence.intel.importedEvidence.note} /> : null}
+      {intelligence ? <div id="evidence"><ImportedEvidenceCard evidence={intelligence.evidence} applied={intelligence.intel.importedEvidence.applied} note={intelligence.intel.importedEvidence.note} /></div> : null}
 
       <DemandPanel result={result} />
       <CompetitionPanel result={result} />
 
+      <div>
       <ProfitCalculator
         productId={product.id}
         currency={cur}
@@ -120,8 +170,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           otherCosts: overrides.otherCosts ?? ctx.settings.fees.otherCostsPerOrder,
         }}
       />
+      </div>
 
-      <Card id="listings">
+      <Card id="listings" className="scroll-mt-28">
         <CardHeader>
           <CardTitle>Competitor listings</CardTitle>
           <CardDescription>
@@ -134,11 +185,12 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </CardContent>
       </Card>
 
-      <PriceHistoryCard stats={result.priceHistory} points={detail.priceHistory} currency={cur} />
+      <div id="history" className="scroll-mt-28 space-y-5">
+        <PriceHistoryCard stats={result.priceHistory} points={detail.priceHistory} currency={cur} />
+        {intelligence ? <ObservationHistoryCard observations={intelligence.observations} signals={intelligence.signals} currency={cur} /> : null}
+      </div>
 
-      {intelligence ? <ObservationHistoryCard observations={intelligence.observations} signals={intelligence.signals} currency={cur} /> : null}
-
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div id="method" className="grid scroll-mt-28 gap-5 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>How we searched</CardTitle>

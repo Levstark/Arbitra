@@ -42,6 +42,7 @@ const { listKnownSellers } = await import("@/lib/services/intelligence/intellige
 const { rerun } = await import("@/lib/services/analysis-service");
 const runsRoute = await import("@/app/api/agents/runs/route");
 const runRoute = await import("@/app/api/agents/runs/[id]/route");
+const streamRoute = await import("@/app/api/agents/runs/stream/route");
 const catalogueRoute = await import("@/app/api/agents/route");
 
 let close: () => Promise<void>;
@@ -312,6 +313,33 @@ describe("failures, permissions and providers", () => {
     const { result: det } = await run(A, "Should I sell the pet water fountain?", {}, { persist: false });
     expect(det.provider.id).toBe("deterministic");
     expect(det.core.verdict).toBe(r.core.verdict);
+  });
+});
+
+describe("live event stream", () => {
+  it("streams plan → evidence → agents → core → done as NDJSON and stores the run", async () => {
+    const params = { params: Promise.resolve({}) } as never;
+    const req = (body: unknown) => new NextRequest("http://localhost/api/agents/runs/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    h.user = null;
+    expect((await streamRoute.POST(req({ objective: "x" }), params)).status).toBe(401);
+    h.user = { id: A, email: "agents-a@example.com", displayName: null, authProvider: "local" };
+    expect((await streamRoute.POST(req({ objective: "" }), params)).status).toBe(400);
+    const res = await streamRoute.POST(req({ objective: "Should I sell the pet water fountain?" }), params);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/ndjson/);
+    const lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l) as { type: string; runId?: string; tools?: unknown[]; result?: MultiAgentRunResult });
+    const types = lines.map((l) => l.type);
+    expect(types[0]).toBe("plan");
+    expect(types[1]).toBe("evidence");
+    expect(types).toContain("agent_start");
+    expect(types.indexOf("core")).toBeLessThan(types.indexOf("done"));
+    const done = lines[lines.length - 1];
+    expect(done.type).toBe("done");
+    expect(done.runId).toBeTruthy();
+    expect(lines[1].tools!.length).toBeGreaterThan(0);
+    expect(await getRun(A, done.runId!, h.db)).not.toBeNull();
+    expect(done.result!.results.length).toBe(types.filter((t) => t === "agent_end").length);
+    h.user = null;
   });
 });
 

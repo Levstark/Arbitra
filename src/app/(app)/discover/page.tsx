@@ -5,7 +5,10 @@ import { getUserContext, providersFor } from "@/lib/services/settings-service";
 import { listScans } from "@/lib/services/scan-service";
 import { PageHeader } from "@/components/common/page-header";
 import { DiscoverForm } from "@/components/discover/discover-form";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Note } from "@/components/intelligence/shared";
+import { History } from "lucide-react";
+import { Panel } from "@/components/system/panel";
+import { StatusDot } from "@/components/system/status";
 import { Badge } from "@/components/ui/badge";
 
 export const dynamic = "force-dynamic";
@@ -25,31 +28,32 @@ export default async function DiscoverPage() {
   }
   const scans = (await listScans(user.id)).filter((s) => s.type === "discover").slice(0, 10);
   return (
-    <div className="space-y-6">
-      <PageHeader title="Discover" description="Scan a category or keyword for products with sustainable demand and beatable competition." />
-      {categoryError ? <p className="text-sm text-warn">{categoryError} — you can still search by keyword.</p> : null}
+    <div className="space-y-4">
+      <PageHeader eyebrow="Intelligence · Discover" title="Discover" description="Scan a category or keyword for products with sustainable demand and beatable competition." />
+      {categoryError ? <Note className="border-warn/30 text-warn">{categoryError} — you can still search by keyword.</Note> : null}
       <DiscoverForm
         categories={categories}
         marketplaceLabel={LABELS[ctx.settings.ebayMarketplace] ?? ctx.settings.ebayMarketplace}
         defaults={{ minSales: ctx.settings.minSales, minPrice: ctx.settings.minSellingPrice, period: ctx.settings.salesPeriodDays }}
       />
       {scans.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Previous discoveries</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="divide-y">
-              {scans.map((s) => (
-                <Link key={s.id} href={`/scanner/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-muted/30">
-                  <span className="min-w-0 flex-1 truncate text-sm">{s.name}</span>
-                  <span className="text-xs text-muted-foreground">{s.strongFound} strong</span>
-                  <Badge variant={s.status === "completed" ? "good" : s.status === "failed" ? "bad" : "info"}>{s.status}</Badge>
-                </Link>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <Panel label="Previous discoveries" icon={History} meta={<span className="font-mono tabular">{scans.length}</span>} bodyClassName="px-0 py-0">
+          <ul className="divide-y divide-border/60">
+            {scans.map((s) => {
+              const active = s.status === "running" || s.status === "queued";
+              return (
+                <li key={s.id}>
+                  <Link href={`/scanner/${s.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-2/50">
+                    <StatusDot tone={s.status === "completed" ? "good" : s.status === "failed" ? "bad" : active ? "live" : "idle"} label={s.status} pulse={active} />
+                    <span className="min-w-0 flex-1 truncate text-sm">{s.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular">{s.strongFound} strong</span>
+                    <Badge variant={s.status === "completed" ? "good" : s.status === "failed" ? "bad" : "info"}>{s.status}</Badge>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
       ) : null}
     </div>
   );

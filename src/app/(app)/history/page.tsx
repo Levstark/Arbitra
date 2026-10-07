@@ -5,7 +5,7 @@ import { getHistory } from "@/lib/services/reports-service";
 import { getUserContext } from "@/lib/services/settings-service";
 import { PageHeader } from "@/components/common/page-header";
 import { EmptyState } from "@/components/common/empty-state";
-import { Card, CardContent } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
 import { Button } from "@/components/ui/button";
 import { AnalysisList } from "@/components/product/analysis-list";
 
@@ -17,7 +17,7 @@ export default async function HistoryPage() {
   const [groups, ctx] = await Promise.all([getHistory(user.id), getUserContext(user.id)]);
   return (
     <div className="mx-auto max-w-4xl">
-      <PageHeader title="Analysis history" description="Every analysis you've run. Click any entry to see exactly what the data looked like at that time." />
+      <PageHeader eyebrow="Tracking · History" title="Analysis history" description="Every analysis you've run. Click any entry to see exactly what the data looked like at that time." />
       {groups.length === 0 ? (
         <EmptyState
           icon={History}
@@ -29,18 +29,16 @@ export default async function HistoryPage() {
           }
         />
       ) : (
-        <div className="space-y-6">
+        <ol className="relative space-y-4 border-l border-border/70 pl-4 sm:pl-5">
           {groups.map((g) => (
-            <section key={g.day} className="space-y-2">
-              <h2 className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">{g.day}</h2>
-              <Card className="py-2">
-                <CardContent className="px-3">
-                  <AnalysisList items={g.items} currency={ctx.settings.currency} />
-                </CardContent>
-              </Card>
-            </section>
+            <li key={g.day} className="relative">
+              <span className="absolute top-3 -left-[21px] size-2 rounded-full border border-core/60 bg-background sm:-left-[25px]" aria-hidden />
+              <Panel label={g.day} meta={<span className="font-mono tabular">{g.items.length} analys{g.items.length === 1 ? "is" : "es"}</span>} bodyClassName="px-0 py-0">
+                <AnalysisList items={g.items} currency={ctx.settings.currency} />
+              </Panel>
+            </li>
           ))}
-        </div>
+        </ol>
       )}
     </div>
   );

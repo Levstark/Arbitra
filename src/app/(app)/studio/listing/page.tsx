@@ -5,9 +5,9 @@ import { getProductContext, listResearchedProducts } from "@/lib/services/intell
 import { PageHeader } from "@/components/common/page-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
 import { DemoNotice, Note } from "@/components/intelligence/shared";
-import { ProductPicker } from "@/components/intelligence/product-picker";
+import { SubjectBar } from "@/components/intelligence/subject-bar";
 import { ListingStudio } from "@/components/intelligence/listing/listing-studio";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +19,9 @@ export default async function ListingStudioPage({ searchParams }: { searchParams
   const products = await listResearchedProducts(user.id);
   const ctx = product ? await getProductContext(user.id, product) : null;
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
+        eyebrow="Studios · Listing"
         title="Listing Studio"
         description="Titles, description, item specifics and pricing generated from your product's own data — scored for title quality, completeness, search relevance and readability, with UK trust, psychology and review insights on the same draft."
       />
@@ -37,19 +38,17 @@ export default async function ListingStudioPage({ searchParams }: { searchParams
         />
       ) : (
         <>
-          <ProductPicker products={products} value={ctx?.productId ?? null} />
+          <SubjectBar products={products} value={ctx?.productId ?? null} />
           {ctx ? (
             <>
               <DemoNotice show={ctx.isDemo} />
               <Note>Generated only from your product data — no specifications are invented and no competitor text is copied. Competitor titles are used only to see which individual words buyers commonly see.</Note>
-              <Card>
-                <CardContent className="pt-6">
-                  <ListingStudio key={ctx.productId} facts={ctx.facts} market={ctx.market} currency={ctx.settings.currency} />
-                </CardContent>
-              </Card>
+              <Panel label="Listing workspace" title={ctx.title} icon={PenLine} tone="core">
+                <ListingStudio key={ctx.productId} facts={ctx.facts} market={ctx.market} currency={ctx.settings.currency} />
+              </Panel>
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">Choose one of your analysed products to start.</p>
+            <EmptyState icon={PenLine} title="Choose a product" description="Pick one of your analysed products above to draft its listing." className="py-10" />
           )}
         </>
       )}

@@ -5,7 +5,9 @@ import { getUserContext, providersFor } from "@/lib/services/settings-service";
 import { DEMO_SELLERS } from "@/lib/providers/demo/catalog";
 import { PageHeader } from "@/components/common/page-header";
 import { NewScanForm } from "@/components/scanner/new-scan-form";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Radar } from "lucide-react";
+import { Panel } from "@/components/system/panel";
+import { StatusDot } from "@/components/system/status";
 import { Badge } from "@/components/ui/badge";
 
 export const dynamic = "force-dynamic";
@@ -24,35 +26,42 @@ export default async function ScannerPage({ searchParams }: { searchParams: Prom
     // layout banner explains
   }
   return (
-    <div className="space-y-6">
-      <PageHeader title="Product Scanner" description="Find a seller's products that sell several times a month, then check competition and whether the same item can be sourced cheaper. Or bulk-analyse a list of Amazon products." />
+    <div className="space-y-4">
+      <PageHeader eyebrow="Intelligence · Scanner" title="Product Scanner" description="Find a seller's products that sell several times a month, then check competition and whether the same item can be sourced cheaper. Or bulk-analyse a list of Amazon products." />
       <NewScanForm
         defaults={{ minSales: ctx.settings.minSales, minPrice: ctx.settings.minSellingPrice, period: ctx.settings.salesPeriodDays }}
         initialSeller={seller}
         demoSellers={demo ? DEMO_SELLERS.slice(0, 5).map((s) => s.username) : []}
       />
       {scans.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Your scans</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="divide-y">
-              {scans.map((s) => (
-                <Link key={s.id} href={`/scanner/${s.id}`} className="flex items-center gap-3 py-2.5 hover:bg-muted/30">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm">{s.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {new Date(s.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {s.processed}/{s.total} processed · {s.strongFound} strong
+        <Panel label="Your scans" icon={Radar} meta={<span className="font-mono tabular">{scans.length}</span>} bodyClassName="px-0 py-0">
+          <ul className="divide-y divide-border/60">
+            {scans.map((s) => {
+              const active = s.status === "running" || s.status === "queued";
+              const pct = s.total ? Math.round((s.processed / s.total) * 100) : 0;
+              return (
+                <li key={s.id}>
+                  <Link href={`/scanner/${s.id}`} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-2/50">
+                    <StatusDot tone={s.status === "completed" ? "good" : s.status === "failed" ? "bad" : active ? "live" : "idle"} label={s.status} pulse={active} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm">{s.name}</div>
+                      <div className="font-mono text-[10.5px] text-muted-foreground tabular">
+                        {new Date(s.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {s.processed}/{s.total} processed · {s.strongFound} strong
+                      </div>
+                      {active ? (
+                        <div className="mt-1 h-0.5 w-full max-w-xs overflow-hidden rounded-full bg-surface-3" aria-hidden>
+                          <div className="h-full bg-core" style={{ width: `${pct}%` }} />
+                        </div>
+                      ) : null}
                     </div>
-                  </div>
-                  {s.isDemo ? <Badge variant="excellent">demo</Badge> : null}
-                  <Badge variant={STATUS[s.status] ?? "muted"}>{s.status}</Badge>
-                </Link>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+                    {s.isDemo ? <Badge variant="excellent">demo</Badge> : null}
+                    <Badge variant={STATUS[s.status] ?? "muted"}>{s.status}</Badge>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
       ) : null}
     </div>
   );

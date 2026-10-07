@@ -59,7 +59,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {r ? (
-          <div className="space-y-1.5 rounded-lg border p-3">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3">
             <div className="flex flex-wrap items-center gap-1">
               <EvidenceBadgeView badge="EBAY_PRODUCT_RESEARCH" />
               {isStale("research", r.observedAt, now) ? <Badge variant="warn" className="text-[10px]">stale</Badge> : null}
@@ -73,7 +73,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {s ? (
-          <div className="space-y-1.5 rounded-lg border p-3">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3">
             <div className="flex flex-wrap items-center gap-1">
               <EvidenceBadgeView badge="SUPPLIER_OBSERVATION" />
               {isStale("supplier", s.observedAt, now) ? <Badge variant="warn" className="text-[10px]">stale</Badge> : null}
@@ -86,7 +86,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {rv ? (
-          <div className="space-y-1.5 rounded-lg border p-3" data-testid="evidence-reviews">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3" data-testid="evidence-reviews">
             <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
             <Row label="Reviews on" value={rv.sourceDomain} />
             <Row label="Average rating" value={rv.averageRating === null ? "—" : `${rv.averageRating.toFixed(1)}★`} />
@@ -98,7 +98,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {lst ? (
-          <div className="space-y-1.5 rounded-lg border p-3" data-testid="evidence-listings">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3" data-testid="evidence-listings">
             <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
             <Row label="Listings you viewed (30 days)" value={`${lst.count} from ${lst.sellers} seller${lst.sellers === 1 ? "" : "s"}`} />
             <Row label="Median asking price incl. postage" value={money(lst.medianTotalPrice, lst.currency)} />
@@ -107,7 +107,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {ind.length ? (
-          <div className="space-y-1.5 rounded-lg border p-3 md:col-span-2">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3 md:col-span-2">
             <EvidenceBadgeView badge="DIRECTLY_OBSERVED" />
             {ind.map((i) => (
               <Row key={`${i.text}-${i.sourceDomain}`} label={`Visible on ${i.sourceDomain}`} value={`“${i.text}”`} />
@@ -116,7 +116,7 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
           </div>
         ) : null}
         {t ? (
-          <div className="space-y-1.5 rounded-lg border p-3">
+          <div className="space-y-1.5 rounded-md border border-border/70 bg-surface-1/50 p-3">
             <EvidenceBadgeView badge="GOOGLE_TRENDS" />
             <Row label="Keyword" value={`“${t.keyword}”${t.geo ? ` (${t.geo})` : ""}`} />
             <Row label="Direction" value={`${t.direction}${t.changePct !== null ? ` (${t.changePct >= 0 ? "+" : ""}${t.changePct}%)` : ""}`} />

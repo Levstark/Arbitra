@@ -6,7 +6,7 @@ import { ArrowUpDown, ExternalLink, Shuffle, Store } from "lucide-react";
 import type { AnalysedListing } from "@/lib/domain/analysis";
 import { formatMoney } from "@/lib/domain/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MatchBadge } from "@/components/metrics/match-badge";
 import { SourceBadge } from "@/components/metrics/source-badge";
@@ -43,18 +43,19 @@ export function ListingsTable({ listings, currency }: { listings: AnalysedListin
   return (
     <div className="space-y-3">
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <TabsList>
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="competitor">Competitors ({counts.competitor})</TabsTrigger>
           <TabsTrigger value="similar">Similar ({counts.similar})</TabsTrigger>
           <TabsTrigger value="excluded">Excluded ({counts.excluded})</TabsTrigger>
         </TabsList>
-      </Tabs>
+        {(["competitor", "similar", "excluded"] as const).map((v) => (
+          <TabsContent key={v} value={v}>
       {rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border border-dashed border-border-strong/60 bg-surface-1/40 p-6 text-center text-sm text-muted-foreground">
           {tab === "competitor" ? "No closely matched listings were found." : tab === "similar" ? "No similar listings." : "Nothing was excluded."}
         </p>
       ) : (
-        <div className="rounded-lg border">
+        <div className="rounded-md border border-border/70">
           <Table>
             <TableHeader>
               <TableRow>
@@ -132,17 +133,17 @@ export function ListingsTable({ listings, currency }: { listings: AnalysedListin
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
-                        <Button asChild variant="ghost" size="icon-sm" title="View listing">
+                        <Button asChild variant="ghost" size="icon-sm" title="View listing" aria-label="View listing">
                           <a href={lst.url} target="_blank" rel="noopener noreferrer">
                             <ExternalLink />
                           </a>
                         </Button>
-                        <Button asChild variant="ghost" size="icon-sm" title="Research this seller">
+                        <Button asChild variant="ghost" size="icon-sm" title="Research this seller" aria-label="Research this seller">
                           <Link href={`/sellers?seller=${encodeURIComponent(lst.seller.username)}`}>
                             <Store />
                           </Link>
                         </Button>
-                        <Button asChild variant="ghost" size="icon-sm" title="Find supplier match">
+                        <Button asChild variant="ghost" size="icon-sm" title="Find supplier match" aria-label="Find supplier match">
                           <Link href={`/supplier-match?item=${encodeURIComponent(lst.legacyItemId ?? lst.listingId)}`}>
                             <Shuffle />
                           </Link>
@@ -156,6 +157,9 @@ export function ListingsTable({ listings, currency }: { listings: AnalysedListin
           </Table>
         </div>
       )}
+          </TabsContent>
+        ))}
+      </Tabs>
       <p className="text-[11px] text-muted-foreground">
         Seller profiles open on {EBAY_DOMAINS.EBAY_GB}. Hover a match badge to see exactly what matched and what differs.
       </p>

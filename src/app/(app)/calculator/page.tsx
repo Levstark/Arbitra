@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { getUserContext } from "@/lib/services/settings-service";
 import { getProductContext } from "@/lib/services/intelligence/product-context";
@@ -15,16 +16,24 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
   const r = productCtx?.result;
   const ov = productCtx?.overrides ?? {};
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="mx-auto max-w-6xl space-y-4">
       <PageHeader
+        eyebrow="Studios · Profit intelligence"
         title="Profit Intelligence"
         description="Net and risk-adjusted profit, break-even and minimum viable price with your fee settings — plus what-if scenarios for volume, supplier and sale price, returns and ad rate."
+        status={
+          productCtx ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="label-caps">Prefilled from</span>
+              <Link href={`/products/${productCtx.productId}`} className="font-medium text-foreground hover:underline">
+                {productCtx.title}
+              </Link>
+            </span>
+          ) : (
+            <span className="text-[11px] text-muted-foreground">Blank calculator — open it from a product page to prefill its costs and price.</span>
+          )
+        }
       />
-      {productCtx ? (
-        <p className="text-sm text-muted-foreground">
-          Prefilled from <span className="font-medium text-foreground">{productCtx.title}</span>.
-        </p>
-      ) : null}
       <DemoNotice show={Boolean(productCtx?.isDemo)} />
       <ProfitIntelligence
         key={productCtx?.productId ?? "blank"}

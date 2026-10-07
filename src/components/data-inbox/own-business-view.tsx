@@ -53,9 +53,9 @@ export function OwnBusinessView({ ob }: { ob: OwnBusinessIntelligence }) {
         <Tile label="Conversion" value={ob.conversion?.salesConversionPct !== null && ob.conversion?.salesConversionPct !== undefined ? `${ob.conversion.salesConversionPct}%` : "—"} sub={ob.conversion ? `${num(ob.conversion.pageViews)} views · CTR ${ob.conversion.clickThroughPct ?? "—"}%` : "Import a traffic report"} />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="overflow-x-auto rounded-lg border lg:col-span-2">
+        <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none lg:col-span-2">
           <table className="w-full text-xs">
-            <thead className="bg-muted/50">
+            <thead className="bg-surface-2/70">
               <tr>
                 {["Product", "Units", "Revenue", "Avg price", "Profit", "Last sale"].map((h) => (
                   <th key={h} className="px-2 py-1.5 text-left font-medium">
@@ -82,7 +82,7 @@ export function OwnBusinessView({ ob }: { ob: OwnBusinessIntelligence }) {
           </table>
         </div>
         <div className="space-y-3">
-          <div className="rounded-lg border p-3">
+          <div className="rounded-md border border-border/70 bg-surface-1/50 p-3">
             <p className="mb-2 text-xs font-semibold">Monthly (seasonal) performance</p>
             <ul className="space-y-1 text-xs">
               {ob.monthly.slice(-12).map((m) => (
@@ -95,7 +95,7 @@ export function OwnBusinessView({ ob }: { ob: OwnBusinessIntelligence }) {
               ))}
             </ul>
           </div>
-          <div className="rounded-lg border p-3">
+          <div className="rounded-md border border-border/70 bg-surface-1/50 p-3">
             <p className="mb-2 text-xs font-semibold">Categories</p>
             <ul className="space-y-1 text-xs">
               {ob.categories.slice(0, 8).map((c) => (

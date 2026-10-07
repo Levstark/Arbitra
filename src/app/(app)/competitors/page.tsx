@@ -16,8 +16,9 @@ export default async function CompetitorsPage({ searchParams }: { searchParams: 
   const { product } = await searchParams;
   const [rows, products, ctx] = await Promise.all([getCompetitorRows(user.id, product), listProductsForPicker(user.id), getUserContext(user.id)]);
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       <PageHeader
+        eyebrow="Intelligence · Competitors"
         title="Competitor Research"
         description="Every competing and similar eBay listing found across the products you've analysed — who sells it, at what price, how fast it sells and what margin it leaves you."
       />

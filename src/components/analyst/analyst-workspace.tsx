@@ -8,6 +8,7 @@ import { ANALYST_MODES, ANALYST_MODE_HELP, ANALYST_MODE_LABELS, type AnalystAnsw
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { AnswerView } from "./answer-view";
+import { ScanLoader } from "@/components/system/scan";
 
 export interface WorkspaceTurn {
   id: string;
@@ -21,15 +22,17 @@ export interface WorkspaceProps {
   turns: WorkspaceTurn[];
   contextProduct: { productId: string; title: string } | null;
   examples: string[];
+  /** Prefilled from the command palette (?q=) — never sent until the user asks. */
+  initialQuestion?: string;
 }
 
 /** The /analyst conversation: mode picker, question box, grounded answers with evidence. */
-export function AnalystWorkspace({ conversations, conversationId: initialId, turns: initialTurns, contextProduct, examples }: WorkspaceProps) {
+export function AnalystWorkspace({ conversations, conversationId: initialId, turns: initialTurns, contextProduct, examples, initialQuestion = "" }: WorkspaceProps) {
   const router = useRouter();
   const [conversationId, setConversationId] = useState<string | null>(initialId);
   const [turns, setTurns] = useState<WorkspaceTurn[]>(initialTurns);
   const [mode, setMode] = useState<AnalystMode>("AUTO");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialQuestion);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -73,16 +76,17 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
 
   return (
     <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <aside className="space-y-2" data-testid="analyst-conversations">
+      <aside className="min-w-0 space-y-2 lg:sticky lg:top-20 lg:self-start" data-testid="analyst-conversations">
         <Button asChild variant="outline" size="sm" className="w-full justify-start">
           <Link href="/analyst">
             <MessageSquarePlus className="size-4" /> New conversation
           </Link>
         </Button>
-        <div className="space-y-1">
+        <p className="label-caps hidden px-1 pt-1 lg:block">Conversations</p>
+        <div className="flex gap-1 overflow-x-auto pb-1 lg:block lg:space-y-0.5 lg:overflow-visible lg:pb-0">
           {conversations.length ? (
             conversations.map((c) => (
-              <Link key={c.id} href={`/analyst?c=${c.id}`} className={`block truncate rounded-md px-2 py-1.5 text-xs hover:bg-muted ${c.id === conversationId ? "bg-muted font-medium" : "text-muted-foreground"}`} title={c.title}>
+              <Link key={c.id} href={`/analyst?c=${c.id}`} aria-current={c.id === conversationId ? "page" : undefined} className={`block max-w-[14rem] shrink-0 truncate rounded-md border px-2 py-1.5 text-xs lg:max-w-none lg:border-transparent ${c.id === conversationId ? "border-core/40 bg-sidebar-accent font-medium text-foreground" : "border-border text-muted-foreground hover:bg-surface-2"}`} title={c.title}>
                 {c.title}
               </Link>
             ))
@@ -94,14 +98,15 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
 
       <div className="min-w-0 space-y-4">
         {turns.length === 0 ? (
-          <div className="space-y-3 rounded-lg border p-4">
+          <div className="surface-panel space-y-3 rounded-lg p-4">
+            <p className="label-caps">AI Analyst · ready</p>
             <p className="flex items-center gap-2 text-sm font-medium">
-              <Sparkles className="size-4 text-primary" /> Ask about your products, sellers, seasons, profit, risk, listings or your own store.
+              <Sparkles className="size-4 text-core" aria-hidden /> Ask about your products, sellers, seasons, profit, risk, listings or your own store.
             </p>
             <p className="text-xs text-muted-foreground">Answers come only from your Arbitra data, with every source labelled — DIRECTLY OBSERVED, USER SUPPLIED, IMPORTED, OWN STORE VERIFIED DATA, INFERRED or UNAVAILABLE. Nothing is invented.</p>
             <div className="flex flex-wrap gap-1.5" data-testid="analyst-examples">
               {examples.map((q) => (
-                <button key={q} type="button" onClick={() => void ask(q)} disabled={pending} className="rounded-full border px-2.5 py-1 text-xs hover:bg-muted disabled:opacity-50">
+                <button key={q} type="button" onClick={() => void ask(q)} disabled={pending} className="rounded-full border border-border bg-surface-2/50 px-2.5 py-1 text-xs text-muted-foreground hover:border-core/40 hover:text-foreground disabled:opacity-50">
                   {q}
                 </button>
               ))}
@@ -111,16 +116,17 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
 
         {turns.map((t, i) => (
           <div key={t.id} className="space-y-2" data-testid="analyst-turn">
-            <p className="ml-auto w-fit max-w-[85%] rounded-lg bg-primary/10 px-3 py-2 text-sm" data-testid="analyst-question">{t.question}</p>
-            <div className="rounded-lg border bg-card p-3">
+            <p className="ml-auto w-fit max-w-[85%] rounded-lg border border-core/25 bg-core/[0.08] px-3 py-2 text-sm" data-testid="analyst-question">{t.question}</p>
+            <div className="surface-panel relative rounded-lg p-3 pl-4 before:absolute before:inset-y-3 before:left-0 before:w-[2px] before:rounded-full before:bg-core/60">
               {t.answer ? <AnswerView answer={t.answer} prefix={`t${i}`} onFollowUp={i === turns.length - 1 ? (q) => void ask(q) : undefined} /> : <p className="text-sm text-muted-foreground">No stored answer.</p>}
             </div>
           </div>
         ))}
+        {pending ? <ScanLoader label="Analysing your evidence…" detail="Planning the question, running only the tools it needs and checking every statement against its sources." /> : null}
         <div ref={bottom} />
 
         <form
-          className="sticky bottom-2 space-y-2 rounded-lg border bg-background/95 p-3 shadow-sm backdrop-blur"
+          className="sticky bottom-20 z-10 space-y-2 rounded-lg border border-border-strong/60 bg-popover/95 p-3 shadow-xl shadow-black/40 backdrop-blur lg:bottom-3"
           onSubmit={(e) => {
             e.preventDefault();
             void ask(text);
@@ -130,7 +136,7 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1.5 text-xs">
               <span className="text-muted-foreground">Mode</span>
-              <select value={mode} onChange={(e) => setMode(e.target.value as AnalystMode)} className="h-8 rounded-md border border-input bg-background/40 px-2 text-xs" data-testid="analyst-mode" aria-label="Analyst mode">
+              <select value={mode} onChange={(e) => setMode(e.target.value as AnalystMode)} className="h-9 rounded-md border border-input bg-surface-2/70 px-2 text-xs sm:h-8" data-testid="analyst-mode" aria-label="Analyst mode">
                 {ANALYST_MODES.map((m) => (
                   <option key={m} value={m}>
                     {ANALYST_MODE_LABELS[m]}
@@ -138,7 +144,7 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
                 ))}
               </select>
             </label>
-            <span className="text-[11px] text-muted-foreground">{ANALYST_MODE_HELP[mode]}</span>
+            <span className="hidden text-[11px] text-muted-foreground sm:inline">{ANALYST_MODE_HELP[mode]}</span>
             {contextProduct ? (
               <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" data-testid="analyst-context-product">
                 About: {contextProduct.title}
@@ -171,7 +177,7 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
               aria-label="Your question"
             />
             <Button type="submit" disabled={pending || !text.trim()} data-testid="analyst-submit" className="self-end">
-              {pending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+              {pending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
               Ask
             </Button>
           </div>

@@ -15,7 +15,7 @@ export function VerdictBadge({ code, size = "sm", className }: { code: VerdictCo
   const v = VERDICTS[code as VerdictCode] ?? VERDICTS.INSUFFICIENT_DATA;
   return (
     <Badge variant={VERDICT_VARIANT[v.tone]} className={cn(size === "lg" ? "px-3 py-1 text-sm font-semibold tracking-wide uppercase" : "uppercase tracking-wide text-[10px] font-semibold", className)}>
-      <span aria-hidden>{v.emoji}</span> {v.label}
+      <span className="inline-block size-1.5 shrink-0 rounded-full bg-current" aria-hidden /> {v.label}
     </Badge>
   );
 }

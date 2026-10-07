@@ -16,7 +16,7 @@ function DropdownMenuContent({ className, sideOffset = 4, ...props }: React.Comp
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
-        className={cn("z-50 min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95", className)}
+        className={cn("z-50 min-w-[10rem] overflow-hidden rounded-md border border-border-strong/60 bg-popover p-1 text-popover-foreground shadow-xl shadow-black/40 animate-in fade-in-0 zoom-in-95", className)}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

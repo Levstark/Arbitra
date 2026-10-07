@@ -24,7 +24,7 @@ const num = (s: string): number | null => {
 };
 const tri = (v: boolean | null) => (v === null ? "" : v ? "yes" : "no");
 const fromTri = (s: string): boolean | null => (s === "yes" ? true : s === "no" ? false : null);
-const selectClass = "h-9 w-full rounded-md border border-input bg-background/40 px-2 text-sm";
+const selectClass = "h-10 w-full rounded-md border border-input bg-surface-2/70 px-2 text-base sm:h-9 sm:text-sm focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none";
 
 function copy(text: string) {
   void navigator.clipboard?.writeText(text).then(
@@ -49,7 +49,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
 
   return (
     <Tabs defaultValue="listing" className="space-y-4">
-      <TabsList>
+      <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
         <TabsTrigger value="listing">Listing</TabsTrigger>
         <TabsTrigger value="trust">UK trust</TabsTrigger>
         <TabsTrigger value="psychology">Psychology</TabsTrigger>
@@ -65,14 +65,14 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         </div>
 
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold">Title options</h3>
+          <h3 className="label-caps">Title options</h3>
           <ul className="space-y-2">
             {titles.map((t) => (
-              <li key={`${t.style}-${t.text}`} className="rounded-lg border p-3">
+              <li key={`${t.style}-${t.text}`} className="rounded-md border border-border/70 bg-surface-1/50 p-3 transition-colors hover:border-border-strong">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary" className="text-[10px] uppercase">{t.style}</Badge>
-                  <span className="text-xs text-muted-foreground tabular">{t.length}/{EBAY_TITLE_LIMIT}</span>
-                  <span className="text-xs text-muted-foreground">score {t.score.score ?? "—"}</span>
+                  <Badge variant="secondary" className="font-mono text-[10px] tracking-[0.08em] uppercase">{t.style}</Badge>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular">{t.length}/{EBAY_TITLE_LIMIT}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular">score {t.score.score ?? "—"}</span>
                   <div className="ml-auto flex gap-1">
                     <Button type="button" size="sm" variant="ghost" onClick={() => copy(t.text)} aria-label="Copy title"><Copy /></Button>
                     <Button type="button" size="sm" variant="outline" onClick={() => set({ title: t.text })}>Use</Button>
@@ -86,20 +86,23 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         </section>
 
         <section className="space-y-2">
-          <Label htmlFor="ls-title" className="text-sm font-semibold">Your title (checked live)</Label>
+          <Label htmlFor="ls-title" className="label-caps text-core">Your title (checked live)</Label>
           <Input id="ls-title" value={draft.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
-          <p className={draft.title.length > EBAY_TITLE_LIMIT ? "text-xs text-bad" : "text-xs text-muted-foreground"}>
+          <div className="h-1 w-full overflow-hidden rounded-full bg-surface-3" aria-hidden>
+            <div className={draft.title.length > EBAY_TITLE_LIMIT ? "h-full bg-bad" : draft.title.length >= EBAY_TITLE_LIMIT * 0.85 ? "h-full bg-good" : "h-full bg-core/70"} style={{ width: `${Math.min(100, (draft.title.length / EBAY_TITLE_LIMIT) * 100)}%` }} />
+          </div>
+          <p className={draft.title.length > EBAY_TITLE_LIMIT ? "font-mono text-[11px] text-bad tabular" : "font-mono text-[11px] text-muted-foreground tabular"} aria-live="polite">
             {draft.title.length}/{EBAY_TITLE_LIMIT} characters · TITLE SCORE {yourTitle.score ?? "—"} — {yourTitle.summary}
           </p>
           <details>
-            <summary className="cursor-pointer text-xs font-medium text-primary select-none">Why this title score</summary>
+            <summary className="cursor-pointer font-mono text-[10.5px] tracking-[0.08em] text-core uppercase select-none">Why this title score</summary>
             <ReasonList reasons={yourTitle.reasons} className="mt-2" />
           </details>
         </section>
 
         {out.warnings.length ? (
-          <section className="space-y-1.5 rounded-lg border border-warn/30 bg-warn/5 p-3">
-            <h3 className="text-xs font-semibold tracking-wide text-warn uppercase">Missing information</h3>
+          <section className="relative space-y-1.5 overflow-hidden rounded-md border border-warn/30 bg-warn/5 p-3 pl-4 before:absolute before:inset-y-0 before:left-0 before:w-[2px] before:bg-warn">
+            <h3 className="label-caps text-warn">Missing information</h3>
             <ul className="space-y-1 text-sm">
               {out.warnings.map((w) => (
                 <li key={w}>• {w}</li>
@@ -111,10 +114,10 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Description</h3>
+              <h3 className="label-caps">Description</h3>
               <Button type="button" size="sm" variant="ghost" onClick={() => copy(generated.description.text)}><Copy /> Copy</Button>
             </div>
-            <div className="space-y-3 rounded-lg border p-3 text-sm">
+            <div className="space-y-3 rounded-md border border-border/70 bg-surface-1/50 p-3 text-sm">
               {generated.description.sections.map((s) => (
                 <div key={s.heading}>
                   <div className="font-medium">{s.heading}</div>
@@ -124,7 +127,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
             </div>
             {generated.bullets.length ? (
               <>
-                <h3 className="pt-2 text-sm font-semibold">Bullet points</h3>
+                <h3 className="label-caps pt-2">Bullet points</h3>
                 <ul className="space-y-1 text-sm">
                   {generated.bullets.map((b) => (
                     <li key={b}>• {b}</li>
@@ -134,7 +137,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
             ) : null}
           </section>
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Item specifics</h3>
+            <h3 className="label-caps">Item specifics</h3>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -157,9 +160,9 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
           </section>
         </div>
 
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-4 rounded-md border border-border/70 bg-surface-1/40 p-3 md:grid-cols-3 md:divide-x md:divide-border/60 [&>section]:md:pl-4 [&>section:first-child]:md:pl-0">
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Pricing</h3>
+            <h3 className="label-caps">Pricing</h3>
             <Badge variant={out.pricing.status === "RECOMMENDED" ? "good" : out.pricing.status === "TIGHT" ? "warn" : out.pricing.status === "BELOW_MIN_VIABLE" ? "bad" : "muted"}>{out.pricing.statusLabel}</Badge>
             <p className="text-sm">{out.pricing.summary}</p>
             {out.pricing.band ? (
@@ -172,7 +175,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
             ))}
           </section>
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Postage</h3>
+            <h3 className="label-caps">Postage</h3>
             <ul className="space-y-1 text-sm text-muted-foreground">
               {out.postage.map((p) => (
                 <li key={p}>• {p}</li>
@@ -180,7 +183,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
             </ul>
           </section>
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Returns</h3>
+            <h3 className="label-caps">Returns</h3>
             <ul className="space-y-1 text-sm text-muted-foreground">
               {out.returns.map((p) => (
                 <li key={p}>• {p}</li>
@@ -190,7 +193,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         </div>
         {out.sellingPoints.length ? (
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Key selling points (from your product data)</h3>
+            <h3 className="label-caps">Key selling points (from your product data)</h3>
             <ul className="space-y-1 text-sm">
               {out.sellingPoints.map((p) => (
                 <li key={p}>• {p}</li>
@@ -246,7 +249,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         </div>
         <ExplainedScoreView s={trust.score} />
         {trust.warnings.length ? (
-          <ul className="space-y-1 rounded-lg border border-bad/30 bg-bad/5 p-3 text-sm">
+          <ul className="space-y-1 rounded-md border border-bad/30 bg-bad/5 p-3 text-sm">
             {trust.warnings.map((w) => (
               <li key={w}>• {w}</li>
             ))}
@@ -254,7 +257,7 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
         ) : null}
         <ul className="space-y-2">
           {trust.recommendations.map((r) => (
-            <li key={r.id} className="rounded-lg border p-2.5 text-sm">
+            <li key={r.id} className="rounded-md border border-border/70 bg-surface-1/50 p-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={r.status === "ok" ? "good" : r.status === "missing" ? "warn" : "muted"} className="text-[10px] uppercase">{r.status === "ok" ? "in place" : r.status === "missing" ? "missing" : "not set"}</Badge>
                 <span className="font-medium">{r.title}</span>

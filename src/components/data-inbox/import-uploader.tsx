@@ -183,7 +183,7 @@ export function ImportUploader({
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="space-y-1 text-xs">
           <span className="font-medium">Data type</span>
-          <select className="h-9 w-full rounded-md border border-input bg-background/40 px-2 text-sm" value={kind} onChange={(e) => { const k = e.target.value as ImportKind | ""; setKind(k); if (file || text.trim()) void runPreview(file, text, k); }} data-testid="import-kind">
+          <select className="h-10 w-full rounded-md border border-input bg-surface-2/70 px-2 text-base sm:h-9 sm:text-sm focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none" value={kind} onChange={(e) => { const k = e.target.value as ImportKind | ""; setKind(k); if (file || text.trim()) void runPreview(file, text, k); }} data-testid="import-kind">
             <option value="">Detect automatically</option>
             {offered.map((k) => (
               <option key={k} value={k}>
@@ -194,7 +194,7 @@ export function ImportUploader({
         </label>
         <label className="space-y-1 text-xs">
           <span className="font-medium">Link to product (optional)</span>
-          <select className="h-9 w-full rounded-md border border-input bg-background/40 px-2 text-sm" value={productId} onChange={(e) => setProductId(e.target.value)} data-testid="import-product">
+          <select className="h-10 w-full rounded-md border border-input bg-surface-2/70 px-2 text-base sm:h-9 sm:text-sm focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none" value={productId} onChange={(e) => setProductId(e.target.value)} data-testid="import-product">
             <option value="">Match automatically (SKU / item number / search words)</option>
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -243,9 +243,9 @@ export function ImportUploader({
             </ul>
           ) : null}
           {cols.length ? (
-            <div className="overflow-x-auto rounded-lg border">
+            <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
               <table className="w-full text-xs">
-                <thead className="bg-muted/50">
+                <thead className="bg-surface-2/70">
                   <tr>
                     {cols.map(([h]) => (
                       <th key={h} className="px-2 py-1.5 text-left font-medium">

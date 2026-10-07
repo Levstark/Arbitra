@@ -16,6 +16,7 @@ import { MatchBadge } from "@/components/metrics/match-badge";
 import { SourceBadge } from "@/components/metrics/source-badge";
 import { ScoreNumber } from "@/components/metrics/score";
 import { QuickSaveButton } from "./product-actions";
+import { cn } from "@/lib/utils";
 
 const SORTS = {
   sold: { label: "Most sold", fn: (r: CompetitorRow) => r.sold30 ?? -1 },
@@ -35,13 +36,18 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
     return rows.filter((r) => includeSimilar || r.role === "competitor").sort((a, b) => fn(b) - fn(a));
   }, [rows, sort, includeSimilar]);
 
+  const identical = rows.filter((r) => r.role === "competitor").length;
+  const similar = rows.length - identical;
+  const sellers = new Set(sorted.map((r) => r.seller)).size;
+  const withSold = sorted.filter((r) => r.sold30 !== null).length;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="surface-panel flex flex-wrap items-end gap-3 rounded-lg px-3 py-3 sm:px-4" role="toolbar" aria-label="Filter competitor listings">
         <div className="w-full space-y-1.5 sm:w-80">
-          <Label>Product</Label>
+          <Label className="label-caps">Product</Label>
           <Select value={selectedProduct ?? "all"} onValueChange={(v) => router.push(v === "all" ? "/competitors" : `/competitors?product=${v}`)}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Product">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -54,10 +60,10 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
             </SelectContent>
           </Select>
         </div>
-        <div className="w-48 space-y-1.5">
-          <Label>Sort by</Label>
+        <div className="w-full space-y-1.5 sm:w-48">
+          <Label className="label-caps">Sort by</Label>
           <Select value={sort} onValueChange={(v) => setSort(v as keyof typeof SORTS)}>
-            <SelectTrigger>
+            <SelectTrigger aria-label="Sort by">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -71,11 +77,81 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
         </div>
         <div className="flex h-9 items-center gap-2">
           <Switch id="sim" checked={includeSimilar} onCheckedChange={setIncludeSimilar} />
-          <Label htmlFor="sim">Include similar (non-identical) listings</Label>
+          <Label htmlFor="sim" className="text-xs">Include similar (non-identical) listings</Label>
         </div>
-        <span className="ml-auto text-xs text-muted-foreground">{sorted.length} listings</span>
+        <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular" aria-live="polite">{sorted.length} listings</span>
       </div>
-      <div className="rounded-xl border bg-card">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border/70 bg-border/70 sm:grid-cols-4" data-testid="competitor-summary">
+        <div className="bg-surface-1 px-3 py-2">
+          <dt className="label-caps">Identical</dt>
+          <dd className="font-mono text-lg font-semibold tabular">{identical}</dd>
+        </div>
+        <div className="bg-surface-1 px-3 py-2">
+          <dt className="label-caps">Similar</dt>
+          <dd className="font-mono text-lg font-semibold tabular">{similar}</dd>
+        </div>
+        <div className="bg-surface-1 px-3 py-2">
+          <dt className="label-caps">Sellers shown</dt>
+          <dd className="font-mono text-lg font-semibold tabular">{sellers}</dd>
+        </div>
+        <div className="bg-surface-1 px-3 py-2">
+          <dt className="label-caps">With sold data</dt>
+          <dd className={cn("font-mono text-lg font-semibold tabular", withSold ? "" : "text-subtle")}>
+            {withSold}
+            <span className="ml-1 text-xs font-normal text-muted-foreground">/ {sorted.length}</span>
+          </dd>
+        </div>
+      </dl>
+      {/* phone: one card per listing, key numbers first */}
+      <ul className="space-y-2 sm:hidden" data-testid="competitor-cards">
+        {sorted.map((r) => (
+          <li key={r.key} className="surface-panel space-y-2 rounded-lg p-3 text-sm">
+            <div className="flex items-start justify-between gap-2">
+              <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
+                {r.title}
+              </a>
+              <MatchBadge score={r.match} showLabel={false} />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="font-mono text-foreground">{r.seller}</span>
+              {r.role === "similar" ? <Badge variant="warn">similar</Badge> : null}
+              {r.isDemo ? <SourceBadge source="demo" /> : null}
+            </div>
+            <dl className="grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-surface-1/50 p-2">
+              <div>
+                <dt className="label-caps text-[9.5px]">Price</dt>
+                <dd className="font-mono font-medium tabular">{formatMoney(r.price, currency)}</dd>
+              </div>
+              <div>
+                <dt className="label-caps text-[9.5px]">30-day sales</dt>
+                <dd className={cn("font-mono tabular", r.sold30 === null && "text-xs text-muted-foreground italic")}>{r.sold30 === null ? "Unavailable" : r.sold30}</dd>
+              </div>
+              <div>
+                <dt className="label-caps text-[9.5px]">Est. margin</dt>
+                <dd className={cn("font-mono tabular", r.marginPct === null ? "text-muted-foreground" : r.marginPct >= 15 ? "text-good" : r.marginPct >= 0 ? "text-ok" : "text-bad")}>{r.marginPct === null ? "—" : `${r.marginPct.toFixed(1)}%`}</dd>
+              </div>
+            </dl>
+            <div className="flex flex-wrap gap-1">
+              <Button asChild variant="ghost" size="sm">
+                <Link href={`/products/${r.productId}`}>
+                  <ScanSearch /> Product
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <Link href={`/sellers?seller=${encodeURIComponent(r.seller)}`}>
+                  <Store /> Seller
+                </Link>
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <Link href={`/supplier-match?item=${encodeURIComponent(r.legacyItemId ?? r.listingId)}`}>
+                  <Shuffle /> Supplier
+                </Link>
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden rounded-lg border border-border/70 bg-card sm:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -98,7 +174,7 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
           <TableBody>
             {sorted.map((r) => (
               <TableRow key={r.key}>
-                <TableCell className="font-medium">{r.seller}</TableCell>
+                <TableCell className="font-mono text-[12.5px] font-medium">{r.seller}</TableCell>
                 <TableCell className="whitespace-normal">
                   <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
                     {r.title}
@@ -112,7 +188,7 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
                 <TableCell>
                   <MatchBadge score={r.match} showLabel={false} />
                 </TableCell>
-                <TableCell className="font-medium">{formatMoney(r.price, currency)}</TableCell>
+                <TableCell className="font-mono font-medium tabular">{formatMoney(r.price, currency)}</TableCell>
                 <TableCell className="text-muted-foreground">{r.shipping === null ? "—" : r.shipping === 0 ? "Free" : formatMoney(r.shipping, currency)}</TableCell>
                 <TableCell>{r.sold7 ?? <span className="text-xs text-muted-foreground italic">n/a</span>}</TableCell>
                 <TableCell>
@@ -136,28 +212,28 @@ export function CompetitorTable({ rows, products, selectedProduct, currency }: {
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-0.5">
-                    <Button asChild variant="ghost" size="icon-sm" title="View listing">
+                    <Button asChild variant="ghost" size="icon-sm" title="View listing" aria-label="View listing">
                       <a href={r.url} target="_blank" rel="noopener noreferrer">
                         <ExternalLink />
                       </a>
                     </Button>
-                    <Button asChild variant="ghost" size="icon-sm" title="View seller on eBay">
+                    <Button asChild variant="ghost" size="icon-sm" title="View seller on eBay" aria-label="View seller on eBay">
                       <a href={`https://www.ebay.co.uk/usr/${encodeURIComponent(r.seller)}`} target="_blank" rel="noopener noreferrer">
                         <UserRound />
                       </a>
                     </Button>
-                    <Button asChild variant="ghost" size="icon-sm" title="Research this seller">
+                    <Button asChild variant="ghost" size="icon-sm" title="Research this seller" aria-label="Research this seller">
                       <Link href={`/sellers?seller=${encodeURIComponent(r.seller)}`}>
                         <Store />
                       </Link>
                     </Button>
-                    <Button asChild variant="ghost" size="icon-sm" title="Analyse product">
+                    <Button asChild variant="ghost" size="icon-sm" title="Analyse product" aria-label="Analyse product">
                       <Link href={`/products/${r.productId}`}>
                         <ScanSearch />
                       </Link>
                     </Button>
                     <QuickSaveButton productId={r.productId} className="px-2" />
-                    <Button asChild variant="ghost" size="icon-sm" title="Find supplier match">
+                    <Button asChild variant="ghost" size="icon-sm" title="Find supplier match" aria-label="Find supplier match">
                       <Link href={`/supplier-match?item=${encodeURIComponent(r.legacyItemId ?? r.listingId)}`}>
                         <Shuffle />
                       </Link>

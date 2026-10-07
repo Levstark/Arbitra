@@ -1,10 +1,14 @@
-import { AlertTriangle, ArrowDown, Ban, CheckCircle2, CircleSlash2, Clock, Scale, ShieldCheck, Wrench, XCircle } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, CircleSlash2, Clock, Gavel, Scale, ShieldCheck, Wrench, XCircle } from "lucide-react";
 import Link from "next/link";
-import { VERDICT_TONE, type AnalystVerdict } from "@/lib/analyst/types";
+import { VERDICT_TONE } from "@/lib/analyst/types";
 import { AGENT_DESCRIPTIONS, AGENT_LABELS, STANCE_LABELS, type AgentResult, type AgentStance, type AuditReport, type MultiAgentRunResult } from "@/lib/agents/types";
 import { Badge } from "@/components/ui/badge";
 import { EvidenceCard, Section, StatementList } from "@/components/analyst/answer-view";
+import { ConfidenceMeter } from "@/components/system/meter";
+import { Panel } from "@/components/system/panel";
+import { VerdictChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
+import { AgentPipeline, ExecutionTimeline, type PipelineAgent } from "./pipeline";
 
 /**
  * Renders one multi-agent run: ARBITRA CORE's final verdict and the rules that decided it, the
@@ -14,18 +18,17 @@ import { cn } from "@/lib/utils";
  */
 
 const STANCE_TONE: Record<AgentStance, "good" | "warn" | "bad" | "muted" | "info"> = { positive: "good", caution: "warn", hold: "warn", negative: "bad", insufficient: "muted", info: "info" };
-const LEVEL_TONE = { VERY_HIGH: "good", HIGH: "good", MEDIUM: "ok", LOW: "warn", INSUFFICIENT_DATA: "muted" } as const;
 const WAVE_TITLE: Record<number, string> = { 1: "Wave 1 — lead / independent agents", 2: "Wave 2 — vetting the shortlist", 3: "Wave 3 — Evidence Auditor" };
 
 function AgentCard({ r, wave, index, prefix }: { r: AgentResult; wave: number; index: Map<string, number>; prefix: string }) {
   const failed = r.status === "failed";
   return (
-    <details className={cn("group rounded-lg border bg-card", failed && "border-bad/50 bg-bad/5")} data-testid="agent-card" data-role={r.role} data-status={r.status} data-wave={wave}>
+    <details className={cn("group surface-panel rounded-lg open:border-border-strong", failed && "border-bad/50 bg-bad/5")} data-testid="agent-card" data-role={r.role} data-status={r.status} data-wave={wave}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3 [&::-webkit-details-marker]:hidden">
         {failed ? <XCircle className="size-4 text-bad" aria-hidden /> : <CheckCircle2 className="size-4 text-good" aria-hidden />}
-        <span className="text-xs font-semibold tracking-widest">{r.label}</span>
+        <span className="font-mono text-[11px] font-semibold tracking-[0.1em]">{r.label}</span>
         <Badge variant={failed ? "bad" : "muted"} className="text-[10px] uppercase">{failed ? "failed" : "ran"}</Badge>
-        {r.verdict ? <Badge variant={STANCE_TONE[r.stance]} data-testid="agent-verdict">{r.verdict}</Badge> : null}
+        {r.verdict ? <VerdictChip verdict={r.verdict} tone={STANCE_TONE[r.stance] === "info" ? "info" : STANCE_TONE[r.stance]} data-testid="agent-verdict" /> : null}
         {!failed ? <span className="text-xs text-muted-foreground">{STANCE_LABELS[r.stance]} · confidence {r.confidence.score}/100</span> : null}
         <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
           <Clock className="size-3" aria-hidden /> {r.durationMs} ms
@@ -157,81 +160,147 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
   const index = new Map(run.evidence.map((e, i) => [e.id, i + 1]));
   const c = run.core;
   const waves = [1, 2, 3].map((w) => ({ w, agents: run.selected.filter((s) => s.wave === w).map((s) => ({ s, r: run.results.find((x) => x.role === s.role) })).filter((x): x is { s: typeof x.s; r: AgentResult } => Boolean(x.r)) })).filter((x) => x.agents.length);
-  const tone = c.verdict ? VERDICT_TONE[c.verdict as AnalystVerdict] : "muted";
+  const pipeline: PipelineAgent[] = run.selected.map((s) => {
+    const r = run.results.find((x) => x.role === s.role);
+    return { role: s.role, wave: s.wave, state: r?.status === "failed" ? "failed" : "completed", verdict: r?.verdict ?? null, stance: r?.stance, durationMs: r?.durationMs, error: r?.error ?? null };
+  });
+  const decisive = [...c.policy].reverse().find((p) => p.effect === "cap" || p.effect === "block") ?? null;
   return (
     <article className="space-y-4" data-testid="agent-run" data-status={run.status}>
       {/* ---- final verdict ---- */}
-      <section className={cn("space-y-3 rounded-xl border p-4", tone === "good" && "border-good/40 bg-good/5", tone === "bad" && "border-bad/40 bg-bad/5", tone === "info" && "border-info/40 bg-info/5")} data-testid="core-verdict" data-verdict={c.verdict ?? "none"}>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold tracking-widest text-muted-foreground">ARBITRA CORE</span>
-          {c.label ? <Badge variant={tone === "muted" ? "muted" : tone === "info" ? "info" : tone} className="text-sm">{c.label}</Badge> : null}
-          {c.baseline && c.verdict && c.baseline !== c.verdict ? <span className="text-xs text-muted-foreground">baseline {c.baseline.replace(/_/g, " ")} → capped</span> : null}
-          <Badge variant={LEVEL_TONE[c.confidence.level]} className="ml-auto">confidence {c.confidence.score}/100</Badge>
-          {run.status !== "completed" ? <Badge variant={run.status === "failed" ? "bad" : "warn"}>{run.status}</Badge> : null}
-        </div>
-        <p className="text-base font-semibold leading-snug" data-testid="core-headline">
-          {c.headline}
-        </p>
-        {run.provider.narrative ? <p className="text-sm text-muted-foreground italic">{run.provider.narrative}</p> : null}
-        <StatementList items={c.reasons} index={index} prefix={prefix} testId="core-reasons" />
-        {c.policy.length > 1 ? (
-          <details className="text-xs" data-testid="core-policy">
-            <summary className="cursor-pointer font-medium">How ARBITRA CORE decided ({c.policy.length} rules)</summary>
-            <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted-foreground">
-              {c.policy.map((p, i) => (
-                <li key={`${p.rule}-${i}`} className={cn(p.effect === "cap" || p.effect === "block" ? "text-foreground" : undefined)}>
-                  <span className="font-medium">{p.rule}</span> ({p.effect}{p.cap ? ` → ${p.cap.replace(/_/g, " ")}` : ""}): {p.detail}
-                </li>
-              ))}
-            </ol>
-            <p className="mt-1 text-muted-foreground">Disagreements are resolved by evidence weight (confidence × share of observed evidence) — scores are never averaged, and the verdict never exceeds the evidence-based baseline.</p>
-          </details>
-        ) : null}
-        {c.nextActions.length ? (
-          <div>
-            <h4 className="mb-1 text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">Next best action (you decide — agents never act)</h4>
-            <StatementList items={c.nextActions} index={index} prefix={prefix} testId="core-next" icon={<Wrench className="size-3.5" />} />
+      <section className={cn("surface-panel relative overflow-hidden rounded-lg", c.verdict && VERDICT_TONE[c.verdict] === "good" && "border-good/40", c.verdict && VERDICT_TONE[c.verdict] === "bad" && "border-bad/40")} data-testid="core-verdict" data-verdict={c.verdict ?? "none"}>
+        <div className="grid gap-4 p-4 md:grid-cols-[1fr_17rem]">
+          <div className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="label-caps">ARBITRA CORE · final verdict</span>
+              {run.status !== "completed" ? <Badge variant={run.status === "failed" ? "bad" : "warn"}>{run.status}</Badge> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {c.label ? <VerdictChip verdict={c.verdict ?? c.label} size="lg" /> : <span className="text-sm text-muted-foreground">No buying verdict for this objective</span>}
+              {c.baseline && c.verdict && c.baseline !== c.verdict ? (
+                <span className="text-xs text-muted-foreground">
+                  baseline <span className="font-mono">{c.baseline.replace(/_/g, " ")}</span> → capped
+                </span>
+              ) : null}
+            </div>
+            <p className="text-base leading-snug font-semibold text-balance" data-testid="core-headline">
+              {c.headline}
+            </p>
+            {run.provider.narrative ? <p className="text-sm text-muted-foreground italic">{run.provider.narrative}</p> : null}
           </div>
-        ) : null}
-        {c.unavailable.length ? (
-          <Section title="UNAVAILABLE" tone="muted">
-            <StatementList items={c.unavailable} index={index} prefix={prefix} testId="core-unavailable" icon={<CircleSlash2 className="size-3.5" />} />
-          </Section>
-        ) : null}
-        <p className="text-[11px] text-muted-foreground">{c.confidence.summary}</p>
+          <div className="space-y-3 md:border-l md:border-border/70 md:pl-4">
+            <ConfidenceMeter score={c.confidence.score} level={c.confidence.level} label="Core confidence" />
+            {decisive ? (
+              <div className="rounded-md border border-warn/35 bg-warn/[0.06] p-2.5 text-xs">
+                <p className="label-caps flex items-center gap-1 text-warn">
+                  <Gavel className="size-3" aria-hidden /> Decided by
+                </p>
+                <p className="mt-1 font-medium">{decisive.rule}</p>
+                <p className="mt-0.5 line-clamp-3 text-muted-foreground">{decisive.detail}</p>
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">No rule had to cap the verdict.</p>
+            )}
+            <p className="text-[10.5px] text-subtle">{c.confidence.summary}</p>
+          </div>
+        </div>
       </section>
 
+      {/* ---- execution graph + real timings ---- */}
+      <Panel label="Execution" title={`${run.results.length} agent${run.results.length === 1 ? "" : "s"} ran · ${run.skipped.length} not invoked`} meta={<span className="font-mono tabular">{run.durationMs} ms total</span>} bodyClassName="space-y-4">
+        <AgentPipeline phase="done" agents={pipeline} coreVerdict={c.verdict} coreLabel={c.label} />
+        <ExecutionTimeline rows={run.results.map((r) => ({ role: r.role, startedAt: r.startedAt, finishedAt: r.finishedAt, status: r.status }))} />
+      </Panel>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel label="Why" title="Reasons and next best action">
+          <div className="space-y-3">
+            <StatementList items={c.reasons} index={index} prefix={prefix} testId="core-reasons" />
+            {c.policy.length > 1 ? (
+              <details className="text-xs" data-testid="core-policy">
+                <summary className="cursor-pointer font-medium">How ARBITRA CORE decided ({c.policy.length} rules)</summary>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-muted-foreground">
+                  {c.policy.map((p, i) => (
+                    <li key={`${p.rule}-${i}`} className={cn(p.effect === "cap" || p.effect === "block" ? "text-foreground" : undefined)}>
+                      <span className="font-medium">{p.rule}</span> ({p.effect}
+                      {p.cap ? ` → ${p.cap.replace(/_/g, " ")}` : ""}): {p.detail}
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-1 text-muted-foreground">Disagreements are resolved by evidence weight (confidence × share of observed evidence) — scores are never averaged, and the verdict never exceeds the evidence-based baseline.</p>
+              </details>
+            ) : null}
+            {c.nextActions.length ? (
+              <div>
+                <h4 className="label-caps mb-1">Next best action (you decide — agents never act)</h4>
+                <StatementList items={c.nextActions} index={index} prefix={prefix} testId="core-next" icon={<Wrench className="size-3.5" />} />
+              </div>
+            ) : null}
+            {c.unavailable.length ? (
+              <Section title="UNAVAILABLE" tone="muted">
+                <StatementList items={c.unavailable} index={index} prefix={prefix} testId="core-unavailable" icon={<CircleSlash2 className="size-3.5" />} />
+              </Section>
+            ) : null}
+          </div>
+        </Panel>
+        <div className="space-y-4">
+          <AuditPanel audit={run.audit} index={index} prefix={prefix} />
+          {c.disagreements.length ? (
+            <Section title="DISAGREEMENTS" tone="warn">
+              <ul className="space-y-2 text-sm" data-testid="disagreements">
+                {c.disagreements.map((d) => (
+                  <li key={d.subjectId} className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Scale className="size-3.5" aria-hidden />
+                      <span className="font-medium">{d.subjectTitle}</span>
+                      <Badge variant="outline">{d.outcome.replace(/_/g, " ")}</Badge>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {d.positions.map((p) => (
+                        <Badge key={p.role} variant={STANCE_TONE[p.stance]} className="text-[10px]">
+                          {AGENT_LABELS[p.role]}: {p.verdict} · weight {p.weight.toFixed(2)}
+                        </Badge>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{d.resolution}</p>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+        </div>
+      </div>
+
       {c.ranking.length > 1 ? (
-        <Section title="RANKING AFTER REVIEW">
-          <ol className="space-y-1 text-sm" data-testid="core-ranking">
+        <Panel label="Ranking after review" title="Every shortlisted product, strongest first">
+          <ol className="space-y-1.5 text-sm" data-testid="core-ranking">
             {c.ranking.map((r, i) => (
               <li key={r.id} className="flex flex-wrap items-center gap-2">
-                <span className="w-5 font-mono text-xs text-muted-foreground">{i + 1}.</span>
-                <Link href={`/products/${r.id}`} className="font-medium underline-offset-2 hover:underline">
+                <span className="w-5 font-mono text-xs text-subtle">{i + 1}.</span>
+                <Link href={`/products/${r.id}`} className="min-w-0 flex-1 truncate font-medium underline-offset-2 hover:underline">
                   {r.title}
                 </Link>
-                <Badge variant={VERDICT_TONE[r.verdict] === "muted" ? "muted" : VERDICT_TONE[r.verdict]}>{r.verdict.replace(/_/g, " ")}</Badge>
+                <VerdictChip verdict={r.verdict} />
                 {r.baseline !== r.verdict ? <span className="text-xs text-muted-foreground">(baseline {r.baseline.replace(/_/g, " ")})</span> : null}
-                <span className="text-xs text-muted-foreground">confidence {r.confidence}/100</span>
+                <span className="font-mono text-xs text-muted-foreground tabular">conf {r.confidence}</span>
               </li>
             ))}
           </ol>
-        </Section>
+        </Panel>
       ) : null}
 
-      {/* ---- execution ---- */}
+      {/* ---- agents that ran ---- */}
       <section className="space-y-3" data-testid="agent-pipeline">
-        <h3 className="text-sm font-semibold">Agents that ran ({run.results.length})</h3>
+        <h3 className="label-caps">Agents that ran ({run.results.length})</h3>
         {!run.results.length ? <p className="text-sm text-muted-foreground">No agent ran for this objective.</p> : null}
-        {waves.map(({ w, agents }, i) => (
+        {waves.map(({ w, agents }) => (
           <div key={w} className="space-y-2">
-            {i > 0 ? <ArrowDown className="mx-auto size-4 text-muted-foreground" aria-hidden /> : null}
-            <h4 className="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">{WAVE_TITLE[w]}</h4>
-            <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground">{WAVE_TITLE[w]}</h4>
+            <div className="grid gap-2 lg:grid-cols-2">
               {agents.map(({ s, r }) => (
-                <div key={s.role}>
-                  <p className="mb-1 text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">Why selected:</span> {s.reason}
+                <div key={s.role} className="min-w-0">
+                  <p className="mb-1 truncate text-[11px] text-subtle" title={s.reason}>
+                    Why selected: {s.reason}
                   </p>
                   <AgentCard r={r} wave={w} index={index} prefix={prefix} />
                 </div>
@@ -246,41 +315,15 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
           <ul className="grid gap-1 text-xs sm:grid-cols-2" data-testid="skipped-agents">
             {run.skipped.map((s) => (
               <li key={s.role} data-role={s.role} title={AGENT_DESCRIPTIONS[s.role]}>
-                <span className="font-semibold tracking-wide">{AGENT_LABELS[s.role]}</span> — <span className="text-muted-foreground">{s.reason}</span>
+                <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-muted-foreground">{AGENT_LABELS[s.role]}</span> — <span className="text-subtle">{s.reason}</span>
               </li>
             ))}
           </ul>
         </Section>
       ) : null}
-
-      {c.disagreements.length ? (
-        <Section title="DISAGREEMENTS" tone="warn">
-          <ul className="space-y-2 text-sm" data-testid="disagreements">
-            {c.disagreements.map((d) => (
-              <li key={d.subjectId} className="space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Scale className="size-3.5" aria-hidden />
-                  <span className="font-medium">{d.subjectTitle}</span>
-                  <Badge variant="outline">{d.outcome.replace(/_/g, " ")}</Badge>
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {d.positions.map((p) => (
-                    <Badge key={p.role} variant={STANCE_TONE[p.stance]} className="text-[10px]">
-                      {AGENT_LABELS[p.role]}: {p.verdict} · weight {p.weight.toFixed(2)}
-                    </Badge>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">{d.resolution}</p>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
-
-      <AuditPanel audit={run.audit} index={index} prefix={prefix} />
 
       {run.evidence.length ? (
-        <details className="rounded-lg border p-3" data-testid="run-evidence">
+        <details className="surface-panel rounded-lg p-3" data-testid="run-evidence">
           <summary className="cursor-pointer text-sm font-semibold">Evidence ({run.evidence.length}) — with provenance</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {run.evidence.map((e, i) => (
@@ -297,7 +340,7 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
           ))}
         </ul>
       ) : null}
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-[11px] text-subtle">
         {run.results.length} agent{run.results.length === 1 ? "" : "s"} ran in {run.durationMs} ms · {run.provider.id === "deterministic" ? "deterministic (no language model)" : run.provider.id} · structured summaries only — no hidden reasoning is stored.
       </p>
     </article>

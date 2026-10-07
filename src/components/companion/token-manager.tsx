@@ -106,9 +106,9 @@ export function TokenManager({ tokens }: { tokens: TokenRow[] }) {
         </p>
       ) : null}
       {tokens.length ? (
-        <div className="overflow-x-auto rounded-lg border">
+        <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
           <table className="w-full text-xs" data-testid="token-list">
-            <thead className="bg-muted/50">
+            <thead className="bg-surface-2/70">
               <tr>
                 {["Name", "Token", "Created", "Last used", "Expires", "Status", ""].map((h, i) => (
                   <th key={`${h}-${i}`} className="px-2 py-1.5 text-left font-medium">

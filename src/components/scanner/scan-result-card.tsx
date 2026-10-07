@@ -60,14 +60,14 @@ export interface ProductCardData {
 function SalesStrip({ windows, source, label }: { windows: Windows; source: string; label: string }) {
   return (
     <div className="space-y-1">
-      <div className="flex items-center gap-1.5 text-[10px] tracking-wider text-muted-foreground uppercase">
+      <div className="label-caps flex items-center gap-1.5">
         {label} <SourceBadge source={source} />
       </div>
-      <div className="grid grid-cols-7 overflow-hidden rounded-md border text-center text-[11px]">
+      <div className="grid grid-cols-7 overflow-hidden rounded-md border border-border/70 text-center text-[11px]">
         {WINDOWS.map((w) => (
-          <div key={w} className="border-r last:border-r-0">
-            <div className="bg-muted/50 py-0.5 text-muted-foreground">{w}d</div>
-            <div className="py-1 font-medium tabular">{windows?.[w] ?? "—"}</div>
+          <div key={w} className="border-r border-border/60 last:border-r-0">
+            <div className="bg-surface-2/70 py-0.5 font-mono text-[10px] text-muted-foreground">{w}d</div>
+            <div className={`py-1 font-mono font-medium tabular ${windows?.[w] == null ? "text-subtle" : ""}`}>{windows?.[w] ?? "—"}</div>
           </div>
         ))}
       </div>
@@ -78,8 +78,8 @@ function SalesStrip({ windows, source, label }: { windows: Windows; source: stri
 function Fact({ label, value, tone }: { label: string; value: React.ReactNode; tone?: string }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] tracking-wide text-muted-foreground uppercase">{label}</div>
-      <div className={`truncate text-sm font-medium tabular ${tone ?? ""}`}>{value}</div>
+      <div className="label-caps truncate text-[9.5px]">{label}</div>
+      <div className={`truncate font-mono text-[13px] font-medium tabular ${tone ?? ""}`}>{value}</div>
     </div>
   );
 }
@@ -91,10 +91,10 @@ export function ScanResultCard({ data, currency }: { data: ListingCard | Product
   const marginTone = d.marginPct === null ? "text-muted-foreground" : d.marginPct >= 15 ? "text-good" : d.marginPct >= 0 ? "text-ok" : "text-bad";
   const amazonSearch = `https://www.amazon.co.uk/s?k=${encodeURIComponent(l.title.split(" ").slice(0, 8).join(" "))}`;
   return (
-    <Card className="gap-4 px-4 py-4">
+    <Card className="gap-3.5 px-3.5 py-3.5 transition-colors hover:border-border-strong sm:px-4 sm:py-4">
       <div className="flex gap-3">
-        <div className="size-20 shrink-0">
-          <ProductImage src={l.imageUrl} alt="" className="size-20 rounded-lg bg-muted object-contain" />
+        <div className="size-16 shrink-0 sm:size-20">
+          <ProductImage src={l.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <a href={l.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm leading-snug font-medium hover:underline">
@@ -105,12 +105,12 @@ export function ScanResultCard({ data, currency }: { data: ListingCard | Product
             {d.isDemo ? <SourceBadge source="demo" /> : null}
           </div>
         </div>
-        <div className="text-right">
-          <div className="text-[10px] tracking-wider text-muted-foreground uppercase">Opportunity</div>
-          <ScoreNumber score={d.opportunity} className="text-2xl" />
+        <div className="shrink-0 text-right">
+          <div className="label-caps text-[9.5px]">Opportunity</div>
+          <ScoreNumber score={d.opportunity} className="font-mono text-2xl" />
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-x-3 gap-y-2.5">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-md border border-border/60 bg-surface-1/50 p-2.5 min-[420px]:grid-cols-3">
         <Fact label="Price" value={formatMoney(l.price + (l.shipping ?? 0), currency)} />
         <Fact label="Source cost" value={d.supplier?.price != null ? formatMoney(d.supplier.price, currency) : <span className="text-xs text-muted-foreground italic">No supplier match</span>} />
         <Fact label="Match confidence" value={d.supplier ? <MatchBadge score={d.supplier.matchScore} showLabel={false} /> : "—"} />
@@ -128,7 +128,7 @@ export function ScanResultCard({ data, currency }: { data: ListingCard | Product
       {d.supplier?.differences.length ? (
         <div className="rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-[11px] text-warn">Supplier match differences: {d.supplier.differences.slice(0, 3).join("; ")}</div>
       ) : null}
-      <div className="flex flex-wrap gap-1 border-t pt-3">
+      <div className="flex flex-wrap gap-1 border-t border-border/60 pt-3">
         <Button asChild size="sm" variant="secondary">
           <Link href={d.productId ? `/products/${d.productId}` : `/supplier-match?item=${encodeURIComponent(l.legacyItemId ?? l.listingId)}`}>
             <ScanSearch /> Analyse
@@ -165,10 +165,10 @@ export function ScanResultCard({ data, currency }: { data: ListingCard | Product
 function ProductResult({ d, currency }: { d: ProductCardData; currency: string }) {
   const marginTone = d.marginPct === null ? "text-muted-foreground" : d.marginPct >= 15 ? "text-good" : d.marginPct >= 0 ? "text-ok" : "text-bad";
   return (
-    <Card className="gap-4 px-4 py-4">
+    <Card className="gap-3.5 px-3.5 py-3.5 transition-colors hover:border-border-strong sm:px-4 sm:py-4">
       <div className="flex gap-3">
-        <div className="size-20 shrink-0">
-          <ProductImage src={d.imageUrl} alt="" className="size-20 rounded-lg bg-muted object-contain" />
+        <div className="size-16 shrink-0 sm:size-20">
+          <ProductImage src={d.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <Link href={`/products/${d.productId}`} className="line-clamp-2 text-sm leading-snug font-medium hover:underline">
@@ -180,12 +180,12 @@ function ProductResult({ d, currency }: { d: ProductCardData; currency: string }
             {d.isDemo ? <SourceBadge source="demo" /> : null}
           </div>
         </div>
-        <div className="text-right">
-          <div className="text-[10px] tracking-wider text-muted-foreground uppercase">Opportunity</div>
-          <ScoreNumber score={d.opportunity} className="text-2xl" />
+        <div className="shrink-0 text-right">
+          <div className="label-caps text-[9.5px]">Opportunity</div>
+          <ScoreNumber score={d.opportunity} className="font-mono text-2xl" />
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-x-3 gap-y-2.5">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-md border border-border/60 bg-surface-1/50 p-2.5 min-[420px]:grid-cols-3">
         <Fact label="Amazon price" value={formatMoney(d.sourcePrice, currency)} />
         <Fact label="eBay median" value={formatMoney(d.medianPrice, currency)} />
         <Fact label="Match confidence" value={<MatchBadge score={d.matchConfidence} showLabel={false} />} />
@@ -197,7 +197,7 @@ function ProductResult({ d, currency }: { d: ProductCardData; currency: string }
         <Fact label="Margin" value={d.marginPct === null ? "—" : `${d.marginPct.toFixed(1)}%`} tone={marginTone} />
       </div>
       <SalesStrip windows={d.productSales.windows} source={d.productSales.source} label="Matched sales" />
-      <div className="flex flex-wrap gap-1 border-t pt-3">
+      <div className="flex flex-wrap gap-1 border-t border-border/60 pt-3">
         <Button asChild size="sm" variant="secondary">
           <Link href={`/products/${d.productId}`}>
             <ScanSearch /> Analyse

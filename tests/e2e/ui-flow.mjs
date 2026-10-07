@@ -797,7 +797,8 @@ await step("agents: catalogue lists forbidden actions + another user can't read 
 });
 
 const PAGES = [
-  ["/dashboard", "Dashboard"],
+  ["/dashboard", "Command Center"],
+  ["/signals", "Signals"],
   ["/analyse", "Analyse Product"],
   ["/scanner", "Scanner"],
   ["/competitors", "Competitors"],

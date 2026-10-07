@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
 import { CONFIDENCE_LABELS, CONFIDENCE_ORDER } from "@/lib/intelligence/core";
 import { PULSE_SECTION_META, PULSE_SECTIONS, type MarketPulse, type PulseFilters, type PulseSection } from "@/lib/intelligence/market-pulse";
 import { SIGNAL_LABELS } from "@/lib/intelligence/signals";
@@ -14,7 +15,7 @@ import { ClassificationBadge } from "@/components/intelligence/opportunity/oppor
 
 const SECTION_ORDER: PulseSection[] = ["HIGH_OPPORTUNITY", "EMERGING", "MOMENTUM", "COMPETITION_COOLING", "MARGIN_EXPANSION", "WATCH", "THREAT"];
 
-const selectClass = "h-9 w-full rounded-md border border-input bg-background/40 px-2 text-sm";
+const selectClass = "h-10 w-full rounded-md border border-input bg-surface-2/70 px-2 text-base sm:h-9 sm:text-sm focus-visible:border-core/60 focus-visible:ring-2 focus-visible:ring-core/30 focus-visible:outline-none";
 
 /** GET form — filters live in the URL, so a filtered pulse can be bookmarked or shared. Works without JavaScript. */
 export function PulseFiltersForm({ filters, categories, marketplaces, seasons }: { filters: PulseFilters; categories: string[]; marketplaces: string[]; seasons: Array<{ id: string; name: string }> }) {
@@ -100,11 +101,12 @@ export function MarketPulseView({ pulse, currency }: { pulse: MarketPulse; curre
         const entries = pulse.sections[section];
         const total = pulse.sectionTotals[section];
         return (
-          <Card key={section} id={`pulse-${section.toLowerCase()}`}>
+          <Card key={section} id={`pulse-${section.toLowerCase()}`} className={cn("relative scroll-mt-24 overflow-hidden", entries.length && section === "THREAT" && "border-bad/40", entries.length && section === "WATCH" && "border-warn/30")}>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm tracking-wide uppercase">
+              <CardTitle className="flex items-center gap-2 font-mono text-[11px] font-semibold tracking-[0.12em] uppercase">
+                <span className={cn("size-1.5 rounded-full", entries.length ? (section === "THREAT" ? "bg-bad" : section === "WATCH" ? "bg-warn" : "bg-core") : "bg-subtle")} aria-hidden />
                 {meta.title}
-                <Badge variant={entries.length ? (section === "THREAT" ? "bad" : "secondary") : "muted"} className="text-[10px]">{total}</Badge>
+                <Badge variant={entries.length ? (section === "THREAT" ? "bad" : "secondary") : "muted"} className="ml-auto font-mono text-[10px] tabular">{total}</Badge>
               </CardTitle>
               <CardDescription className="text-xs">{meta.description}</CardDescription>
             </CardHeader>

@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -62,12 +61,11 @@ export function AuthForm({ mode, authMode }: { mode: "login" | "signup"; authMod
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">{mode === "login" ? "Sign in" : "Create your account"}</CardTitle>
-        <CardDescription>{mode === "login" ? "Welcome back." : "Start researching products in under a minute."}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <div className="space-y-5">
+      <header className="space-y-1">
+        <h1 className="text-lg font-semibold tracking-tight">{mode === "login" ? "Sign in" : "Create your account"}</h1>
+        <p className="text-sm text-muted-foreground">{mode === "login" ? "Welcome back to your command center." : "Start researching products in under a minute."}</p>
+      </header>
         {/* method="post": if the page's JavaScript hasn't loaded, a native submit must never put the password in the URL or server logs. */}
         <form onSubmit={onSubmit} method="post" className="space-y-4">
           {mode === "signup" ? (
@@ -120,7 +118,6 @@ export function AuthForm({ mode, authMode }: { mode: "login" | "signup"; authMod
             <p className="text-center text-[11px] text-muted-foreground">Local accounts are stored in this app&apos;s database (development mode).</p>
           ) : null}
         </form>
-      </CardContent>
-    </Card>
+    </div>
   );
 }

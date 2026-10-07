@@ -80,7 +80,7 @@ export function ReasonList({ reasons, className, max }: { reasons: Reason[]; cla
 /** A score meter with its summary, confidence and expandable reasons. */
 export function ExplainedScoreView({ s, open = false }: { s: ExplainedScore; open?: boolean }) {
   return (
-    <div className="space-y-2 rounded-lg border p-3">
+    <div className="space-y-2 rounded-md border border-border/70 bg-surface-1/50 p-3">
       <ScoreMeter label={s.label} score={s.score} kind={s.direction} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">{s.summary}</p>
@@ -88,7 +88,7 @@ export function ExplainedScoreView({ s, open = false }: { s: ExplainedScore; ope
       </div>
       {s.reasons.length ? (
         <details open={open} className="group">
-          <summary className="cursor-pointer text-xs font-medium text-primary select-none">Why this score</summary>
+          <summary className="cursor-pointer font-mono text-[10.5px] font-medium tracking-[0.08em] text-core uppercase select-none hover:text-core/80">Why this score</summary>
           <ReasonList reasons={s.reasons} className="mt-2" />
         </details>
       ) : null}
@@ -111,8 +111,8 @@ export function DemoNotice({ show, className }: { show: boolean; className?: str
 /** Calm explanatory note (e.g. "Calendar-based timing — not demand figures"). */
 export function Note({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs text-muted-foreground", className)}>
-      <Info className="mt-0.5 size-3.5 shrink-0" />
+    <div className={cn("flex items-start gap-2 rounded-md border border-border/70 bg-surface-1/60 px-3 py-2 text-xs text-muted-foreground", className)}>
+      <Info className="mt-0.5 size-3.5 shrink-0 text-info" aria-hidden />
       <div>{children}</div>
     </div>
   );

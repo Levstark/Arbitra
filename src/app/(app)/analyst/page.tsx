@@ -10,9 +10,9 @@ import { isUuid } from "@/lib/validation/ids";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "AI Analyst" };
 
-export default async function AnalystPage({ searchParams }: { searchParams: Promise<{ c?: string; product?: string }> }) {
+export default async function AnalystPage({ searchParams }: { searchParams: Promise<{ c?: string; product?: string; q?: string }> }) {
   const user = await requireUser();
-  const { c, product } = await searchParams;
+  const { c, product, q } = await searchParams;
   const db = await getDb();
   const [conversations, conversation, catalog] = await Promise.all([
     listConversations(user.id, db),
@@ -28,6 +28,7 @@ export default async function AnalystPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-2">
       <PageHeader
+        eyebrow="Intelligence · AI Analyst"
         title="AI Analyst"
         description="An evidence-grounded commerce analyst over your own Arbitra data. It combines your scores, captures, imports, seller research, seasons and store data — shows every source — and says UNAVAILABLE instead of guessing. No paid AI service is needed."
       />
@@ -38,6 +39,7 @@ export default async function AnalystPage({ searchParams }: { searchParams: Prom
         turns={turns}
         contextProduct={ctx ? { productId: ctx.productId, title: ctx.title } : null}
         examples={EXAMPLE_QUESTIONS.slice(0, 8)}
+        initialQuestion={typeof q === "string" ? q.slice(0, 1000) : ""}
       />
     </div>
   );

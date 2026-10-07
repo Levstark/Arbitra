@@ -6,7 +6,10 @@ import Link from "next/link";
 import { ExternalLink, Loader2, Radar, Search, Shuffle, Store } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/domain/format";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel } from "@/components/system/panel";
+import { ScanLoader } from "@/components/system/scan";
+import { ErrorState } from "@/components/system/states";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
@@ -97,80 +100,87 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
   const period = filters.period;
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardContent className="space-y-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (seller.trim()) run();
-            }}
-            className="space-y-4"
-          >
-            <div className="grid gap-3 sm:grid-cols-[2fr_2fr_auto]">
-              <div className="space-y-1.5">
-                <Label htmlFor="s-seller">eBay seller username</Label>
-                <Input id="s-seller" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="e.g. homeharbour_uk" className="h-10" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="s-kw">Keyword (optional)</Label>
-                <Input id="s-kw" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Narrow to a product type" className="h-10" />
-              </div>
-              <div className="flex items-end">
-                <Button type="submit" disabled={busy || !seller.trim()} className="h-10">
-                  {busy ? <Loader2 className="animate-spin" /> : <Search />} Research seller
-                </Button>
-              </div>
+    <div className="space-y-4">
+      <Panel label="Seller lookup" icon={Search} tone="core">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (seller.trim()) run();
+          }}
+          className="space-y-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-[2fr_2fr_auto]">
+            <div className="space-y-1.5">
+              <Label htmlFor="s-seller" className="label-caps text-core">eBay seller username</Label>
+              <Input id="s-seller" value={seller} onChange={(e) => setSeller(e.target.value)} placeholder="e.g. homeharbour_uk" className="h-10 font-mono" autoComplete="off" autoCapitalize="none" />
             </div>
-            <ScanFilters value={filters} onChange={setFilters} show={["minSold", "period", "minPrice", "maxPrice"]} />
-          </form>
-          {demoSellers.length ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              Demo sellers:
-              {demoSellers.map((s) => (
-                <button key={s} type="button" onClick={() => setSeller(s)} className="rounded border px-1.5 py-0.5 hover:bg-accent hover:text-foreground">
-                  {s}
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <Label htmlFor="s-kw" className="label-caps">Keyword (optional)</Label>
+              <Input id="s-kw" value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="Narrow to a product type" className="h-10" />
             </div>
-          ) : null}
-        </CardContent>
-      </Card>
+            <div className="flex items-end">
+              <Button type="submit" disabled={busy || !seller.trim()} className="h-10 w-full sm:w-auto">
+                {busy ? <Loader2 className="animate-spin" /> : <Search />} Research seller
+              </Button>
+            </div>
+          </div>
+          <ScanFilters value={filters} onChange={setFilters} show={["minSold", "period", "minPrice", "maxPrice"]} />
+        </form>
+        {demoSellers.length ? (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+            <span className="label-caps mr-1">Demo sellers</span>
+            {demoSellers.map((s) => (
+              <button key={s} type="button" onClick={() => setSeller(s)} className="rounded border border-border/70 bg-surface-2/60 px-1.5 py-0.5 font-mono text-[11px] hover:border-core/40 hover:text-foreground">
+                {s}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </Panel>
 
-      {error ? <p className="rounded-lg border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p> : null}
+      {busy ? <ScanLoader label={`Researching ${seller.trim() || "seller"}…`} detail="Reading their active listings and any legitimately available sold data." /> : null}
+      {error ? <ErrorState title="Seller research failed" detail={error} /> : null}
 
       {data ? (
         <>
           <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Store className="size-4" /> {data.seller?.username ?? seller}
-                </CardTitle>
-                <CardDescription>
-                  <a href={`https://www.ebay.co.uk/usr/${encodeURIComponent(data.seller?.username ?? seller)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                    View seller on eBay <ExternalLink className="size-3" />
-                  </a>
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-4 text-sm">
+            <Panel
+              label="Seller profile"
+              title={
+                <span className="flex items-center gap-2">
+                  <Store className="size-4 text-core" aria-hidden /> {data.seller?.username ?? seller}
+                </span>
+              }
+              meta={
+                <a href={`https://www.ebay.co.uk/usr/${encodeURIComponent(data.seller?.username ?? seller)}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-core hover:underline">
+                  eBay <ExternalLink className="size-3" aria-hidden />
+                  <span className="sr-only">View seller on eBay</span>
+                </a>
+              }
+            >
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                 <S label="Feedback count" value={data.seller?.feedbackScore?.toLocaleString("en-GB") ?? "—"} />
                 <S label="Feedback %" value={data.seller?.feedbackPercentage != null ? `${data.seller.feedbackPercentage}%` : "—"} />
                 <S label="Active listings" value={data.activeListings} />
                 <S label="Matched researched products" value={data.researchedProducts} />
                 <S label="Average listing price" value={formatMoney(data.averagePrice, currency)} />
                 <S label="Listings with sold data" value={`${data.listingsWithSalesData} / ${data.analysedListings}`} />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Categories</CardTitle>
-                <CardDescription>Where this seller&apos;s analysed listings sit.</CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-wrap gap-2">
-                {data.categories.length ? data.categories.map((c) => <Badge key={c.name} variant="secondary">{c.name} · {c.count}</Badge>) : <span className="text-sm text-muted-foreground">No category data.</span>}
-              </CardContent>
-            </Card>
+              </dl>
+            </Panel>
+            <Panel label="Categories" meta={<span className="font-mono tabular">{data.categories.length}</span>}>
+              <p className="mb-2 text-xs text-muted-foreground">Where this seller&apos;s analysed listings sit.</p>
+              <div className="flex flex-wrap gap-2">
+                {data.categories.length ? (
+                  data.categories.map((c) => (
+                    <Badge key={c.name} variant="secondary">
+                      {c.name} · <span className="font-mono tabular">{c.count}</span>
+                    </Badge>
+                  ))
+                ) : (
+                  <span className="text-sm text-muted-foreground">No category data.</span>
+                )}
+              </div>
+            </Panel>
           </div>
           {data.warnings.length ? (
             <ul className="space-y-1 text-xs text-muted-foreground">
@@ -179,29 +189,53 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
               ))}
             </ul>
           ) : null}
-          <Card>
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <CardTitle>Products</CardTitle>
-                  <CardDescription>
-                    {data.rows.filter((r) => r.passes).length} of {data.rows.length} listings meet your filters. Next step: check competition and find a cheaper supplier for the same item.
-                  </CardDescription>
+          <Panel
+            label="Products"
+            meta={<span className="font-mono tabular">{data.rows.filter((r) => r.passes).length}/{data.rows.length} match</span>}
+            bodyClassName="space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                {data.rows.filter((r) => r.passes).length} of {data.rows.length} listings meet your filters. Next step: check competition and find a cheaper supplier for the same item.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <Switch id="passing" checked={onlyPassing} onCheckedChange={setOnlyPassing} />
+                  <Label htmlFor="passing" className="text-xs">Only matching filters</Label>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <Switch id="passing" checked={onlyPassing} onCheckedChange={setOnlyPassing} />
-                    <Label htmlFor="passing">Only matching filters</Label>
-                  </div>
-                  <Button onClick={deepScan} disabled={scanBusy}>
-                    {scanBusy ? <Loader2 className="animate-spin" /> : <Radar />} Deep scan these products
-                  </Button>
-                </div>
+                <Button onClick={deepScan} disabled={scanBusy} size="sm">
+                  {scanBusy ? <Loader2 className="animate-spin" /> : <Radar />} Deep scan these products
+                </Button>
               </div>
-            </CardHeader>
-            <CardContent>
-              {rows.length ? (
-                <div className="rounded-lg border">
+            </div>
+            {rows.length ? (
+              <>
+                {/* phone: one card per listing */}
+                <ul className="space-y-2 sm:hidden" data-testid="seller-rows-mobile">
+                  {rows.map((r) => (
+                    <li key={r.listingId} className="rounded-md border border-border/70 bg-surface-1/50 p-3 text-sm">
+                      <div className="flex gap-3">
+                        {r.imageUrl ? <img src={r.imageUrl} alt="" referrerPolicy="no-referrer" className="size-12 shrink-0 rounded border border-border/60 bg-surface-2 object-contain" /> : <div className="size-12 shrink-0 rounded bg-surface-2" />}
+                        <div className="min-w-0 flex-1">
+                          <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
+                            {r.title}
+                          </a>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular">
+                            <span className="font-semibold">{formatMoney(r.price + (r.shipping ?? 0), currency)}</span>
+                            <span className={r.sold === null ? "text-muted-foreground italic" : ""}>{r.sold === null ? "Sold: unavailable" : `${r.sold} sold / ${period}d`}</span>
+                            {r.passes ? <Badge variant="good">Matches filters</Badge> : <Badge variant="muted">{REASON[r.failReason ?? ""] ?? r.failReason}</Badge>}
+                          </div>
+                        </div>
+                      </div>
+                      <Button asChild variant="ghost" size="sm" className="mt-2 w-full">
+                        <Link href={`/supplier-match?item=${encodeURIComponent(r.legacyItemId ?? r.listingId)}`}>
+                          <Shuffle /> Find supplier
+                        </Link>
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden rounded-md border border-border/70 sm:block">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -219,7 +253,7 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
                         <TableRow key={r.listingId}>
                           <TableCell className="whitespace-normal">
                             <div className="flex items-center gap-3">
-                              {r.imageUrl ? <img src={r.imageUrl} alt="" referrerPolicy="no-referrer" className="size-10 rounded bg-muted object-contain" /> : <div className="size-10 rounded bg-muted" />}
+                              {r.imageUrl ? <img src={r.imageUrl} alt="" referrerPolicy="no-referrer" className="size-10 rounded border border-border/60 bg-surface-2 object-contain" /> : <div className="size-10 rounded bg-surface-2" />}
                               <div className="min-w-0">
                                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
                                   {r.title}
@@ -228,19 +262,17 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
                               </div>
                             </div>
                           </TableCell>
-                          <TableCell className="font-medium">{formatMoney(r.price + (r.shipping ?? 0), currency)}</TableCell>
+                          <TableCell className="font-mono font-medium tabular">{formatMoney(r.price + (r.shipping ?? 0), currency)}</TableCell>
                           <TableCell>
                             {r.sold === null ? (
                               <span className="text-xs text-muted-foreground italic">Unavailable</span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 font-semibold">
+                              <span className="inline-flex items-center gap-1.5 font-mono font-semibold tabular">
                                 {r.sold} {r.salesSource ? <SourceBadge source={r.salesSource} /> : null}
                               </span>
                             )}
                           </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {r.salesWindows ? `${r.salesWindows["7"] ?? "—"} / ${r.salesWindows["30"] ?? "—"} / ${r.salesWindows["90"] ?? "—"}` : "—"}
-                          </TableCell>
+                          <TableCell className="font-mono text-muted-foreground tabular">{r.salesWindows ? `${r.salesWindows["7"] ?? "—"} / ${r.salesWindows["30"] ?? "—"} / ${r.salesWindows["90"] ?? "—"}` : "—"}</TableCell>
                           <TableCell className="text-muted-foreground">{r.lastSoldAt ? new Date(r.lastSoldAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "—"}</TableCell>
                           <TableCell>{r.passes ? <Badge variant="good">Matches filters</Badge> : <Badge variant="muted">{REASON[r.failReason ?? ""] ?? r.failReason}</Badge>}</TableCell>
                           <TableCell className="text-right">
@@ -255,11 +287,11 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
                     </TableBody>
                   </Table>
                 </div>
-              ) : (
-                <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No listings match your filters. Lower the minimum sold quantity or widen the price range.</p>
-              )}
-            </CardContent>
-          </Card>
+              </>
+            ) : (
+              <p className="rounded-lg border border-dashed border-border-strong/60 bg-surface-1/40 p-6 text-center text-sm text-muted-foreground">No listings match your filters. Lower the minimum sold quantity or widen the price range.</p>
+            )}
+          </Panel>
         </>
       ) : null}
     </div>
@@ -268,9 +300,9 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
 
 function S({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="font-semibold tabular">{value}</div>
+    <div className="min-w-0">
+      <dt className="label-caps truncate">{label}</dt>
+      <dd className={cn("mt-0.5 font-mono font-semibold tabular", value === "—" && "text-subtle")}>{value}</dd>
     </div>
   );
 }

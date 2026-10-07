@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CircleDashed, KeyRound, Loader2, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { api } from "@/lib/client-api";
+import { Panel } from "@/components/system/panel";
 
 interface Integration {
   id: string;
@@ -58,16 +58,11 @@ export function DataSources({
   const conn = (p: string) => connections.find((c) => c.provider === p);
 
   return (
-    <Card id="data-sources">
-      <CardHeader>
-        <CardTitle>Data sources</CardTitle>
-        <CardDescription>
-          Official APIs first, licensed providers second, your own imports and observations third. We never scrape marketplaces. Credentials you save here are encrypted
-          (AES-256-GCM) and never sent to the browser.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
-        <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4 sm:flex-row sm:items-center">
+    <Panel label="Data sources" id="data-sources" className="scroll-mt-24" tone="core">
+      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Official APIs first, licensed providers second, your own imports and observations third. We never scrape marketplaces. Credentials you save here are encrypted
+          (AES-256-GCM) and never sent to the browser.</p>
+      <div className="space-y-5">
+        <div className="flex flex-col gap-3 rounded-md border border-border/70 bg-surface-2/50 p-3.5 sm:flex-row sm:items-center">
           <div className="flex-1">
             <div className="flex items-center gap-2 text-sm font-medium">
               Current mode:{" "}
@@ -83,7 +78,7 @@ export function DataSources({
           </div>
         </div>
 
-        <div className="divide-y rounded-lg border">
+        <div className="divide-y divide-border/60 rounded-md border border-border/70">
           {integrations.map((i) => {
             const c = i.id === "ebay-browse" ? conn("ebay") : i.id === "amazon-creators" ? conn("amazon_creators") : i.id === "keepa" ? conn("keepa") : undefined;
             const failed = c?.status === "failed";
@@ -112,8 +107,8 @@ export function DataSources({
             );
           })}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   );
 }
 

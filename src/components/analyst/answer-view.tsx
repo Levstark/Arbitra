@@ -4,6 +4,8 @@ import { CONFIDENCE_LABELS } from "@/lib/intelligence/core";
 import { FRESHNESS_LABELS, INTENT_LABELS, PROVENANCE_HELP, PROVENANCE_LABELS, SECTION_LABELS, VERDICT_TONE, ANALYST_MODE_LABELS, type AnalystAnswer, type EvidenceRef, type ProvenanceClass, type Statement } from "@/lib/analyst/types";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ConfidenceMeter } from "@/components/system/meter";
+import { VerdictChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
 /**
@@ -76,7 +78,7 @@ export function StatementList({ items, index, prefix, testId, icon }: { items: S
 
 export function Section({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "warn" | "bad" | "good" | "muted" }) {
   return (
-    <section className={cn("space-y-2 rounded-lg border p-3", tone === "warn" && "border-warn/40 bg-warn/5", tone === "bad" && "border-bad/40 bg-bad/5", tone === "good" && "border-good/30 bg-good/5", tone === "muted" && "bg-muted/30")}>
+    <section className={cn("space-y-2 rounded-md border border-border/70 bg-surface-1/50 p-3", tone === "warn" && "border-warn/40 bg-warn/5", tone === "bad" && "border-bad/40 bg-bad/5", tone === "good" && "border-good/30 bg-good/5", tone === "muted" && "bg-muted/30")}>
       <h4 className="text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">{title}</h4>
       {children}
     </section>
@@ -118,17 +120,14 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" className="text-[10px] uppercase">{ANALYST_MODE_LABELS[a.mode]}</Badge>
           <Badge variant="outline" className="text-[10px]">{INTENT_LABELS[a.intent]}</Badge>
-          {a.verdict ? (
-            <Badge variant={VERDICT_TONE[a.verdict.code]} className="text-[11px] font-semibold tracking-wide" data-testid="analyst-verdict">
-              {a.verdict.label}
-            </Badge>
-          ) : null}
+          {a.verdict ? <VerdictChip verdict={a.verdict.code} size="md" data-testid="analyst-verdict" /> : null}
           <Badge variant={LEVEL_TONE[a.confidence.level]} className="text-[10px] uppercase" data-testid="analyst-confidence">
             Confidence {a.confidence.score}/100 · {CONFIDENCE_LABELS[a.confidence.level]}
           </Badge>
           {demo !== "none" ? <Badge variant="muted" className="text-[10px] uppercase" data-testid="analyst-demo">{demo === "all" ? "Demo data" : "Includes demo data"}</Badge> : null}
         </div>
-        <h3 className="text-base leading-snug font-semibold" data-testid="analyst-headline">{a.headline}</h3>
+        <h3 className="text-base leading-snug font-semibold text-balance" data-testid="analyst-headline">{a.headline}</h3>
+        {a.format === "structured" ? <ConfidenceMeter score={a.confidence.score} level={a.confidence.level} label="Analyst confidence" size="sm" className="max-w-sm" /> : null}
         {a.provider.narrative ? (
           <p className="rounded-md border bg-muted/30 p-2 text-sm">
             {a.provider.narrative}
@@ -163,7 +162,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
       {a.items.length ? (
         <div className="space-y-2" data-testid="analyst-items">
           {a.items.map((it, i) => (
-            <div key={`${it.productId ?? it.sellerKey ?? i}`} className="rounded-lg border p-3">
+            <div key={`${it.productId ?? it.sellerKey ?? i}`} className="rounded-md border border-border/70 bg-surface-1/50 p-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {it.href ? (
                   <Link href={it.href} className="text-sm font-medium underline-offset-4 hover:underline">
@@ -196,9 +195,9 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
       {a.tables.map((t) => (
         <div key={t.title} className="space-y-1">
           <p className="text-xs font-semibold">{t.title}</p>
-          <div className="overflow-x-auto rounded-lg border">
+          <div tabIndex={0} className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
             <table className="w-full text-xs" data-testid="analyst-table">
-              <thead className="bg-muted/50">
+              <thead className="bg-surface-2/70">
                 <tr>
                   <th className="px-2 py-1.5 text-left font-medium" />
                   {t.columns.map((c) => (
@@ -264,7 +263,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
         </Section>
       ) : null}
 
-      <details className="rounded-lg border p-3" data-testid="analyst-confidence-details">
+      <details className="rounded-md border border-border/70 bg-surface-1/50 p-3" data-testid="analyst-confidence-details">
         <summary className="cursor-pointer text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
           {SECTION_LABELS.confidence}: {a.confidence.summary}
         </summary>
@@ -287,7 +286,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
       </details>
 
       {a.evidence.length ? (
-        <details className="rounded-lg border p-3" data-testid="analyst-evidence" open={a.evidence.length <= 6}>
+        <details className="rounded-md border border-border/70 bg-surface-1/50 p-3" data-testid="analyst-evidence" open={a.evidence.length <= 6}>
           <summary className="cursor-pointer text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">
             {SECTION_LABELS.evidence} ({a.evidence.length}) · {Object.entries(counts).map(([k, v]) => `${PROVENANCE_LABELS[k as ProvenanceClass]} ${v}`).join(" · ")}
           </summary>
@@ -300,7 +299,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
       ) : null}
 
       {a.cross.length ? (
-        <details className="rounded-lg border p-3">
+        <details className="rounded-md border border-border/70 bg-surface-1/50 p-3">
           <summary className="cursor-pointer text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">Cross-analysis ({a.cross.length})</summary>
           <ul className="mt-2 space-y-1.5 text-sm" data-testid="analyst-cross">
             {a.cross.map((f) => (
@@ -318,7 +317,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
       ) : null}
 
       {a.reasoning.length ? (
-        <details className="rounded-lg border p-3">
+        <details className="rounded-md border border-border/70 bg-surface-1/50 p-3">
           <summary className="cursor-pointer text-[11px] font-semibold tracking-widest text-muted-foreground uppercase">How Arbitra reached this</summary>
           <ul className="mt-2 space-y-1 text-xs" data-testid="analyst-reasoning">
             {a.reasoning.map((r, i) => (

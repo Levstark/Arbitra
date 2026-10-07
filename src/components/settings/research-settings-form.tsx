@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_SETTINGS, PRIVATE_SELLER_FEES, DEFAULT_FEES, type ResearchSettings } from "@/lib/domain/settings";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/client-api";
+import { Panel } from "@/components/system/panel";
 
 const MARKETPLACES = [
   ["EBAY_GB", "eBay UK (GBP)"],
@@ -43,17 +43,14 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
   }
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>Market &amp; research filters</CardTitle>
-          <CardDescription>Your research rules. A common starting point is ≥3 sales in 30 days and a £20+ selling price — these are filters, not guarantees.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="space-y-4">
+      <Panel label="Market & research filters" id="research" className="scroll-mt-24">
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Your research rules. A common starting point is ≥3 sales in 30 days and a £20+ selling price — these are filters, not guarantees.</p>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5 sm:col-span-2">
-            <Label>Marketplace</Label>
+            <Label id="lbl-marketplace">Marketplace</Label>
             <Select value={s.ebayMarketplace} onValueChange={(v) => setS((p) => ({ ...p, ebayMarketplace: v as ResearchSettings["ebayMarketplace"] }))}>
-              <SelectTrigger>
+              <SelectTrigger aria-labelledby="lbl-marketplace">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -67,9 +64,9 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
             <p className="text-[11px] text-muted-foreground">Amazon links must come from the matching country (eBay UK ↔ amazon.co.uk). Currency follows the marketplace.</p>
           </div>
           <div className="space-y-1.5">
-            <Label>Default sales period</Label>
+            <Label id="lbl-period">Default sales period</Label>
             <Select value={String(s.salesPeriodDays)} onValueChange={(v) => setS((p) => ({ ...p, salesPeriodDays: Number(v) as ResearchSettings["salesPeriodDays"] }))}>
-              <SelectTrigger>
+              <SelectTrigger aria-labelledby="lbl-period">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -86,18 +83,13 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
           <N s={s} setS={setS} path="minProfit" label="Minimum profit per sale" step="0.01" />
           <N s={s} setS={setS} path="minMarginPct" label="Minimum margin %" step="0.5" />
           <N s={s} setS={setS} path="maxCompetitors" label="Maximum competitor count" />
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Scoring</CardTitle>
-          <CardDescription>
-            Opportunity = demand × {s.weights.demand} + (100 − competition) × {s.weights.competition} + profit × {s.weights.profit} + (100 − risk) × {s.weights.risk}, divided by{" "}
-            {weightTotal}. Thresholds decide what counts as a competitor, when to say Oversaturated or Insufficient data.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
+      <Panel label="Scoring" id="scoring" className="scroll-mt-24">
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Opportunity = demand × {s.weights.demand} + (100 − competition) × {s.weights.competition} + profit × {s.weights.profit} + (100 − risk) × {s.weights.risk}, divided by{" "}
+            {weightTotal}. Thresholds decide what counts as a competitor, when to say Oversaturated or Insufficient data.</p>
+        <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-4">
             <N s={s} setS={setS} path="weights.demand" label="Demand weight" />
             <N s={s} setS={setS} path="weights.competition" label="Low-competition weight" />
@@ -119,18 +111,13 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
             <N s={s} setS={setS} path="strongSales30" label="“Strong” 30-day sales" hint="Scales the demand score" />
             <N s={s} setS={setS} path="strongSales7" label="“Strong” 7-day sales" />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Fees, VAT &amp; costs</CardTitle>
-          <CardDescription>
-            Your own fee assumptions — profit is always labelled as an estimate. Defaults reflect eBay UK business-seller fees (final value fee varies by category; per-order fee
-            £0.30 up to £10, £0.40 above; 0.35% regulatory operating fee; fees exclude VAT). Check eBay&apos;s fee page for your category.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <Panel label="Fees, VAT & costs" id="fees" className="scroll-mt-24">
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Your own fee assumptions — profit is always labelled as an estimate. Defaults reflect eBay UK business-seller fees (final value fee varies by category; per-order fee
+            £0.30 up to £10, £0.40 above; 0.35% regulatory operating fee; fees exclude VAT). Check eBay&apos;s fee page for your category.</p>
+        <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => setS((p) => ({ ...p, fees: { ...DEFAULT_FEES, vatRegistered: p.fees.vatRegistered } }))}>
               eBay UK business seller preset
@@ -154,10 +141,11 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
             <B s={s} setS={setS} path="fees.applyVatToFees" label="Add VAT to eBay fees" hint="Applies when not VAT registered." />
             <B s={s} setS={setS} path="fees.supplierVatReclaimable" label="Supplier VAT reclaimable" hint="VAT-registered only, with a VAT invoice." />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
 
-      <div className="sticky bottom-4 z-10 flex justify-end gap-2 rounded-xl border bg-card/90 p-3 shadow-lg backdrop-blur">
+      <div className="surface-panel sticky bottom-20 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg p-2.5 shadow-lg backdrop-blur lg:bottom-4">
+        <span className="mr-auto hidden text-[11px] text-muted-foreground sm:inline">Changes apply to new analyses and re-scores.</span>
         <Button variant="outline" onClick={() => setS({ ...DEFAULT_SETTINGS, ebayMarketplace: s.ebayMarketplace, currency: s.currency })}>
           <RotateCcw /> Reset to defaults
         </Button>
@@ -184,10 +172,12 @@ type FieldProps = { s: ResearchSettings; setS: React.Dispatch<React.SetStateActi
 function N({ s, setS, path, label, hint, step = "1" }: FieldProps & { step?: string }) {
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={path}>{label}</Label>
+      <Label htmlFor={path} className="text-[11px] text-muted-foreground">{label}</Label>
       <Input
         id={path}
         type="number"
+        inputMode="decimal"
+        className="font-mono"
         step={step}
         value={String(getPath(s, path))}
         onChange={(e) => {
@@ -202,7 +192,7 @@ function N({ s, setS, path, label, hint, step = "1" }: FieldProps & { step?: str
 
 function B({ s, setS, path, label, hint }: FieldProps) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-md border px-3 py-2">
+    <div className="flex items-start justify-between gap-3 rounded-md border border-border/70 bg-surface-1/40 px-3 py-2">
       <div>
         <Label htmlFor={path} className="text-foreground">
           {label}

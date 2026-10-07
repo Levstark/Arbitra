@@ -12,7 +12,7 @@ export default async function SupplierMatchPage({ searchParams }: { searchParams
   const ctx = await getUserContext(user.id);
   return (
     <div>
-      <PageHeader
+      <PageHeader eyebrow="Studios · Supplier match"
         title="Supplier Match"
         description="Start from a successful eBay listing. Exact Product Match finds the same item at the supplier; Alternative Product Finder shows similar items with every difference spelled out."
       />

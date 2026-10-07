@@ -279,3 +279,19 @@ export const STANCE_LABELS: Record<AgentStance, string> = {
   insufficient: "insufficient evidence",
   info: "informational",
 };
+
+// ---------------------------------------------------------------------------
+// Live execution events (streamed to the UI as they really happen)
+// ---------------------------------------------------------------------------
+
+export type AgentEvent =
+  | { type: "plan"; at: number; intent: string; kind: string; tools: string[]; candidates: Array<{ role: AgentRole; wave: 1 | 2 | 3; required: boolean }>; skipped: SkippedAgent[] }
+  | { type: "evidence"; at: number; tools: Array<{ tool: string; ok: boolean; note: string | null }> }
+  | { type: "wave"; at: number; wave: 1 | 2 | 3; roles: AgentRole[]; skipped: SkippedAgent[] }
+  | { type: "agent_start"; at: number; role: AgentRole; wave: 1 | 2 | 3 }
+  | { type: "agent_end"; at: number; role: AgentRole; wave: 1 | 2 | 3; status: AgentStatus; verdict: string | null; stance: AgentStance; durationMs: number; error: string | null }
+  | { type: "core"; at: number; verdict: string | null; label: string | null; headline: string }
+  | { type: "done"; at: number; runId: string | null; result: MultiAgentRunResult }
+  | { type: "error"; at: number; message: string };
+
+export type AgentEventSink = (e: AgentEvent) => void;

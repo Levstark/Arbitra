@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { FileUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/client-api";
+import { Panel } from "@/components/system/panel";
 
 const SAMPLE = `item_id,sold_date,quantity,title,price
 256123456789,2026-10-01,1,Example listing title,21.99
@@ -35,15 +35,10 @@ export function CsvImport() {
     }
   }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Import sold data (CSV)</CardTitle>
-        <CardDescription>
-          Have sold data you obtained legitimately — your own sales reports or a licensed research tool&apos;s export? Import it and matching listings will use it, labelled
-          &ldquo;CSV import&rdquo;. Columns: <code className="text-xs">item_id, sold_date, quantity</code> (optional: title, price). UK dates (dd/mm/yyyy) are fine.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Panel label="Import sold data (CSV)" id="csv" className="scroll-mt-24">
+      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Have sold data you obtained legitimately — your own sales reports or a licensed research tool&apos;s export? Import it and matching listings will use it, labelled
+          &ldquo;CSV import&rdquo;. Columns: <code className="text-xs">item_id, sold_date, quantity</code> (optional: title, price). UK dates (dd/mm/yyyy) are fine.</p>
+      <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-sm hover:bg-accent">
             <FileUp className="size-4" /> Choose CSV file
@@ -69,7 +64,7 @@ export function CsvImport() {
             ))}
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   );
 }

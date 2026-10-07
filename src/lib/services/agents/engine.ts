@@ -9,7 +9,7 @@ import { orchestrate } from "@/lib/agents/orchestrator";
 import { AGENT_REGISTRY, type AgentRegistry } from "@/lib/agents/registry";
 import { planRoute } from "@/lib/agents/routing";
 import type { RunnerOptions } from "@/lib/agents/runner";
-import type { MultiAgentRunResult } from "@/lib/agents/types";
+import type { AgentEventSink, MultiAgentRunResult } from "@/lib/agents/types";
 import { conversationTurns, getOwnedConversation, recentTurns } from "../analyst/conversation-service";
 import { getAnalystProvider } from "../analyst/providers";
 import { gatherAnalystData, loadCatalog, toolContext } from "../analyst/tools";
@@ -42,9 +42,16 @@ export interface RunOutput {
 export async function runMultiAgent(
   userId: string,
   raw: unknown,
-  opts: { db?: Db; now?: Date; provider?: AnalystLanguageProvider; persist?: boolean; registry?: AgentRegistry; runner?: RunnerOptions } = {},
+  opts: { db?: Db; now?: Date; provider?: AnalystLanguageProvider; persist?: boolean; registry?: AgentRegistry; runner?: RunnerOptions; onEvent?: AgentEventSink } = {},
 ): Promise<RunOutput> {
   const input = runSchema.parse(raw);
+  const emit: AgentEventSink = (e) => {
+    try {
+      opts.onEvent?.(e);
+    } catch {
+      /* a disconnected listener never breaks the run */
+    }
+  };
   const db = opts.db ?? (await getDb());
   const now = opts.now ?? new Date();
   if (input.conversationId && !(await getOwnedConversation(db, userId, input.conversationId))) throw new AppError("NOT_FOUND", "Conversation not found.");
@@ -68,9 +75,15 @@ export async function runMultiAgent(
   const registry = opts.registry ?? AGENT_REGISTRY;
   // load ONLY what the candidate agents declared (least privilege), once, for every agent
   const route = planRoute(plan, input.objective, registry);
+  emit({ type: "plan", at: Date.now(), intent: plan.intent, kind: route.kind, tools: route.tools, candidates: route.candidates.map((c) => ({ role: c.role, wave: c.wave, required: c.required })), skipped: route.skipped });
   const data = await gatherAnalystData(ctx, { ...plan, tools: route.tools }, catalog);
-  const result = await orchestrate({ objective: input.objective, plan, data, registry, options: { clock: () => Date.now(), ...opts.runner }, provider: opts.provider ?? getAnalystProvider() });
-  if (opts.persist === false) return { runId: null, result };
+  emit({ type: "evidence", at: Date.now(), tools: data.toolRuns });
+  const result = await orchestrate({ objective: input.objective, plan, data, registry, options: { clock: () => Date.now(), ...opts.runner, onEvent: opts.onEvent }, provider: opts.provider ?? getAnalystProvider() });
+  if (opts.persist === false) {
+    emit({ type: "done", at: Date.now(), runId: null, result });
+    return { runId: null, result };
+  }
   const { runId } = await saveRun(db, userId, { result, analystConversationId: input.conversationId ?? null, now });
+  emit({ type: "done", at: Date.now(), runId, result });
   return { runId, result };
 }

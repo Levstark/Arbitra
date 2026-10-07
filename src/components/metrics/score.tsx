@@ -20,16 +20,16 @@ export function ScoreMeter({ label, score, kind = "higher-better", hint, classNa
   return (
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs text-muted-foreground">
+        <span className="label-caps text-[10px]">
           {label}
-          {hint ? <span className="ml-1 text-[10px] opacity-70">({hint})</span> : null}
+          {hint ? <span className="ml-1 text-[10px] normal-case">({hint})</span> : null}
         </span>
-        <span className={cn("text-sm font-semibold tabular", score === null || score === undefined ? "text-muted-foreground" : "text-foreground")}>
+        <span className={cn("font-mono text-sm font-semibold tabular", score === null || score === undefined ? "text-muted-foreground" : "text-foreground")}>
           {score === null || score === undefined ? "—" : score}
           <span className="text-xs font-normal text-muted-foreground">/100</span>
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-3" role="presentation">
         <div className={cn("h-full rounded-full transition-all", BAR[tone])} style={{ width: `${Math.max(0, Math.min(100, score ?? 0))}%` }} />
       </div>
     </div>

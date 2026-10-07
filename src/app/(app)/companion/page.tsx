@@ -1,14 +1,17 @@
+import { History, KeyRound, PenLine, PlugZap } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { listCaptures } from "@/lib/services/companion/capture-service";
 import { listCompanionTokens } from "@/lib/services/companion/token-service";
 import { listProductOptions } from "@/lib/services/ingestion/import-service";
 import { PageHeader } from "@/components/common/page-header";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Note } from "@/components/intelligence/shared";
 import { CaptureHistory } from "@/components/companion/capture-views";
 import { GenericCaptureForm } from "@/components/companion/generic-capture-form";
 import { ProvenanceLegend } from "@/components/companion/provenance";
 import { TokenManager } from "@/components/companion/token-manager";
+import { Panel } from "@/components/system/panel";
+import { Metric } from "@/components/system/metric";
+import { Freshness, StatusDot } from "@/components/system/status";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Browser Companion" };
@@ -17,48 +20,50 @@ export default async function CompanionPage() {
   const user = await requireUser();
   const [tokens, captures, products] = await Promise.all([listCompanionTokens(user.id), listCaptures(user.id, { limit: 100 }), listProductOptions(user.id)]);
   const titles = new Map(products.map((p) => [p.id, p.title]));
+  const now = new Date();
+  const activeTokens = tokens.filter((t) => t.active).length;
+  const lastUsed = tokens.map((t) => t.lastUsedAt).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
+  const linked = captures.filter((c) => c.productId).length;
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
+        eyebrow="Data · Browser companion"
         title="Browser Companion"
         description="Capture the product, listing, supplier or Google Trends page you're viewing straight into Arbitra — only when you click. Every capture keeps its provenance and is never presented as marketplace API data."
+        status={
+          <>
+            <StatusDot tone={activeTokens ? "good" : "idle"} label={activeTokens ? `${activeTokens} active token${activeTokens === 1 ? "" : "s"}` : "Extension not connected"} showLabel />
+            {captures[0] ? <Freshness at={captures[0].capturedAt} now={now} label="Last capture" /> : null}
+          </>
+        }
       />
+      <Panel label="Companion status" icon={PlugZap} bodyClassName="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+        <Metric label="Active tokens" value={activeTokens} tone={activeTokens ? "good" : "muted"} size="sm" hint={lastUsed ? `last used ${lastUsed.slice(0, 10)}` : "never used"} />
+        <Metric label="Captures" value={captures.length} size="sm" hint={captures.length >= 100 ? "latest 100" : "kept, never overwritten"} />
+        <Metric label="Linked to products" value={linked} size="sm" hint={`${captures.length - linked} not linked`} />
+        <Metric label="Duplicates skipped" value={captures.filter((c) => c.status === "duplicate").length} size="sm" hint="same page, same values" />
+      </Panel>
       <Note>
         The companion reads <strong>only the page you choose to capture</strong>, after you click. It never runs in the background, never reads checkout, basket, sign-in or account pages, never reads form fields or reviewer names, and strips delivery addresses, postcodes, emails and phone numbers. It doesn&apos;t click, navigate, buy or solve CAPTCHAs. You review and edit everything before it&apos;s saved.
       </Note>
       <ProvenanceLegend />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">1. Connect the Chrome extension</CardTitle>
-          <CardDescription>
-            In Chrome open <code className="text-xs">chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and choose the <code className="text-xs">extension</code> folder of your Arbitra project. Then create a capture token below and paste it into the extension. Tokens can only send captures, expire after 180 days and can be revoked anytime.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <TokenManager tokens={tokens} />
-        </CardContent>
-      </Card>
+      <Panel label="Step 1" title="Connect the Chrome extension" icon={KeyRound}>
+        <p className="mb-4 text-sm text-muted-foreground">
+          In Chrome open <code className="rounded bg-surface-2 px-1 font-mono text-xs">chrome://extensions</code>, turn on Developer mode, click <strong>Load unpacked</strong> and choose the <code className="rounded bg-surface-2 px-1 font-mono text-xs">extension</code> folder of your Arbitra project. Then create a capture token below and paste it into the extension. Tokens can only send captures, expire after 180 days and can be revoked anytime.
+        </p>
+        <TokenManager tokens={tokens} />
+      </Panel>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">2. Generic capture (any website)</CardTitle>
-          <CardDescription>For a site without an adapter, or when you don&apos;t have the extension handy: type or paste what the page shows. Everything here is USER SUPPLIED; empty fields stay empty.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <GenericCaptureForm products={products} />
-        </CardContent>
-      </Card>
+      <Panel label="Step 2" title="Generic capture (any website)" icon={PenLine}>
+        <p className="mb-4 text-sm text-muted-foreground">For a site without an adapter, or when you don&apos;t have the extension handy: type or paste what the page shows. Everything here is USER SUPPLIED; empty fields stay empty.</p>
+        <GenericCaptureForm products={products} />
+      </Panel>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Capture history</CardTitle>
-          <CardDescription>Every capture, newest first. Captures are observations at a moment in time — each one is kept; nothing is overwritten.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <CaptureHistory captures={captures} titles={titles} />
-        </CardContent>
-      </Card>
+      <Panel label="Observations" title="Capture history" icon={History} meta={<span className="font-mono tabular">{captures.length}</span>}>
+        <p className="mb-3 text-sm text-muted-foreground">Every capture, newest first. Captures are observations at a moment in time — each one is kept; nothing is overwritten.</p>
+        <CaptureHistory captures={captures} titles={titles} />
+      </Panel>
     </div>
   );
 }

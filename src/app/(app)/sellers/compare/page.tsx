@@ -20,7 +20,7 @@ export default async function CompareSellersPage({ searchParams }: { searchParam
       <Link href="/sellers#known-sellers" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Seller Intelligence
       </Link>
-      <PageHeader title="Compare sellers" description="Side-by-side seller intelligence from your own research." />
+      <PageHeader eyebrow="Intelligence · Seller comparison" title="Compare sellers" description="Side-by-side seller intelligence from your own research." />
       {result ? (
         <SellerComparisonView comparison={result.comparison} currency={result.currency} />
       ) : (

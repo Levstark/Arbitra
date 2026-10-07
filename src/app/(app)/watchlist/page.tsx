@@ -15,24 +15,26 @@ import { ProductImage } from "@/components/product/source-product-card";
 import { AlertsDialog } from "@/components/product/product-actions";
 import { alertLabel } from "@/lib/alert-labels";
 import { WatchlistRowActions } from "@/components/product/watchlist-row-actions";
+import { StatusDot } from "@/components/system/status";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Watchlist" };
 
 const STATUS = {
-  IMPROVING: { variant: "good", label: "🟢 Improving" },
-  DECLINING: { variant: "bad", label: "🔴 Declining" },
-  UNCHANGED: { variant: "muted", label: "→ Unchanged" },
-  NEW: { variant: "info", label: "New — refresh to compare" },
+  IMPROVING: { variant: "good", label: "Improving", tone: "good", rail: "before:bg-good" },
+  DECLINING: { variant: "bad", label: "Declining", tone: "bad", rail: "before:bg-bad" },
+  UNCHANGED: { variant: "muted", label: "Unchanged", tone: "idle", rail: "before:bg-border-strong" },
+  NEW: { variant: "info", label: "New — refresh to compare", tone: "info", rail: "before:bg-info" },
 } as const;
 
 function Change({ label, from, to, fmt, lowerIsBetter }: { label: string; from: number | null; to: number | null; fmt: (v: number | null) => string; lowerIsBetter?: boolean }) {
   const changed = from !== null && to !== null && from !== to;
   const better = changed && (lowerIsBetter ? to! < from! : to! > from!);
   return (
-    <div className="min-w-0">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className="text-sm tabular">
+    <div className="min-w-0 rounded-md border border-border/60 bg-surface-1/50 px-2.5 py-1.5">
+      <div className="label-caps text-[9.5px]">{label}</div>
+      <div className="mt-0.5 font-mono text-[13px] tabular">
         {changed ? (
           <>
             <span className="text-muted-foreground">{fmt(from)}</span> → <span className={better ? "font-semibold text-good" : "font-semibold text-bad"}>{fmt(to)}</span>
@@ -53,7 +55,7 @@ export default async function WatchlistPage() {
   const n = (v: number | null) => (v === null ? "—" : String(v));
   return (
     <div>
-      <PageHeader title="My Watchlist" description="Saved products with what's changed since you saved them. Refresh to re-check supplier price, competitors, sales and opportunity — alerts are checked on every refresh." />
+      <PageHeader eyebrow="Tracking · Watchlist" title="My Watchlist" description="Saved products with what's changed since you saved them. Refresh to re-check supplier price, competitors, sales and opportunity — alerts are checked on every refresh." />
       {items.length === 0 ? (
         <EmptyState
           icon={Bookmark}
@@ -72,8 +74,8 @@ export default async function WatchlistPage() {
             const c = it.current;
             const st = STATUS[it.status];
             return (
-              <Card key={it.id} className="gap-4 px-5 py-4">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+              <Card key={it.id} className={cn("relative gap-3 overflow-hidden px-4 py-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[2px] sm:px-5", st.rail)} data-status={it.status}>
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                   <Link href={`/products/${it.product.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                     <div className="size-14 shrink-0">
                       <ProductImage src={it.product.imageUrl} alt="" className="size-14 rounded-lg bg-muted object-contain" />
@@ -82,12 +84,15 @@ export default async function WatchlistPage() {
                       <div className="line-clamp-2 text-sm font-medium">{it.product.title}</div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {c.verdict ? <VerdictBadge code={c.verdict} /> : null}
-                        <Badge variant={st.variant}>{st.label}</Badge>
+                        <Badge variant={st.variant}>
+                          <StatusDot tone={st.tone} label="" />
+                          {st.label}
+                        </Badge>
                         {it.product.isDemo ? <SourceBadge source="demo" /> : null}
                       </div>
                     </div>
                   </Link>
-                  <div className="grid flex-[1.4] grid-cols-2 gap-3 sm:grid-cols-5">
+                  <div className="grid flex-[1.4] grid-cols-2 gap-1.5 sm:grid-cols-5">
                     <Change label="Supplier price" from={b.supplierPrice} to={c.supplierPrice} fmt={m} lowerIsBetter />
                     <Change label="Competitors" from={b.competitors} to={c.competitors} fmt={n} lowerIsBetter />
                     <Change label="Sold / 30 days" from={b.sales30} to={c.sales30} fmt={n} />
@@ -99,7 +104,7 @@ export default async function WatchlistPage() {
                     <WatchlistRowActions productId={it.product.id} />
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10.5px] text-subtle">
                   <span>Saved {new Date(it.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>
                   {c.at ? <span>Last checked {new Date(c.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span> : null}
                   {it.alerts.length ? <span>Alerts: {it.alerts.map((a) => alertLabel(a.type, a.threshold)).join(" · ")}</span> : null}

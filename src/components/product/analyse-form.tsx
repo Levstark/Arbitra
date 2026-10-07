@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ClipboardPaste, Loader2, ScanSearch } from "lucide-react";
+import { ClipboardPaste, Loader2, ScanSearch } from "lucide-react";
+import { ScanLoader } from "@/components/system/scan";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,13 +13,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/client-api";
 
+/** What one analysis does, in order. Shown while the request runs — as the plan, never as fake per-step progress. */
 const STEPS = ["Reading the product link", "Fetching the source product", "Building smart eBay searches", "Matching listings & separating variations", "Collecting sold data where available", "Scoring demand, competition, profit and risk"];
 
 export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<{ asin: string; name: string }>; initialUrl?: string }) {
   const router = useRouter();
   const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [manual, setManual] = useState<{ asin: string; url: string } | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -30,8 +32,10 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
   async function submit(body: Record<string, unknown>) {
     setBusy(true);
     setError(null);
-    setStep(0);
-    timer.current = setInterval(() => setStep((s) => Math.min(STEPS.length - 1, s + 1)), 900);
+    setElapsed(0);
+    // a real clock (time since the request started) — the server doesn't stream per-step progress, so none is invented
+    const started = Date.now();
+    timer.current = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
     try {
       const res = await api<{ productId: string; warnings: string[] }>("/api/analyse-product", { body });
       res.warnings?.filter((w) => !w.toLowerCase().includes("demo")).slice(0, 3).forEach((w) => toast.message(w));
@@ -70,7 +74,7 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
 
   return (
     <div className="space-y-4">
-      <Card className="overflow-hidden border-primary/20">
+      <Card className="relative overflow-hidden border-core/25 before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-core/60 before:to-transparent">
         <CardContent className="space-y-4 py-2">
           <form
             onSubmit={(e) => {
@@ -79,7 +83,7 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
             }}
             className="space-y-3"
           >
-            <Label htmlFor="amazon-url" className="text-sm font-medium text-foreground">
+            <Label htmlFor="amazon-url" className="label-caps text-[10.5px] text-core">
               Paste Amazon Product URL
             </Label>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -89,7 +93,7 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="https://www.amazon.co.uk/dp/XXXXXXXXXX"
-                  className="h-12 pr-11 text-base"
+                  className="h-12 pr-11 font-mono text-[15px]"
                   autoComplete="off"
                   disabled={busy}
                 />
@@ -104,8 +108,8 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
             <p className="text-xs text-muted-foreground">Amazon UK links work best (amazon.co.uk/dp/…). You can also paste a bare 10-character ASIN.</p>
           </form>
           {demoProducts.length ? (
-            <div className="space-y-2 border-t pt-4">
-              <p className="text-xs text-muted-foreground">Demo mode — try a sample product:</p>
+            <div className="space-y-2 border-t border-border/70 pt-4">
+              <p className="label-caps text-[10px]">Demo mode — try a sample product:</p>
               <div className="flex flex-wrap gap-2">
                 {demoProducts.map((d) => (
                   <Button key={d.asin} type="button" variant="outline" size="sm" disabled={busy} onClick={() => setUrl(`https://www.amazon.co.uk/dp/${d.asin}`)}>
@@ -119,16 +123,23 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
       </Card>
 
       {busy ? (
-        <Card>
-          <CardContent className="space-y-2 py-1">
-            {STEPS.map((s, i) => (
-              <div key={s} className={`flex items-center gap-2.5 text-sm transition-opacity ${i > step ? "opacity-35" : ""}`}>
-                {i < step ? <Check className="size-4 text-good" /> : i === step ? <Loader2 className="size-4 animate-spin text-primary" /> : <span className="size-4" />}
-                {s}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <ScanLoader
+          label="Analysing product…"
+          data-testid="analyse-progress"
+          detail={
+            <div className="space-y-2">
+              <p className="font-mono tabular">{elapsed}s elapsed · usually under 30 seconds</p>
+              <ol className="grid gap-1 sm:grid-cols-2">
+                {STEPS.map((s, i) => (
+                  <li key={s} className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-subtle tabular">{String(i + 1).padStart(2, "0")}</span>
+                    <span>{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          }
+        />
       ) : null}
 
       {error ? (
@@ -152,7 +163,7 @@ function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSub
         <CardDescription>
           No Amazon API is connected, so we don&apos;t fetch Amazon pages (no scraping). Copy these from the product page{asin ? ` for ${asin}` : ""} — values are labelled
           &ldquo;User supplied&rdquo;. The eBay side is still fully automatic.{" "}
-          <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+          <a href={url} target="_blank" rel="noopener noreferrer" className="text-core underline underline-offset-2">
             Open product page
           </a>
         </CardDescription>

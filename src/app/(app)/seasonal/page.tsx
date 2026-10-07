@@ -54,7 +54,7 @@ export default async function SeasonalPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
-      <PageHeader
+      <PageHeader eyebrow="Intelligence · Seasonal"
         title="Seasonal Intelligence"
         description="When to research, list and stop selling around UK seasonal events — so stock is listed before buyers start looking."
       />

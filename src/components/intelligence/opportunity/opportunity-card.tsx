@@ -72,7 +72,7 @@ export function OpportunityIntelligenceCard({ intel, productId, compact = false 
         {c.concerns.length || c.supports.length ? (
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Supporting evidence</div>
+              <div className="label-caps">Supporting evidence</div>
               {c.supports.length ? (
                 <ul className="space-y-1 text-sm">
                   {c.supports.map((t) => (
@@ -84,7 +84,7 @@ export function OpportunityIntelligenceCard({ intel, productId, compact = false 
               )}
             </div>
             <div className="space-y-2">
-              <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Concerns</div>
+              <div className="label-caps">Concerns</div>
               {c.concerns.length ? (
                 <ul className="space-y-1.5 text-sm">
                   {c.concerns.map((x) => (

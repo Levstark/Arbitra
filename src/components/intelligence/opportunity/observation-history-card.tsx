@@ -21,7 +21,7 @@ export function ObservationHistoryCard({ observations, signals, currency }: { ob
       <CardContent className="space-y-5">
         <SignalList signals={signals} currency={currency} compact max={8} />
         {rows.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="overflow-x-auto rounded-md focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
             <Table>
               <TableHeader>
                 <TableRow>

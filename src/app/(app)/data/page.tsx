@@ -11,6 +11,10 @@ import { INBOX_TABS, type InboxTab } from "@/components/data-inbox/tabs-config";
 import { ImportUploader } from "@/components/data-inbox/import-uploader";
 import { OwnBusinessView } from "@/components/data-inbox/own-business-view";
 import { ImportHistoryList, ResearchList, SupplierList, TrendList } from "@/components/data-inbox/record-lists";
+import { Database } from "lucide-react";
+import { Panel } from "@/components/system/panel";
+import { Metric } from "@/components/system/metric";
+import { Freshness } from "@/components/system/status";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Data Inbox" };
@@ -80,12 +84,24 @@ export default async function DataInboxPage({ searchParams }: { searchParams: Pr
   }));
 
   const uploaderProps = { products, defaultCurrency: currency, marketplace };
+  const staleCount = researchRows.filter((r) => r.stale).length + supplierRows.filter((r) => r.stale).length;
+  const lastImport = imports[0]?.importedAt ?? null;
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
+        eyebrow="Data · Inbox"
         title="Data Inbox"
         description="Bring your own real data into Arbitra — Seller Hub reports, eBay Product Research figures, supplier captures and Google Trends exports. Drag a file → preview → validate → import → your intelligence updates."
+        status={lastImport ? <Freshness at={lastImport} now={now} label="Last import" /> : <span className="text-[11px] text-muted-foreground">No imports yet</span>}
       />
+      <Panel label="Evidence on file" icon={Database} bodyClassName="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="inbox-evidence">
+        <Metric label="Own store" value={ownBusiness.hasData ? (ownBusiness.stale ? "Stale" : "Verified") : null} tone={ownBusiness.hasData ? (ownBusiness.stale ? "warn" : "good") : "muted"} size="sm" hint={ownBusiness.hasData ? "Seller Hub reports" : "not imported"} />
+        <Metric label="Imports" value={imports.length} size="sm" hint={imports.length >= 100 ? "latest 100" : "files imported"} />
+        <Metric label="Product research" value={researchRows.length} size="sm" hint="eBay research rows" />
+        <Metric label="Supplier captures" value={supplierRows.length} size="sm" hint="price · stock · delivery" />
+        <Metric label="Trend series" value={trendRows.length} size="sm" hint="search interest — not sales" />
+        <Metric label="Stale records" value={staleCount} tone={staleCount ? "warn" : "default"} size="sm" hint="past freshness window" />
+      </Panel>
       <Note>
         Files are read <strong>on your device</strong>: buyer names, addresses, emails and phone numbers are removed before anything is uploaded, and the original file is never sent. Every record keeps its provenance (source, import date, observation date, confidence) and is treated as <strong>historical, never live</strong>. Imported data feeds real products only — it is never mixed with demo data.
       </Note>
