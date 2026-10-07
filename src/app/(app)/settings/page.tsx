@@ -1,7 +1,9 @@
 import { requireUser } from "@/lib/auth/session";
 import { getSettingsPageData } from "@/lib/services/settings-service";
+import { getExternalStatus } from "@/lib/services/external/status-service";
 import { PageHeader } from "@/components/common/page-header";
 import { DataSources } from "@/components/settings/data-sources";
+import { ExternalIntelligenceSettings } from "@/components/settings/external-intelligence";
 import { ResearchSettingsForm } from "@/components/settings/research-settings-form";
 import { CsvImport } from "@/components/settings/csv-import";
 
@@ -10,14 +12,15 @@ export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const data = await getSettingsPageData(user.id);
+  const [data, external] = await Promise.all([getSettingsPageData(user.id), getExternalStatus(user.id)]);
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <PageHeader eyebrow="System · Settings" title="Settings" description="Data sources, research filters, scoring weights and your own fee assumptions." />
+      <PageHeader eyebrow="System · Settings" title="Settings" description="Data sources, external intelligence, research filters, scoring weights and your own fee assumptions." />
       <nav aria-label="Settings sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/60 bg-background/85 px-3 py-2 backdrop-blur sm:mx-0 sm:rounded-md sm:border">
         <ul className="flex gap-1 whitespace-nowrap">
           {[
             ["#data-sources", "Data sources"],
+            ["#external", "External intelligence"],
             ["#research", "Research filters"],
             ["#scoring", "Scoring"],
             ["#fees", "Fees & VAT"],
@@ -32,6 +35,7 @@ export default async function SettingsPage() {
         </ul>
       </nav>
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
+      <ExternalIntelligenceSettings initial={external} nowIso={new Date().toISOString()} />
       <ResearchSettingsForm initial={data.settings} />
       <CsvImport />
     </div>

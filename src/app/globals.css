@@ -55,6 +55,8 @@
   --color-prov-imported: var(--prov-imported);
   --color-prov-observed: var(--prov-observed);
   --color-prov-user: var(--prov-user);
+  --color-prov-external: var(--prov-external);
+  --color-prov-third: var(--prov-third);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -110,6 +112,8 @@
   --prov-imported: oklch(0.55 0.1 190);
   --prov-observed: oklch(0.55 0.12 215);
   --prov-user: oklch(0.5 0.03 250);
+  --prov-external: oklch(0.55 0.12 85);
+  --prov-third: oklch(0.52 0.09 40);
 }
 
 .dark {
@@ -153,6 +157,8 @@
   --prov-imported: oklch(0.8 0.1 190);
   --prov-observed: oklch(0.82 0.11 215);
   --prov-user: oklch(0.78 0.03 250);
+  --prov-external: oklch(0.82 0.12 85);
+  --prov-third: oklch(0.78 0.1 45);
 }
 
 @layer base {

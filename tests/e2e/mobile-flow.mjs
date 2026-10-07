@@ -131,6 +131,22 @@ await step("product: readings first, section nav scrolls sideways, no page overf
   await shot("m-product");
 });
 
+await step("product: External intelligence panel fits a phone", async () => {
+  const panel = page.locator('[data-testid="external-panel"]');
+  await panel.scrollIntoViewIfNeeded();
+  await panel.waitFor({ timeout: 20000 });
+  await assertNoOverflow("product external");
+  await panel.screenshot({ path: path.join(OUT, "m-product-external.png") });
+});
+
+await step("settings: External intelligence section fits a phone", async () => {
+  await page.goto(`${BASE}/settings#external`);
+  await page.locator('[data-testid="external-intelligence-settings"]').waitFor({ timeout: 20000 });
+  await assertNoOverflow("settings external");
+  await page.locator('[data-testid="external-intelligence-settings"]').screenshot({ path: path.join(OUT, "m-settings-external.png") });
+  await page.goBack().catch(() => {});
+});
+
 await step("tab bar: Market → Market Pulse", async () => {
   await page.locator('[data-testid="mobile-tabbar"]').getByRole("link", { name: "Market" }).tap();
   await page.waitForURL(/\/pulse/, { timeout: 15000 });

@@ -81,6 +81,20 @@ export function toAppError(err: unknown): AppError {
     };
     return new AppError(map[err.code], err.message, { provider: err.provider, retryAfterSeconds: err.retryAfterSeconds });
   }
+  // External Intelligence connector errors (duck-typed so this module stays dependency-free).
+  if (err instanceof Error && err.name === "ExternalError") {
+    const e = err as Error & { code: string; provider: string; retryAfterSeconds: number | null };
+    const map: Record<string, AppErrorCode> = {
+      NOT_CONFIGURED: "PROVIDER_NOT_CONFIGURED",
+      AUTH_FAILED: "PROVIDER_AUTH",
+      ACCESS_DENIED: "PROVIDER_ACCESS",
+      RATE_LIMITED: "RATE_LIMITED",
+      NOT_FOUND: "NOT_FOUND",
+      INVALID_INPUT: "VALIDATION",
+      NOT_IMPLEMENTED: "PROVIDER_NOT_CONFIGURED",
+    };
+    return new AppError(map[e.code] ?? "PROVIDER_UNAVAILABLE", e.message, { provider: e.provider, retryAfterSeconds: e.retryAfterSeconds });
+  }
   if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
     const issues = (err as { issues: Array<{ path: Array<string | number>; message: string }> }).issues;
     const first = issues[0];

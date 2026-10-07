@@ -172,7 +172,7 @@ export function AgentActivity({ agents, now }: { agents: CommandCenter["agents"]
 // Confidence + evidence status
 // ---------------------------------------------------------------------------
 
-const PROV_ORDER: ProvenanceClass[] = ["OWN_STORE_VERIFIED", "MARKETPLACE_API", "IMPORTED", "DIRECTLY_OBSERVED", "USER_SUPPLIED", "INFERRED", "DEMO", "UNAVAILABLE"];
+const PROV_ORDER: ProvenanceClass[] = ["OWN_STORE_VERIFIED", "MARKETPLACE_API", "IMPORTED", "DIRECTLY_OBSERVED", "USER_SUPPLIED", "EXTERNAL_API", "THIRD_PARTY", "INFERRED", "DEMO", "UNAVAILABLE"];
 const PROV_BG: Record<ProvenanceClass, string> = {
   OWN_STORE_VERIFIED: "bg-prov-own",
   MARKETPLACE_API: "bg-prov-api",
@@ -180,6 +180,8 @@ const PROV_BG: Record<ProvenanceClass, string> = {
   DIRECTLY_OBSERVED: "bg-prov-observed",
   USER_SUPPLIED: "bg-prov-user",
   INFERRED: "bg-inferred",
+  EXTERNAL_API: "bg-prov-external",
+  THIRD_PARTY: "bg-prov-third",
   DEMO: "bg-excellent/60",
   UNAVAILABLE: "bg-surface-3",
 };

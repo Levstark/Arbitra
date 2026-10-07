@@ -1,6 +1,7 @@
 import type { OwnBusinessIntelligence } from "@/lib/ingestion/own-business";
 import type { SeasonalView, SeasonalWindow } from "@/lib/intelligence/seasonal";
 import type { SellerComparison, SellerDossier, SellerPerformance } from "@/lib/intelligence/seller-intel";
+import type { ExternalBrief } from "@/lib/external/evidence";
 import type { ProductDossier } from "./dossier";
 
 /**
@@ -101,6 +102,12 @@ export interface AnalystData {
   captures: CaptureBrief[];
   /** How many products the portfolio has in total (dossiers may be capped). */
   portfolioSize: number;
+  /**
+   * External Intelligence (Phase 9): your STORED external observations for the products in focus
+   * (+ your FX rates). Social interest, news attention, company registration, reference rates and
+   * community product data — context only, never sales or demand. Agents never fetch these.
+   */
+  external: ExternalBrief | null;
   toolRuns: Array<{ tool: string; ok: boolean; note: string | null }>;
 }
 
@@ -124,6 +131,7 @@ export function emptyAnalystData(now: Date, currency = "GBP"): AnalystData {
     catalogSellers: [],
     captures: [],
     portfolioSize: 0,
+    external: null,
     toolRuns: [],
   };
 }

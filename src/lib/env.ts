@@ -80,10 +80,33 @@ export type Env = z.infer<typeof schema>;
 
 let cached: Env | null = null;
 
+/** [canonical name, accepted alias]. Names only — never values. */
+export const ENV_ALIASES: ReadonlyArray<readonly [string, string]> = [
+  ["AMAZON_CREATORS_CREDENTIAL_ID", "AMAZON_CREATORS_CLIENT_ID"],
+  ["AMAZON_CREATORS_CREDENTIAL_SECRET", "AMAZON_CREATORS_CLIENT_SECRET"],
+  ["AMAZON_ASSOCIATE_TAG", "AMAZON_PARTNER_TAG"],
+];
+
+/** The only NEXT_PUBLIC_ variables Arbitra uses — both are public by design (URL + publishable key). */
+const PUBLIC_ALLOWED = new Set(["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"]);
+
+/**
+ * NAMES of NEXT_PUBLIC_ variables that look like they carry a credential. Next.js inlines every
+ * NEXT_PUBLIC_ value into browser bundles, so a key there would be public. Never returns values.
+ */
+export function publicSecretVariables(source: Record<string, string | undefined> = process.env): string[] {
+  return Object.keys(source)
+    .filter((k) => k.startsWith("NEXT_PUBLIC_") && !PUBLIC_ALLOWED.has(k) && /KEY|SECRET|TOKEN|PASSWORD|CLIENT_ID|PARTNER_TAG|CREDENTIAL/i.test(k) && (source[k] ?? "").trim() !== "")
+    .sort();
+}
+
 export function env(): Env {
   if (cached) return cached;
   // Treat empty values (e.g. `EBAY_CLIENT_ID=` copied from .env.example) as unset.
-  const cleaned = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== ""));
+  const cleaned: Record<string, string | undefined> = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== ""));
+  // Accepted alternative names (values are never logged): the Amazon Creators names used in
+  // Associates Central map onto the existing official Creators API provider.
+  for (const [canonical, alias] of ENV_ALIASES) if (!cleaned[canonical] && cleaned[alias]) cleaned[canonical] = cleaned[alias];
   const parsed = schema.safeParse(cleaned);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
@@ -102,8 +125,11 @@ export function authMode(): "local" | "supabase" {
 /** Fail fast on settings that are unsafe in production. */
 export function assertProductionSafety() {
   const e = env();
+  const leaks = publicSecretVariables();
+  if (leaks.length && e.NODE_ENV !== "production") console.warn(JSON.stringify({ event: "public-secret-variables", names: leaks, fix: "move these to server-only variables (no NEXT_PUBLIC_ prefix)" }));
   if (e.NODE_ENV !== "production") return;
   const problems: string[] = [];
+  if (leaks.length) problems.push(`${leaks.join(", ")} would be inlined into browser bundles — credentials must never use a NEXT_PUBLIC_ variable`);
   if (authMode() === "local" && (!e.SESSION_SECRET || e.SESSION_SECRET.length < 32)) problems.push("SESSION_SECRET must be at least 32 characters");
   if (!e.ENCRYPTION_KEY) problems.push("ENCRYPTION_KEY is required");
   if (problems.length) throw new Error(`Unsafe production configuration: ${problems.join("; ")}`);

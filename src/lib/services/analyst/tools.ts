@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -27,6 +27,8 @@ import { compareKnownSellers, getPulseItems, getSellerIntelligence, listKnownSel
 import { loadSignals, loadUserSettings } from "../intelligence/observation-service";
 import { sellerSeries } from "../intelligence/analyst-service";
 import { buildDossiers, type DossierBundle } from "./dossier-service";
+import { loadExternalBrief } from "../external/observation-service";
+import { addExternalEvidence } from "@/lib/external/evidence";
 
 /**
  * The analyst's structured tools. Each REUSES an existing service or engine (dossiers →
@@ -66,6 +68,7 @@ export const ANALYST_TOOL_CATALOGUE: Record<AnalystToolId, { description: string
   searchProducts: { description: "Find the user's analysed products by title words.", input: z.object({ query: z.string().max(200).optional(), limit: z.number().int().min(1).max(100).optional() }).default({}) },
   searchSellers: { description: "Sellers that appear in the user's research.", input: z.object({ query: z.string().max(100).optional() }).default({}) },
   getSignals: { description: "Signals detected from the user's stored observations (optionally one product, last N days).", input: z.object({ productId: uuid.optional(), sinceDays: z.number().int().min(1).max(365).optional() }).default({}) },
+  getExternalEvidence: { description: "Your STORED external observations for products (YouTube social interest, GDELT news attention, Companies House register, reference FX rates, Open Food Facts) — context with provenance; never sales or demand. Reads stored data only; never calls a provider.", input: z.object({ productIds: z.array(uuid).max(10).optional() }).default({}) },
 };
 
 export function describeNewAnalystTools() {
@@ -277,6 +280,13 @@ export async function gatherAnalystData(ctx: ToolContext, plan: AnalystPlan, cat
       return data.ownBusiness.hasData;
     }, (has) => (has ? "own-store data loaded" : "no own-store data imported"));
   }
+  if (tools.has("getExternalEvidence")) {
+    await time("getExternalEvidence", async () => {
+      const ids = data.dossiers.length ? data.dossiers.map((d) => d.productId) : plan.productIds;
+      data.external = await loadExternalBrief(ctx.db, ctx.userId, ids, ctx.now, { includeGlobal: true });
+      return data.external.items.length;
+    }, (n) => `${n} stored external observation${n === 1 ? "" : "s"} (no provider called)`);
+  }
   // ---- sellers ----
   if (tools.has("getSellerIntelligence") && plan.sellerKeys.length) {
     await time("getSellerIntelligence", async () => {
@@ -414,6 +424,16 @@ export async function runNewAnalystTool(ctx: ToolContext, name: AnalystToolId, r
     }
     case "getSignals":
       return out({ signals: await loadSignals(ctx.db, ctx.userId, { productId: input.productId as string | undefined, sinceDays: (input.sinceDays as number | undefined) ?? 30, limit: 200 }) });
+    case "getExternalEvidence": {
+      const ids = (input.productIds as string[] | undefined) ?? [];
+      if (ids.length) {
+        const owned = await ctx.db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.userId, ctx.userId), inArray(schema.products.id, ids)));
+        if (owned.length !== new Set(ids).size) throw new AppError("NOT_FOUND", "Product not found.");
+      }
+      const brief = await loadExternalBrief(ctx.db, ctx.userId, ids, ctx.now, { includeGlobal: true });
+      for (const i of brief.items) addExternalEvidence(pool, i);
+      return out(brief, ["Stored external observations only — no provider was called.", "Social interest, news attention and company registration are context — never sales, demand or reliability."]);
+    }
   }
 }
 

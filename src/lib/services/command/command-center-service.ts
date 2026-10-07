@@ -14,6 +14,7 @@ import { listCaptures } from "../companion/capture-service";
 import { getOwnBusiness, listImports } from "../ingestion/import-service";
 import { getPulseItems } from "../intelligence/intelligence-service";
 import { loadSignals, loadUserSettings } from "../intelligence/observation-service";
+import { lastSuccessByProvider } from "../external/observation-service";
 
 /**
  * ARBITRA COMMAND CENTER — one read-only snapshot of the user's intelligence, assembled ONLY
@@ -86,6 +87,8 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
     getOwnBusiness(userId, db, now),
   ]);
   const titleOf = new Map(catalog.products.map((p) => [p.productId, p.title]));
+  // External Intelligence is optional: no observations (or no table yet) simply shows "never".
+  const externalLast = await lastSuccessByProvider(db, userId).catch(() => ({}) as Awaited<ReturnType<typeof lastSuccessByProvider>>);
 
   // ---- Phase 6 case files: verdict, analyst confidence, provenance ----
   const pool = new EvidencePool(now);
@@ -146,6 +149,7 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
     { key: "trends", label: "Google Trends", at: latestImport((k) => k === "google_trends"), href: "/data?tab=trends", note: "Search interest — never sales" },
     { key: "sellerhub", label: "Seller Hub (your store)", at: maxIso([latestImport((k) => k.startsWith("seller_hub")), own?.period?.end ?? null]), href: "/data?tab=sellerhub", note: "OWN STORE VERIFIED, historical" },
     { key: "capture", label: "Browser captures", at: maxIso(captures.map((c) => c.capturedAt)), href: "/companion", note: "What you saw on a page" },
+    { key: "external", label: "External intelligence", at: maxIso(Object.values(externalLast)), href: "/settings#external", note: "YouTube, news, register, FX — context, never sales" },
   ];
 
   // ---- seasonal windows (UK calendar; timing, never demand) ----

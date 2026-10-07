@@ -76,6 +76,10 @@ export type ClaimKind =
   | "competition"
   | "store_performance"
   | "competitor_private"
+  | "social_interest"
+  | "news_event"
+  | "company_registration"
+  | "fx_rate"
   | "other";
 
 /** A checkable statement an agent makes — the Evidence Auditor verifies these. */
@@ -168,7 +172,10 @@ export type AuditIssueCode =
   | "DEMAND_EVIDENCE_INCOMPLETE"
   | "DEMO_DATA"
   | "PERMISSION_VIOLATION"
-  | "AGENT_FAILED";
+  | "AGENT_FAILED"
+  | "SOCIAL_INTEREST_AS_SALES"
+  | "NEWS_AS_DEMAND"
+  | "REGISTRATION_AS_TRUST";
 
 export type AuditSeverity = "block" | "caution";
 

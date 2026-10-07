@@ -253,6 +253,105 @@ await step("standalone calculator computes", async () => {
   await page.locator("#profit").getByText("£14.75").first().waitFor({ timeout: 5000 });
 });
 
+// ---- Phase 9: External Intelligence (no live provider calls — FX is mocked in the browser) ----
+const SECRET_PROBE = process.env.E2E_SECRET_PROBE ?? "";
+
+await step("settings: External intelligence shows status only — never a key", async () => {
+  await page.goto(`${BASE}/settings#external`);
+  const panel = page.locator('[data-testid="external-intelligence-settings"]');
+  await panel.waitFor({ timeout: 20000 });
+  for (const id of ["youtube", "companies_house", "gdelt", "fx", "open_food_facts", "ebay", "amazon_creators", "descripio", "pinterest"]) {
+    const chip = (await panel.locator(`[data-testid="external-status-${id}"]`).innerText()).trim();
+    if (!["CONNECTED", "NOT CONFIGURED", "ERROR", "RATE LIMITED", "OPTIONAL"].includes(chip)) throw new Error(`${id}: unexpected status "${chip}"`);
+  }
+  if ((await panel.locator("input, textarea").count()) !== 0) throw new Error("the External intelligence section has input fields");
+  const text = await panel.innerText();
+  for (const need of ["YOUTUBE_API_KEY", "COMPANIES_HOUSE_API_KEY", "Your last success", "never"]) if (!text.includes(need)) throw new Error(`missing "${need}"`);
+  const html = await page.content();
+  if (SECRET_PROBE && html.includes(SECRET_PROBE)) throw new Error("a server secret reached the page");
+  // keyless connectors can be checked; a connector without its key can't
+  if (await panel.locator('[data-testid="external-check-gdelt"]').isDisabled()) throw new Error("GDELT check should be available");
+  const ch = (await panel.locator('[data-testid="external-status-companies_house"]').innerText()).trim();
+  if (ch === "NOT CONFIGURED" && !(await panel.locator('[data-testid="external-check-companies_house"]').isDisabled())) throw new Error("check enabled without a key");
+  await assertCleanText("settings external");
+  await panel.screenshot({ path: path.join(OUT, "settings-external.png") });
+});
+
+await step("status API returns names and states only", async () => {
+  const r = await page.request.get(`${BASE}/api/external/status`);
+  if (r.status() !== 200) throw new Error(`status ${r.status()}`);
+  const body = await r.text();
+  if (SECRET_PROBE && body.includes(SECRET_PROBE)) throw new Error("secret in status API");
+  const { connectors } = JSON.parse(body);
+  if (connectors.length !== 9) throw new Error(`expected 9 connectors, got ${connectors.length}`);
+  for (const c of connectors) for (const k of Object.keys(c)) if (/secret|token|value|credential/i.test(k)) throw new Error(`suspicious field ${k}`);
+});
+
+await step("product page: External intelligence panel (demo product → explained, refresh off)", async () => {
+  await page.goto(productUrl);
+  const panel = page.locator('[data-testid="external-panel"]');
+  await panel.waitFor({ timeout: 20000 });
+  await panel.locator('[data-testid="external-demo-note"]').waitFor();
+  if (!(await panel.locator('[data-testid="external-refresh"]').isDisabled())) throw new Error("refresh should be disabled for a demo product");
+  for (const id of ["youtube", "gdelt", "companies_house", "fx", "open_food_facts"]) await panel.locator(`[data-testid="external-block-${id}"]`).waitFor();
+  const text = await panel.innerText();
+  if (!/never sales, demand or a guarantee/.test(text)) throw new Error("limits not stated");
+  if (/\b\d[\d,]* (sold|sales)\b/i.test(text)) throw new Error("a proxy is shown as sales");
+  await page.locator('nav[aria-label="Sections"]').getByRole("link", { name: "External" }).waitFor();
+  await assertCleanText("product external");
+  await panel.screenshot({ path: path.join(OUT, "product-external.png") });
+});
+
+await step("profit intelligence: FX converter shows source, target, rate, rate date and refuses stale silently", async () => {
+  let stale = false;
+  await page.route("**/api/external/fx?**", async (route) => {
+    const u = new URL(route.request().url());
+    const amount = Number(u.searchParams.get("amount"));
+    const fx = stale
+      ? { base: u.searchParams.get("base"), quote: u.searchParams.get("quote"), rate: 0.75, rateDate: "2026-09-20", fetchedAt: new Date().toISOString(), ageDays: 17, stale: true, source: "Frankfurter (cached — provider unavailable)", amount, converted: Math.round(amount * 0.75 * 100) / 100 }
+      : { base: u.searchParams.get("base"), quote: u.searchParams.get("quote"), rate: 0.7472, rateDate: new Date().toISOString().slice(0, 10), fetchedAt: new Date().toISOString(), ageDays: 0, stale: false, source: "Frankfurter", amount, converted: Math.round(amount * 0.7472 * 100) / 100 };
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ fx }) });
+  });
+  await page.goto(`${BASE}/calculator`);
+  await page.locator('[data-testid="fx-details"] summary').click();
+  await page.fill('[data-testid="fx-amount"]', "20");
+  await page.selectOption('[data-testid="fx-base"]', "USD");
+  await page.click('[data-testid="fx-convert"]');
+  const res = page.locator('[data-testid="fx-result"]');
+  await res.waitFor({ timeout: 10000 });
+  const t = await res.innerText();
+  for (const need of ["From", "USD", "To", "GBP", "1 USD = 0.7472 GBP", "Rate date", "FRESH", "reference rate"]) if (!t.includes(need)) throw new Error(`FX result missing "${need}"`);
+  await page.click('[data-testid="fx-use"]');
+  if ((await page.inputValue("#pc-supplierPrice")) !== "14.94") throw new Error(`supplier cost not filled: ${await page.inputValue("#pc-supplierPrice")}`);
+  stale = true;
+  await page.click('[data-testid="fx-convert"]');
+  await res.getByText(/STALE/).first().waitFor({ timeout: 10000 });
+  const use = await page.locator('[data-testid="fx-use"]').innerText();
+  if (!/Use anyway — stale rate from 2026-09-20/.test(use)) throw new Error(`stale rate offered without warning: "${use}"`);
+  await page.unroute("**/api/external/fx?**");
+  await assertCleanText("fx converter");
+});
+
+await step("supplier match: company check (registered ≠ trusted) and currency converter", async () => {
+  await page.goto(`${BASE}/supplier-match`);
+  const cc = page.locator('[data-testid="supplier-company-check"]');
+  await cc.waitFor({ timeout: 20000 });
+  if (!/A registered company is not a trusted supplier/.test(await cc.innerText())) throw new Error("trust warning missing");
+  const unconfigured = cc.locator('[data-testid="company-check-unconfigured"]');
+  if (await unconfigured.count()) {
+    if (!/COMPANIES_HOUSE_API_KEY/.test(await unconfigured.innerText())) throw new Error("missing setting name");
+  } else {
+    await cc.locator('[data-testid="company-trust-note"]').waitFor();
+  }
+  await page.locator('[data-testid="supplier-fx"] [data-testid="fx-converter"]').waitFor();
+  await assertCleanText("supplier match external");
+});
+
+await step("command center: External intelligence freshness row", async () => {
+  await page.goto(`${BASE}/dashboard`);
+  await page.getByText("External intelligence", { exact: true }).first().waitFor({ timeout: 20000 });
+});
+
 await step("seller research (demo seller)", async () => {
   await page.goto(`${BASE}/sellers`);
   await page.getByRole("button", { name: "homeharbour_uk" }).first().click();

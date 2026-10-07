@@ -22,6 +22,8 @@ const PROV_TONE: Record<ProvenanceClass, "good" | "info" | "ok" | "default" | "w
   DIRECTLY_OBSERVED: "info",
   USER_SUPPLIED: "default",
   INFERRED: "warn",
+  EXTERNAL_API: "ok",
+  THIRD_PARTY: "warn",
   DEMO: "muted",
   UNAVAILABLE: "muted",
 };

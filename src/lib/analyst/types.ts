@@ -139,6 +139,8 @@ export type ProvenanceClass =
   | "DIRECTLY_OBSERVED"
   | "USER_SUPPLIED"
   | "INFERRED"
+  | "EXTERNAL_API"
+  | "THIRD_PARTY"
   | "DEMO"
   | "UNAVAILABLE";
 
@@ -149,6 +151,8 @@ export const PROVENANCE_LABELS: Record<ProvenanceClass, string> = {
   DIRECTLY_OBSERVED: "DIRECTLY OBSERVED",
   USER_SUPPLIED: "USER SUPPLIED",
   INFERRED: "INFERRED",
+  EXTERNAL_API: "EXTERNAL SOURCE",
+  THIRD_PARTY: "THIRD-PARTY DATA",
   DEMO: "DEMO DATA",
   UNAVAILABLE: "UNAVAILABLE / UNKNOWN",
 };
@@ -160,6 +164,8 @@ export const PROVENANCE_HELP: Record<ProvenanceClass, string> = {
   DIRECTLY_OBSERVED: "Seen on a page you were viewing and captured by you — what the page showed then, not official API data.",
   USER_SUPPLIED: "Entered by you.",
   INFERRED: "Derived by Arbitra from other data (a score, a calculation, a theme) — not directly observed.",
+  EXTERNAL_API: "From an external public source (YouTube, Companies House, GDELT news, reference FX rates) — context only: never sales, demand or a reliability guarantee.",
+  THIRD_PARTY: "From a third-party or community dataset (e.g. Open Food Facts, third-party review data) — not official marketplace data; may be incomplete.",
   DEMO: "Generated sample data — never real.",
   UNAVAILABLE: "Arbitra has no data for this.",
 };
@@ -199,7 +205,13 @@ export type EvidenceKind =
   | "profit"
   | "product_risk"
   | "listing_quality"
-  | "derived";
+  | "derived"
+  | "external_social"
+  | "external_news"
+  | "external_company"
+  | "external_fx"
+  | "external_product"
+  | "external_reviews";
 
 export interface EvidenceRef {
   /** Stable id within an answer (statements cite these). */

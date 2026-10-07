@@ -28,7 +28,9 @@ export const DEMO_CONFIDENCE_CAP = 35;
 
 export function analystConfidence(i: AnalystConfidenceInput): AnalystConfidence {
   const factors: ConfidenceFactor[] = [];
-  const usable = i.evidence.filter((e) => e.provenance !== "UNAVAILABLE");
+  // External Intelligence (YouTube, news, the company register, FX, community data) is context
+  // with its own limits — it is cited, but it never adds confidence to a commercial conclusion.
+  const usable = i.evidence.filter((e) => e.provenance !== "UNAVAILABLE" && e.provenance !== "EXTERNAL_API" && e.provenance !== "THIRD_PARTY");
   if (!usable.length) {
     return {
       score: 0,

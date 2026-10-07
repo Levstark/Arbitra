@@ -1,6 +1,78 @@
 # HANDOFF — Arbitra (product research app)
 
-Last updated 7 Oct 2026 (session 13, Phase 8 JARVIS Intelligence Interface). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+Last updated 7 Oct 2026 (session 14, Phase 9 External Intelligence Connectors). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
+
+### Session 14 — Phase 9: External Intelligence Connectors (DONE, branch `milestone/external-intelligence-connectors`, tag `phase9-external-intelligence`)
+**Base:** `b32b10e` / `phase8-jarvis-interface`. `main` untouched. A secure, provider-independent External Intelligence layer that feeds the EXISTING evidence system, AI Analyst and multi-agent system as CONTEXT. No connector is required: every one can be missing, down or rate-limited and Arbitra still works. No secrets are stored in this file.
+
+- **Core (`src/lib/external/*`):**
+  - `types.ts`, `contract.ts` and `evidence.ts` are pure and client-safe; they never read the environment.
+  - `config.ts`, `http.ts`, `cache.ts`, `connector.ts`, `registry.ts` and `connectors/*` are `server-only`.
+  - **Config:** typed, server-only, and reports only CONNECTED / NOT CONFIGURED / ERROR / RATE LIMITED / OPTIONAL plus setting NAMES. `credentialFor()` is used only inside connectors. `redactSecrets()` strips configured values, `key=`/`token=` parameters and Authorization headers from every error message. `publicSecretLeaks()` / `env.ts publicSecretVariables()` find credentials put in `NEXT_PUBLIC_*`, and production refuses to start with one.
+  - **HTTP (`externalRequest`):** finite per-attempt timeout (0.5–20 s, default 8 s). At most 2 retries, only on network errors, timeouts or 5xx, with backoff. On 429 it waits once for a short Retry-After, otherwise opens a fail-fast window (`runtimeState().rateLimitedUntil`). Optional minimum spacing between calls (GDELT ≥ 5 s). Malformed JSON gives BAD_RESPONSE.
+  - **Cache:** an in-process LRU/TTL cache of public responses, keyed by provider + normalised params (no credentials). TTLs: YouTube 6 h, Companies House 24 h, GDELT 1 h, FX 1 h, Open Food Facts 7 days. There is also a per-user "fresh stored observation" reuse, so re-refreshing spends no quota.
+  - **Evidence contract (`validateObservation`):** every observation carries:
+    - provider, source type, signal class and safe source URL/id;
+    - `capturedAt` and `observedAt`, query and region;
+    - metric, raw value, unit and interpretation;
+    - provenance, confidence, freshness inputs, missing fields, and observed vs inferred.
+
+    The contract refuses metric names that would convert one fact into another (sales / sold / demand / revenue / orders / conversion / reliab* / trust* / guarantee*), wrong provenance or signal class for a provider, unsafe URLs, negative counts and NaN. Missing values stay `null`, never 0. Invalid observations are dropped with a warning and never stored.
+- **Live connectors:**
+  - **YouTube Data API v3** (`YOUTUBE_API_KEY`): search.list plus videos.list gives recent relevant videos (observed), plus inferred view and engagement sums. Social interest only, never sales or demand. Quota and 403 envelopes are classified (quota → RATE LIMITED with a 1 h window; keyInvalid → AUTH; accessNotConfigured → ACCESS).
+  - **Companies House** (`COMPANIES_HOUSE_API_KEY`, Basic auth): search plus company profile give status, incorporation date and overdue filings. Officers are not fetched. Registration is never a guarantee; non-active status or overdue filings are "a supplier risk to check".
+  - **GDELT** (no key): ArtList, deduplicated by URL and headline (tracking parameters stripped). Gives article count (observed) and a risk-term article count (inferred). Article, source and time provenance are kept. News is attention, never demand.
+  - **Frankfurter FX** (no key, `api.frankfurter.dev/v1`): reference rate WITH its rate date. Stale after 3 days, never presented as current. The shared public `external_fx_rates` cache is reused for 1 h; if the provider is down, the cached rate is labelled "provider unavailable".
+  - **Open Food Facts** (no key; optional niche): GTIN check-digit validation. Labelled THIRD-PARTY community data; missing fields are listed.
+- **Placeholders (no live access faked):**
+  - eBay keeps the existing official provider. Its status reads `ebayHealth`; there is no workaround for rejected access.
+  - Amazon Creators is used only by the existing official provider, and only with valid credentials. `AMAZON_CREATORS_CLIENT_ID` / `_CLIENT_SECRET` / `AMAZON_PARTNER_TAG` are accepted as aliases (in `env.ts` and in the external config).
+  - Descripio has a ready normaliser (`normaliseThirdPartyReviews`, THIRD-PARTY REVIEW DATA, `notAmazonOfficial`) but no live calls. A key alone gives OPTIONAL + NOT_IMPLEMENTED.
+  - Pinterest is a placeholder.
+  - Nexscope / Pangolinfo are not integrated.
+- **DB — migration `0010_external_intelligence`** (applied to Supabase; 11 migrations):
+  - `external_observations`: per user, history kept, unique (user_id, dedupe_key), CHECKs on provider, signal, provenance, origin, confidence and raw value; FKs cascade. Dedupe is per UTC day for social/news, per rate date for FX, and per content for register/product records.
+  - `external_provider_status`: server-only, provider-level.
+  - `external_fx_rates`: shared public cache, server-only.
+  - RLS is on for all three. Only `external_observations` has an owner SELECT policy for `authenticated`. anon gets nothing, and the other two tables give clients no access. Supabase advisors list the two server-only tables as INFO "RLS enabled, no policy" — intentional, the same as `sessions` and `api_connections`.
+- **Services and APIs:**
+  - `src/lib/services/external/{observation,status,refresh,view}-service.ts`.
+  - Routes under `/api/external/`: `status` GET, `check` POST, `refresh` POST, `observations` GET, `observations/[id]` DELETE, `companies` GET, `companies/link` POST, `fx` GET, `barcode` POST. All signed-in only, burst-limited, ownership-checked (another user's product or observation → 404) and secret-free.
+  - Requests happen ONLY on an explicit user action (Refresh, Check connection, company search/link, FX convert, barcode lookup). Demo products refuse external refresh, so demo and real data never mix.
+  - Status is OPTIONAL until a real request succeeds; it is never assumed CONNECTED.
+- **Analyst and agents:**
+  - New provenance classes `EXTERNAL_API` ("EXTERNAL SOURCE", weight 0.6) and `THIRD_PARTY` (0.45). New evidence kinds `external_social|news|company|fx|product|reviews`.
+  - New analyst tool `getExternalEvidence` → `AnalystData.external` (stored observations only, latest plus previous value per metric). It is planned for product, verdict, compare, profit, risk, missing, opportunities, seasonal, threats and supplier intents.
+  - Statements always state their limit (`externalStatements`). New fact guards SOCIAL_TO_SALES, NEWS_TO_DEMAND and REGISTRATION_TO_TRUST answer UNAVAILABLE.
+  - **External evidence never adds confidence**: `analystConfidence` ignores EXTERNAL_API / THIRD_PARTY. It never changes a verdict or a score.
+  - Agents read `ctx.data([... "getExternalEvidence"])` only: least privilege via `TOOL_FIELDS`, no network access.
+    - **Market Analyst:** YouTube + GDELT context, news risk statements, social_interest / news_event claims.
+    - **Product Hunter:** YouTube context and claim.
+    - **Risk Analyst:** Companies House + GDELT risks. A non-active company or overdue filings can only lower CLEAR → CAUTION.
+    - **Profit Analyst:** a supplier currency ≠ selling currency (`currencyMismatch`: research currency, else settings currency for capture products) turns a positive stance into caution, with the dated FX rate, an fx_rate claim, or a "no reference rate stored" gap.
+    - **Seasonal Analyst:** context only.
+  - **Evidence Auditor:** new block codes SOCIAL_INTEREST_AS_SALES, NEWS_AS_DEMAND and REGISTRATION_AS_TRUST, applied to claims AND to prose that cites external evidence (negations, quotes and product/company names are stripped first). FX claims must match the rate. External staleness runs on each provider's own clock. A duplicate finding keeps the stricter severity (a caution never hides a block).
+  - ARBITRA CORE's verdict and confidence are unchanged by external context (tested).
+- **UI:**
+  - **Settings → External intelligence** (`#external`): status chips, purpose, used by, setting NAMES, provenance label, your last success and freshness, and a server-side "Check connection". No input fields, no values.
+  - **Product page → External intelligence panel** (`#external`): grouped by provider, with raw value, previous value, OBSERVED/INFERRED, confidence, freshness, interpretation, limit, source link, top videos and articles. Includes Refresh external, which is disabled with an explanation for demo products.
+  - **Companies House check:** "REGISTERED COMPANY ≠ TRUSTED SUPPLIER". On the product page, linking a company stores it as evidence for that product only; in Supplier Match it is search only.
+  - **FX converter** in Profit Intelligence (fills `#pc-supplierPrice`) and in Supplier Match. It shows from, to, rate, rate date and freshness; a stale rate needs an explicit "Use anyway".
+  - **Agent run view:** "EXTERNAL CONTEXT" section.
+  - **Command Center:** Data Freshness row "External intelligence".
+- **Tests (normal suite = mocked providers only; a global fetch that refuses real network in the DB tests):**
+  - `external-connectors.test.ts` (43): per connector, malformed / timeout / retries / 429 / fail-fast / downtime / missing and invalid keys / cache / contract / dedupe / freshness / redaction / NEXT_PUBLIC / client-bundle import guard.
+  - `external-db.test.ts` (22): refresh, history, demo refusal, independence, status, FX cache, company link, cross-user isolation (services and routes), RLS enabled, analyst and agents integration, Command Center.
+  - `external-agents.test.ts` (15): statements, fact guards, auditor rules, agents only more cautious, core unchanged.
+  - Optional live smoke: `npm run test:live-external` (`vitest.live.config.ts`, `tests/live/*.smoke.ts`). It calls only configured providers once and prints statuses and counts, never keys.
+- **Verified (session 14):**
+  - **Cloud:** suite **689/689**; typecheck, lint and production build clean; Playwright `ui-flow` **93/93** (+6 Phase 9 steps; FX is mocked in the browser), `mobile-flow` **28/28**, `a11y-audit` **46 audits, 0 violations**.
+  - **Exposure scans:** with fake keys at build time, no value in `.next/static` or the served build output. The only copy of env values is Turbopack's own local build cache `.next/cache` (gitignored, never served; also true for `ENCRYPTION_KEY`). Pattern secret scan clean.
+  - **Mac VM:** suite **690/690** (+ the Mac-only `zz-dbg` test); typecheck, lint and build clean. The real YouTube key is in no browser bundle and no served build output (checked by match count, never printed).
+  - **Supabase:** migration 0010 applied. RLS role checks: user A and user B each see only their own rows, anon gets permission denied, and the server-only tables have no client grants. The probe rows were removed. Browser e2e: setup **12/12** (one reload timeout on the first attempt, passed on rerun), verify **10/10**, isolation **13/13** (new step: B can't read, refresh, link or barcode-attach A's product; status has no secrets and no last-success leak).
+  - **Live smoke on the Mac:** YouTube OK (3 observations; key not in output), FX OK, Open Food Facts OK, GDELT RATE LIMITED (handled), Companies House NOT CONFIGURED (skipped).
+- **To activate Companies House:** add `COMPANIES_HOUSE_API_KEY` (free, Companies House developer hub) to `.env.local` and restart. Never in a `NEXT_PUBLIC_` variable.
+- **Not done (by design):** no automation, no deployment, no Phase 10, no scraping fallbacks, no Nexscope / Pangolinfo.
 
 ### Session 13 — Phase 8: JARVIS Intelligence Interface (DONE, branch `milestone/jarvis-interface`, tag `phase8-jarvis-interface`)
 **Base:** `d1749c8` / `phase7-multi-agent-intelligence`. `main` untouched. **A UX / design-system transformation — no backend rewrite.** All APIs, Supabase auth/RLS, provenance, the AI Analyst, the multi-agent system, the Data Inbox and the Browser Companion work exactly as before; every existing test id and label the e2e relies on is kept.
@@ -744,6 +816,7 @@ None are needed for local demo use. See `.env.example` for the full annotated li
   - Other: `DATA_MODE` (auto/demo/live), `ALLOW_DEMO_DATA`, `RATE_LIMIT_ANALYSES_PER_HOUR`, `RATE_LIMIT_SCANS_PER_HOUR`.
   - Dev only: `DEV_ALLOWED_ORIGINS`, extra hostnames that may open `npm run dev` (this Mac's own LAN address is allowed automatically; see session 10).
   - AI Analyst narrative (optional): `ANALYST_LLM_PROVIDER` (`none` default | `ollama`), `OLLAMA_URL` (default `http://127.0.0.1:11434`, localhost only), `OLLAMA_MODEL` (default `llama3.1`). The analyst is complete without any of them.
+  - External Intelligence (Phase 9, all optional, server-side only, never `NEXT_PUBLIC_`): `YOUTUBE_API_KEY`, `COMPANIES_HOUSE_API_KEY`, `DESCRIPIO_API_KEY` (placeholder), `PINTEREST_APP_ID` / `PINTEREST_APP_SECRET` / `PINTEREST_REFRESH_TOKEN` (placeholder), `EBAY_MARKETPLACE_ID` (informational). Amazon aliases: `AMAZON_CREATORS_CLIENT_ID`, `AMAZON_CREATORS_CLIENT_SECRET`, `AMAZON_PARTNER_TAG`. GDELT, Frankfurter and Open Food Facts need no key.
 
 ---
 

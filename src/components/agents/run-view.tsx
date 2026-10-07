@@ -9,6 +9,8 @@ import { Panel } from "@/components/system/panel";
 import { VerdictChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 import { AgentPipeline, ExecutionTimeline, type PipelineAgent } from "./pipeline";
+import { isExternalEvidence } from "@/lib/external/evidence";
+import type { EvidenceKind, EvidenceRef } from "@/lib/analyst/types";
 
 /**
  * Renders one multi-agent run: ARBITRA CORE's final verdict and the rules that decided it, the
@@ -310,6 +312,8 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
         ))}
       </section>
 
+      <ExternalContext run={run} index={index} prefix={prefix} />
+
       {run.skipped.length ? (
         <Section title={`NOT INVOKED (${run.skipped.length})`} tone="muted">
           <ul className="grid gap-1 text-xs sm:grid-cols-2" data-testid="skipped-agents">
@@ -344,5 +348,58 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
         {run.results.length} agent{run.results.length === 1 ? "" : "s"} ran in {run.durationMs} ms · {run.provider.id === "deterministic" ? "deterministic (no language model)" : run.provider.id} · structured summaries only — no hidden reasoning is stored.
       </p>
     </article>
+  );
+}
+
+const EXTERNAL_KIND_LABEL: Partial<Record<EvidenceKind, { label: string; limit: string }>> = {
+  external_social: { label: "Social interest", limit: "never sales or demand" },
+  external_news: { label: "News attention", limit: "never demand or a commercial effect" },
+  external_company: { label: "Company register", limit: "registered ≠ trusted supplier" },
+  external_fx: { label: "FX reference rate", limit: "dated reference, not your rate" },
+  external_product: { label: "Product reference", limit: "community data — may be incomplete" },
+  external_reviews: { label: "Third-party reviews", limit: "not Amazon-official; reviews ≠ sales" },
+};
+
+/**
+ * Which stored External Intelligence observations this run cited, and which agents cited them.
+ * Agents never call providers — they read the user's stored, normalised observations only.
+ */
+function ExternalContext({ run, index, prefix }: { run: MultiAgentRunResult; index: Map<string, number>; prefix: string }) {
+  const external = run.evidence.filter((e: EvidenceRef) => isExternalEvidence(e));
+  if (!external.length) return null;
+  const ids = new Set(external.map((e) => e.id));
+  const citedBy = run.results.filter((r) => r.evidenceIds.some((id) => ids.has(id)) || [...r.findings, ...r.risks, ...r.missing].some((st) => st.evidenceIds.some((id) => ids.has(id))));
+  return (
+    <Section title={`EXTERNAL CONTEXT (${external.length})`}>
+      <div data-testid="run-external">
+        <p className="text-xs text-muted-foreground">
+          Stored External Intelligence observations{citedBy.length ? ` cited by ${citedBy.map((r) => AGENT_LABELS[r.role]).join(", ")}` : ""}. Context only — never sales, demand or a guarantee; the auditor blocks any claim that treats them as such. Agents read stored observations and never call providers.
+        </p>
+        <ul className="mt-2 grid gap-1.5 text-xs sm:grid-cols-2">
+          {external.map((e) => {
+            const k = EXTERNAL_KIND_LABEL[e.kind];
+            const n = index.get(e.id);
+            return (
+              <li key={e.id} className="min-w-0 rounded-md border border-border/60 px-2.5 py-1.5" data-kind={e.kind}>
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="label-caps">{k?.label ?? e.kind}</span>
+                  {n ? (
+                    <a href={`#ev-${prefix}-${n}`} className="font-mono text-[10px] text-core hover:underline">
+                      #{n}
+                    </a>
+                  ) : null}
+                  <span className="font-mono font-medium">{e.display}</span>
+                  {e.observedAt ? <span className="text-[10.5px] text-subtle">{e.observedAt.slice(0, 10)}</span> : null}
+                </div>
+                <p className="truncate text-[11px] text-muted-foreground" title={e.source}>
+                  {e.field} · {e.source}
+                </p>
+                {k ? <p className="text-[10.5px] text-subtle">{k.limit}</p> : null}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Section>
   );
 }

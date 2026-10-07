@@ -469,6 +469,29 @@ if (PHASE === "isolation") {
     }
   });
 
+  await step("B can't see or touch A's external intelligence (Phase 9)", async () => {
+    for (const [u, init] of [
+      [`/api/external/observations?productId=${id}`, {}],
+      ["/api/external/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: id }) }],
+      ["/api/external/companies/link", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ companyNumber: "01234567", productId: id }) }],
+      ["/api/external/barcode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ barcode: "3017620422003", productId: id }) }],
+    ]) {
+      const s = await apiStatus(u, init);
+      if (s !== 404 && s !== 403) throw new Error(`${init.method ?? "GET"} ${u} → ${s}`);
+    }
+    const r = await page.request.get(`${BASE}/api/external/status`);
+    if (r.status() !== 200) throw new Error(`status → ${r.status()}`);
+    const { connectors } = await r.json();
+    if (connectors.length !== 9) throw new Error(`expected 9 connectors, got ${connectors.length}`);
+    for (const c of connectors) {
+      if (!["CONNECTED", "NOT_CONFIGURED", "ERROR", "RATE_LIMITED", "OPTIONAL"].includes(c.status)) throw new Error(`${c.id}: ${c.status}`);
+      for (const k of Object.keys(c)) if (/secret|token|value|credential/i.test(k)) throw new Error(`suspicious field ${k}`);
+      if (c.lastSuccessAt !== null) throw new Error(`B sees a last success for ${c.id} (A's activity leaked)`);
+    }
+    const own = await page.request.get(`${BASE}/api/external/observations`);
+    if (own.status() !== 200 || (await own.json()).observations.length !== 0) throw new Error("B has external observations it never collected");
+  });
+
   await step("B's settings are B's own (defaults)", async () => {
     await page.goto(`${BASE}/settings`);
     if (Number(await page.inputValue("#minProfit")) === 4.5) throw new Error("B sees A's setting");

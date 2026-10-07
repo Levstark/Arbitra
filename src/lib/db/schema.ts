@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -972,6 +973,93 @@ export const agentResults = pgTable("agent_results", {
   check("agent_results_confidence_check", sql`${t.confidenceScore} is null or ${t.confidenceScore} between 0 and 100`),
 ]);
 
+// ---------------------------------------------------------------------------
+// External Intelligence (Phase 9) — YouTube, Companies House, GDELT, FX, Open Food Facts
+// ---------------------------------------------------------------------------
+
+/**
+ * One normalised external observation, owned by the user who requested it (history is kept;
+ * nothing is overwritten). Social interest, news attention, company registration, FX reference
+ * rates and community product data are CONTEXT — the provenance columns travel with every row so
+ * nothing can be mistaken for sales, demand or official marketplace data. Never holds a credential.
+ */
+export const externalObservations = pgTable("external_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  sourceType: text("source_type").notNull(),
+  signalClass: text("signal_class").notNull(),
+  metric: text("metric").notNull(),
+  metricLabel: text("metric_label").notNull(),
+  query: text("query").notNull(),
+  region: text("region"),
+  sourceUrl: text("source_url"),
+  sourceId: text("source_id"),
+  /** Numeric raw value (counts, rates); null when the raw value is text or unavailable. */
+  rawNumber: doublePrecision("raw_number"),
+  /** Text raw value (status, date, name); null when numeric or unavailable. */
+  rawText: text("raw_text"),
+  unit: text("unit"),
+  interpretation: text("interpretation").notNull(),
+  provenance: text("provenance").notNull(),
+  provenanceLabel: text("provenance_label").notNull(),
+  confidence: real("confidence").notNull(),
+  missingFields: jsonb("missing_fields").notNull().default([]),
+  origin: text("origin").notNull(),
+  details: jsonb("details").notNull().default({}),
+  capturedAt: ts("captured_at").notNull(),
+  observedAt: ts("observed_at"),
+  dedupeKey: text("dedupe_key").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("external_observations_user_dedupe_idx").on(t.userId, t.dedupeKey),
+  index("external_observations_user_product_idx").on(t.userId, t.productId, t.capturedAt),
+  index("external_observations_user_provider_idx").on(t.userId, t.provider, t.capturedAt),
+  index("external_observations_product_idx").on(t.productId),
+  check("external_observations_provider_check", sql`${t.provider} in ('youtube', 'companies_house', 'gdelt', 'fx', 'open_food_facts', 'ebay', 'amazon_creators', 'descripio', 'pinterest')`),
+  check("external_observations_signal_check", sql`${t.signalClass} in ('social_interest', 'news_attention', 'company_registration', 'fx_reference', 'product_reference', 'third_party_reviews')`),
+  check("external_observations_provenance_check", sql`${t.provenance} in ('EXTERNAL_API', 'THIRD_PARTY')`),
+  check("external_observations_origin_check", sql`${t.origin} in ('observed', 'inferred')`),
+  check("external_observations_confidence_check", sql`${t.confidence} >= 0 and ${t.confidence} <= 1`),
+  check("external_observations_raw_check", sql`${t.rawNumber} is null or ${t.rawText} is null`),
+]);
+
+/**
+ * Deployment-level connector health (server only — no client access, no credentials): the last
+ * error code and rate-limit window, so Settings can say ERROR / RATE LIMITED after a restart.
+ */
+export const externalProviderStatus = pgTable("external_provider_status", {
+  provider: text("provider").primaryKey(),
+  lastStatus: text("last_status").notNull(),
+  lastCheckedAt: ts("last_checked_at"),
+  lastSuccessAt: ts("last_success_at"),
+  lastErrorAt: ts("last_error_at"),
+  lastErrorCode: text("last_error_code"),
+  rateLimitedUntil: ts("rate_limited_until"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [
+  check("external_provider_status_check", sql`${t.lastStatus} in ('CONNECTED', 'NOT_CONFIGURED', 'ERROR', 'RATE_LIMITED', 'OPTIONAL')`),
+]);
+
+/**
+ * Shared cache of PUBLISHED reference FX rates (public data, identical for every user; server
+ * only). One row per currency pair per rate date — a rate is never re-labelled as current.
+ */
+export const externalFxRates = pgTable("external_fx_rates", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  base: text("base").notNull(),
+  quote: text("quote").notNull(),
+  rate: doublePrecision("rate").notNull(),
+  rateDate: text("rate_date").notNull(),
+  source: text("source").notNull(),
+  fetchedAt: ts("fetched_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("external_fx_rates_pair_date_idx").on(t.base, t.quote, t.rateDate),
+  check("external_fx_rates_rate_check", sql`${t.rate} > 0`),
+  check("external_fx_rates_date_check", sql`${t.rateDate} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'`),
+]);
+
 export type User = typeof users.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type ProductAnalysisRow = typeof productAnalysis.$inferSelect;
@@ -981,3 +1069,4 @@ export type AlertRow = typeof alerts.$inferSelect;
 export type WatchlistRow = typeof watchlists.$inferSelect;
 export type AgentRunRow = typeof agentRuns.$inferSelect;
 export type AgentResultRow = typeof agentResults.$inferSelect;
+export type ExternalObservationRow = typeof externalObservations.$inferSelect;

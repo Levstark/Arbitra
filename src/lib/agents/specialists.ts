@@ -11,6 +11,7 @@ import type { AnalystIntent, AnswerTable, Contradiction, EvidenceRef, Statement 
 import { money, num, pct, score } from "@/lib/analyst/provenance";
 import type { AgentContext, AgentDefinition, AgentOutput } from "./context";
 import type { AgentClaim, AgentStance, AgentSubject, AgentTask, SpecialistRole } from "./types";
+import { currencyMismatch, externalEvidenceId, externalStatements, itemsFor, type ExternalBrief, type ExternalStatements } from "@/lib/external/evidence";
 
 /**
  * The specialist agents (pure, deterministic). Each one looks at the user's own evidence from
@@ -23,6 +24,31 @@ import type { AgentClaim, AgentStance, AgentSubject, AgentTask, SpecialistRole }
  */
 
 type Claim = AgentOutput["claims"][number];
+
+/**
+ * External Intelligence for one product: statements + checkable claims built from the user's
+ * STORED external observations (agents never call a provider). Context only — none of it can
+ * raise a verdict; the Evidence Auditor checks every claim and statement that cites it.
+ */
+function externalFor(ctx: AgentContext, d: ProductDossier, ext: ExternalBrief | null, settingsCurrency: string): { st: ExternalStatements; claims: Claim[]; companyRisk: boolean; currencyMismatch: string | null } {
+  const items = itemsFor(ext, d.productId, true);
+  const cm = currencyMismatch(d, settingsCurrency);
+  const mismatch = cm?.pair ?? null;
+  const stmts = externalStatements(ctx.pool, items, { subject: d.title, supplierCurrency: cm?.from ?? null, currency: cm?.to ?? null });
+  const claims: Claim[] = [];
+  const pick = (provider: string, metric: string) => items.find((i) => i.provider === provider && i.metric === metric && i.productId === d.productId) ?? null;
+  const yt = pick("youtube", "recent_video_count");
+  if (yt && typeof yt.rawValue === "number") claims.push({ kind: "social_interest", text: `${yt.rawValue} recent relevant YouTube videos for “${yt.query}” — social interest, never sales.`, value: yt.rawValue, evidenceIds: [externalEvidenceId(yt)], subjectId: d.productId });
+  const news = pick("gdelt", "article_count");
+  if (news && typeof news.rawValue === "number") claims.push({ kind: "news_event", text: `${news.rawValue} distinct news articles mention “${news.query}” — attention, not demand.`, value: news.rawValue, evidenceIds: [externalEvidenceId(news)], subjectId: d.productId });
+  const co = pick("companies_house", "company_status");
+  if (co && typeof co.rawValue === "string") claims.push({ kind: "company_registration", text: `“${String(co.details.companyName ?? co.query)}” is ${co.rawValue} on the Companies House register.`, value: co.rawValue, evidenceIds: [externalEvidenceId(co)], subjectId: d.productId });
+  const fx = mismatch ? items.find((i) => i.provider === "fx" && i.query === mismatch) : null;
+  if (fx && typeof fx.rawValue === "number") claims.push({ kind: "fx_rate", text: `Reference rate ${fx.query}: ${fx.rawValue}.`, value: fx.rawValue, evidenceIds: [externalEvidenceId(fx)], subjectId: d.productId });
+  const filings = pick("companies_house", "filings_overdue");
+  const companyRisk = Boolean((co && typeof co.rawValue === "string" && co.rawValue !== "active") || (filings && typeof filings.rawValue === "string" && filings.rawValue !== "none"));
+  return { st: stmts, claims, companyRisk, currencyMismatch: mismatch };
+}
 
 export const SHORTLIST_MAX = 5;
 const T = CROSS_THRESHOLDS;
@@ -154,7 +180,7 @@ function hunterJudge(ctx: AgentContext, d: ProductDossier): { subject: AgentSubj
 const PRODUCT_HUNTER: AgentDefinition = {
   role: "PRODUCT_HUNTER",
   critical: true,
-  policy: { role: "PRODUCT_HUNTER", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "searchProducts", "getMarketPulse", "getImportedEvidence", "getSignals", "getWatchlist", "getSeasonalOpportunities"] },
+  policy: { role: "PRODUCT_HUNTER", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "searchProducts", "getMarketPulse", "getImportedEvidence", "getSignals", "getWatchlist", "getSeasonalOpportunities", "getExternalEvidence"] },
   run(ctx, task) {
     if (task.mode === "shortlist") {
       ctx.use("compare");
@@ -164,7 +190,7 @@ const PRODUCT_HUNTER: AgentDefinition = {
     }
     const out = base();
     const products = ctx.products();
-    ctx.data(["getImportedEvidence", "getSignals"]);
+    const ext = ctx.data(["getImportedEvidence", "getSignals", "getExternalEvidence"]).external;
     const many = products.length > 1;
     for (const d of products) {
       const j = hunterJudge(ctx, d);
@@ -172,6 +198,10 @@ const PRODUCT_HUNTER: AgentDefinition = {
       out.claims.push(...j.claims);
       out.findings.push(...j.findings.map(prefixed(d.title, many)));
       out.missing.push(...j.missing.map(prefixed(d.title, many)));
+      // social interest is context for the hunt — it never changes the verdict
+      const x = externalFor(ctx, d, ext, ctx.settings.currency);
+      out.findings.push(...x.st.context.filter((t) => t.text.startsWith("YouTube")).map(prefixed(d.title, many)));
+      out.claims.push(...x.claims.filter((c) => c.kind === "social_interest"));
     }
     const first = out.subjects[0];
     if (first) {
@@ -182,7 +212,7 @@ const PRODUCT_HUNTER: AgentDefinition = {
           ? st("If Profit and Risk agree, validate demand for YOUR listing with a small test and then import your Seller Hub sales.", [c.ids.opportunity])
           : st("Keep it under review until the opportunity evidence improves.", [c.ids.opportunity]);
     }
-    out.assumptions.push("Opportunity and classification come from Arbitra's stored analysis; review counts, Google Trends and page indicators are never treated as sales.");
+    out.assumptions.push("Opportunity and classification come from Arbitra's stored analysis; review counts, Google Trends, YouTube social interest and page indicators are never treated as sales.");
     return { ...out, ...summarise(out.subjects, "No analysed product to assess.") };
   },
 };
@@ -241,11 +271,11 @@ function marketJudge(ctx: AgentContext, d: ProductDossier) {
 const MARKET_ANALYST: AgentDefinition = {
   role: "MARKET_ANALYST",
   critical: false,
-  policy: { role: "MARKET_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getMarketPulse", "getImportedEvidence", "getBrowserEvidence", "searchProducts"] },
+  policy: { role: "MARKET_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getMarketPulse", "getImportedEvidence", "getBrowserEvidence", "searchProducts", "getExternalEvidence"] },
   run(ctx) {
     const out = base();
     const products = ctx.products();
-    ctx.data(["getMarketPulse", "getImportedEvidence"]);
+    const ext = ctx.data(["getMarketPulse", "getImportedEvidence", "getExternalEvidence"]).external;
     const many = products.length > 1;
     for (const d of products) {
       const j = marketJudge(ctx, d);
@@ -254,8 +284,13 @@ const MARKET_ANALYST: AgentDefinition = {
       out.claims.push(...j.claims);
       out.missing.push(...j.missing.map(prefixed(d.title, many)));
       out.contradictions.push(...j.contradictions);
+      // external context: YouTube social interest + GDELT news attention (never demand)
+      const x = externalFor(ctx, d, ext, ctx.settings.currency);
+      out.findings.push(...x.st.context.map(prefixed(d.title, many)));
+      out.risks.push(...x.st.risks.filter((t) => t.text.includes("news article")).map(prefixed(d.title, many)));
+      out.claims.push(...x.claims.filter((c) => c.kind === "social_interest" || c.kind === "news_event"));
     }
-    out.assumptions.push("Competitor prices are ASKING prices of listings, never sold prices; Google Trends is relative search interest, never sales.");
+    out.assumptions.push("Competitor prices are ASKING prices of listings, never sold prices; Google Trends is relative search interest, never sales; YouTube views and news volume are attention, never demand.");
     if (products[0]) {
       const c = ctx.caseFor(products[0]);
       out.nextAction = out.subjects[0]?.stance === "insufficient" ? st("Import eBay Product Research (sold data and seller count) for this search so demand can be weighed against competition.", [c.ids.salesAvailability], "warning") : out.subjects[0]?.verdict === "MIXED" ? st("Look for a price, delivery or listing advantage before entering — the market isn't clearly favourable.", ids(c.ids.competition, c.ids.uniqueSellers)) : null;
@@ -310,7 +345,7 @@ function profitJudge(ctx: AgentContext, d: ProductDossier, data: AnalystData) {
 const PROFIT_ANALYST: AgentDefinition = {
   role: "PROFIT_ANALYST",
   critical: true,
-  policy: { role: "PROFIT_ANALYST", capabilities: ["analyse", "calculate", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence", "getBrowserEvidence", "searchProducts", "getSignals"] },
+  policy: { role: "PROFIT_ANALYST", capabilities: ["analyse", "calculate", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence", "getBrowserEvidence", "searchProducts", "getSignals", "getExternalEvidence"] },
   run(ctx, task) {
     ctx.use("calculate");
     if (task.mode === "shortlist") {
@@ -320,10 +355,24 @@ const PROFIT_ANALYST: AgentDefinition = {
     }
     const out = base();
     const products = ctx.products();
-    const data = ctx.data(["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence"]);
+    const data = ctx.data(["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence", "getExternalEvidence"]);
     const many = products.length > 1;
     for (const d of products) {
       const j = profitJudge(ctx, d, data);
+      // supplier price in another currency: the profit maths assumes your currency, so it can only be
+      // trusted with a reference FX rate — and even then it's a caution, never a better verdict
+      const x = externalFor(ctx, d, data.external, ctx.settings.currency);
+      if (x.currencyMismatch) {
+        const subj = j.subject;
+        if (subj.stance === "positive") {
+          subj.stance = "caution";
+          subj.note = `${subj.note} — but the supplier price was captured in ${x.currencyMismatch.split("→")[0]} while the product sells in ${x.currencyMismatch.split("→")[1]}`;
+        }
+        out.risks.push(st(`The supplier price was captured in ${x.currencyMismatch.split("→")[0]} but the profit maths treats it as ${x.currencyMismatch.split("→")[1]} — the margin is only indicative until the cost is converted.`, ids(ctx.caseFor(d).ids.supplierPrice), "warning"));
+        out.findings.push(...x.st.profit.map(prefixed(d.title, many)));
+        out.missing.push(...x.st.missing.map(prefixed(d.title, many)));
+        out.claims.push(...x.claims.filter((c) => c.kind === "fx_rate"));
+      }
       out.subjects.push(j.subject);
       out.findings.push(...j.findings.map(prefixed(d.title, many)));
       out.claims.push(...j.claims);
@@ -404,7 +453,7 @@ function riskJudge(ctx: AgentContext, d: ProductDossier, data: AnalystData) {
 const RISK_ANALYST: AgentDefinition = {
   role: "RISK_ANALYST",
   critical: true,
-  policy: { role: "RISK_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getProductRisks", "getReviewIntelligence", "getSignals", "getBrowserEvidence", "getImportedEvidence", "searchProducts", "getMarketPulse"] },
+  policy: { role: "RISK_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getProductIntelligence", "getProductRisks", "getReviewIntelligence", "getSignals", "getBrowserEvidence", "getImportedEvidence", "searchProducts", "getMarketPulse", "getExternalEvidence"] },
   run(ctx, task) {
     if (task.mode === "shortlist") {
       const data = ctx.data(["searchProducts", "getMarketPulse", "getSignals", "getProductRisks"]);
@@ -413,10 +462,20 @@ const RISK_ANALYST: AgentDefinition = {
     }
     const out = base();
     const products = ctx.products();
-    const data = ctx.data(["getProductIntelligence", "getProductRisks", "getSignals", "getImportedEvidence", "getReviewIntelligence"]);
+    const data = ctx.data(["getProductIntelligence", "getProductRisks", "getSignals", "getImportedEvidence", "getReviewIntelligence", "getExternalEvidence"]);
     const many = products.length > 1;
     for (const d of products) {
       const j = riskJudge(ctx, d, data);
+      // external risk context: Companies House status / overdue filings and risk-term news.
+      // A non-active or overdue supplier company can only LOWER a CLEAR call to CAUTION.
+      const x = externalFor(ctx, d, data.external, ctx.settings.currency);
+      out.risks.push(...x.st.risks.map(prefixed(d.title, many)));
+      out.claims.push(...x.claims.filter((c) => c.kind === "company_registration" || c.kind === "news_event"));
+      if (x.companyRisk && j.subject.verdict === "CLEAR") {
+        j.subject.verdict = "CAUTION";
+        j.subject.stance = "caution";
+        j.subject.note = `${j.subject.note}; the linked company's Companies House record needs checking (not active or overdue filings)`;
+      }
       out.subjects.push(j.subject);
       out.findings.push(...j.findings.map(prefixed(d.title, many)));
       out.claims.push(...j.claims);
@@ -475,7 +534,7 @@ function seasonalJudge(ctx: AgentContext, d: ProductDossier) {
 const SEASONAL_ANALYST: AgentDefinition = {
   role: "SEASONAL_ANALYST",
   critical: false,
-  policy: { role: "SEASONAL_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getSeasonalOpportunities", "getProductIntelligence", "searchProducts", "getMarketPulse"] },
+  policy: { role: "SEASONAL_ANALYST", capabilities: ["analyse", "compare", "read_evidence", "recommend"], tools: ["getSeasonalOpportunities", "getProductIntelligence", "searchProducts", "getMarketPulse", "getExternalEvidence"] },
   run(ctx, task) {
     const assumption = "Seasonal guidance is timing from the UK calendar and the product's own keywords — never a demand or sales forecast.";
     if (task.mode === "shortlist") {
@@ -486,13 +545,15 @@ const SEASONAL_ANALYST: AgentDefinition = {
     }
     const out = base();
     const products = ctx.products();
-    ctx.data(["getSeasonalOpportunities"]);
+    const ext = ctx.data(["getSeasonalOpportunities", "getExternalEvidence"]).external;
     const many = products.length > 1;
     for (const d of products) {
       const j = seasonalJudge(ctx, d);
       out.subjects.push(j.subject);
       out.findings.push(...j.findings.map(prefixed(d.title, many)));
       out.claims.push(...j.claims);
+      // timing context only: current social / news attention, never a seasonal demand forecast
+      out.findings.push(...externalFor(ctx, d, ext, ctx.settings.currency).st.context.map(prefixed(d.title, many)));
     }
     out.assumptions.push(assumption);
     const s0 = out.subjects[0];

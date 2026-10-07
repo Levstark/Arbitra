@@ -27,6 +27,8 @@ import { Metric } from "@/components/system/metric";
 import { ConfidenceMeter } from "@/components/system/meter";
 import { Freshness } from "@/components/system/status";
 import { VerdictChip } from "@/components/system/verdict";
+import { ProductExternalPanel } from "@/components/external/product-external-panel";
+import { getProductExternalView, type ProductExternalView } from "@/lib/services/external/view-service";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +56,13 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   } catch (err) {
     // Intelligence is additive — the classic analysis still renders if it fails.
     console.warn(JSON.stringify({ event: "product-intelligence-failed", error: err instanceof Error ? err.message : String(err) }));
+  }
+  let external: ProductExternalView | null = null;
+  try {
+    external = await getProductExternalView(user.id, product.id);
+  } catch (err) {
+    // External intelligence is optional — the page renders without it (e.g. before migration 0010).
+    console.warn(JSON.stringify({ event: "product-external-failed", error: err instanceof Error ? err.message : String(err) }));
   }
 
   return (
@@ -130,6 +139,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             ["#profit", "Profit"],
             ["#listings", "Listings"],
             ["#history", "History"],
+            ...(external ? [["#external", "External"]] : []),
             ["#method", "Method"],
           ].map(([href, label]) => (
             <li key={href}>
@@ -189,6 +199,18 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         <PriceHistoryCard stats={result.priceHistory} points={detail.priceHistory} currency={cur} />
         {intelligence ? <ObservationHistoryCard observations={intelligence.observations} signals={intelligence.signals} currency={cur} /> : null}
       </div>
+
+      {external ? (
+        <ProductExternalPanel
+          productId={product.id}
+          isDemo={external.isDemo}
+          query={external.query}
+          hasBarcode={external.hasBarcode}
+          items={external.items}
+          connectors={external.connectors}
+          nowIso={new Date().toISOString()}
+        />
+      ) : null}
 
       <div id="method" className="grid scroll-mt-28 gap-5 lg:grid-cols-2">
         <Card>

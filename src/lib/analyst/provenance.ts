@@ -60,6 +60,8 @@ export const PROVENANCE_WEIGHT: Record<ProvenanceClass, number> = {
   DIRECTLY_OBSERVED: 0.75,
   USER_SUPPLIED: 0.7,
   INFERRED: 0.4,
+  EXTERNAL_API: 0.6,
+  THIRD_PARTY: 0.45,
   DEMO: 0.2,
   UNAVAILABLE: 0,
 };

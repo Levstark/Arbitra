@@ -5,6 +5,7 @@ import { ageInDays } from "@/lib/analyst/provenance";
 import type { EvidenceRef, Statement } from "@/lib/analyst/types";
 import type { AgentContext, AgentDefinition } from "./context";
 import { inferredShareOf } from "./specialists";
+import { isCompanyEvidence, isExternalEvidence, isFxEvidence, isNewsEvidence, isSocialEvidence } from "@/lib/external/evidence";
 import type { AgentClaim, AgentResult, AgentRole, AuditIssue, AuditIssueCode, AuditReport, AuditSeverity } from "./types";
 import { AGENT_LABELS } from "./types";
 
@@ -21,6 +22,8 @@ import { AGENT_LABELS } from "./types";
 export const AUDIT_RULES = {
   /** Days after which a source is stale for a buying decision. */
   staleDays: { research: 30, supplier: 7, trend: 45 },
+  /** External evidence goes stale on the provider's own clock (FX rates after 3 days, news after 7…). */
+  externalStaleDays: { external_social: 14, external_news: 7, external_company: 90, external_fx: 3, external_product: 365, external_reviews: 30 } as Record<string, number>,
   lowConfidence: 40,
   highInferredShare: 0.7,
   cautionPenalty: 10,
@@ -43,6 +46,30 @@ const isTrendEvidence = (e: EvidenceRef) => e.kind === "trend";
 const isIndicatorEvidence = (e: EvidenceRef) => e.kind === "indicator";
 const isSoldDemandEvidence = (e: EvidenceRef) => (e.id.endsWith(":sales-evidence") && e.provenance !== "UNAVAILABLE" && e.provenance !== "INFERRED") || e.kind === "research" || isSalesVolumeEvidence(e);
 
+/**
+ * Text checks for external proxies. Negated clauses ("never sales", "not demand", "isn't a
+ * guarantee") are removed first so honest disclaimers don't trip the rule; whatever remains must
+ * not present social interest / news as sales or demand, or registration as trustworthiness.
+ */
+export function stripNegations(text: string, context: string[] = []): string {
+  let t = text;
+  // names and queries are context, not claims ("Hampshire Trust Ltd", "storage units")
+  for (const c of context) if (c) t = t.split(c).join(" ");
+  return t
+    .replace(/[“"][^”"]*[”"]/g, " ")
+    .toLowerCase()
+    .replace(/\b(never|not|no|isn't|is not|aren't|are not|doesn't|does not|don't|do not|without|nor|rather than|instead of)\b[^.;:,—–()]*/g, " ");
+}
+const SALES_WORDS = /\b(sales|sold|selling|sells|sell-through|buyers|purchases|purchased|orders|units|demand|revenue|bestseller|best-seller)\b/;
+const EFFECT_WORDS = /\b(boost|boosts|boosted|increase|increases|increased|drive|drives|driving|raise|raises|lift|lifts|hurt|hurts|cut|cuts|reduce|reduces|surge|surges|spike|spikes)\b[^.;]*\b(sales|demand|revenue|orders|buyers)\b/;
+const TRUST_WORDS = /\b(reliable|reliability|trustworthy|trusted|trust|legit|legitimate|guarantee|guaranteed|guarantees|safe supplier|verified supplier|reputable|dependable|quality supplier)\b/;
+export const proxyAsSales = (text: string, context: string[] = []) => SALES_WORDS.test(stripNegations(text, context));
+export const newsAsDemand = (text: string, context: string[] = []) => {
+  const t = stripNegations(text, context);
+  return EFFECT_WORDS.test(t) || SALES_WORDS.test(t);
+};
+export const registrationAsTrust = (text: string, context: string[] = []) => TRUST_WORDS.test(stripNegations(text, context));
+
 export interface AuditInput {
   results: readonly AgentResult[];
   /** Everything the agents' tools produced (merged evidence pools). */
@@ -57,10 +84,16 @@ export function auditRun(input: AuditInput): AuditReport {
   const R = AUDIT_RULES;
   const add = (code: AuditIssueCode, severity: AuditSeverity, text: string, o: { agent?: AgentRole | null; claimId?: string | null; subjectId?: string | null; evidenceIds?: string[] } = {}) => {
     const key = `${code}|${o.agent ?? ""}|${o.claimId ?? ""}|${o.subjectId ?? ""}`;
-    if (issues.some((i) => `${i.code}|${i.agent ?? ""}|${i.claimId ?? ""}|${i.subjectId ?? ""}` === key)) return;
+    const existing = issues.find((i) => `${i.code}|${i.agent ?? ""}|${i.claimId ?? ""}|${i.subjectId ?? ""}` === key);
+    if (existing) {
+      // the same problem found twice keeps the stricter finding (a caution never hides a block)
+      if (severity === "block" && existing.severity !== "block") Object.assign(existing, { severity, text });
+      return;
+    }
     issues.push({ code, severity, agent: o.agent ?? null, claimId: o.claimId ?? null, subjectId: o.subjectId ?? null, text, evidenceIds: (o.evidenceIds ?? []).filter((id) => input.evidence.has(id)) });
   };
   const completed = input.results.filter((r) => r.status === "completed" && r.role !== "EVIDENCE_AUDITOR" && r.role !== "ARBITRA_CORE");
+  const titles = [...input.cases.values()].map((c) => c.d.title);
   let checkedClaims = 0;
 
   for (const r of input.results.filter((x) => x.status === "failed" && x.role !== "EVIDENCE_AUDITOR")) {
@@ -78,6 +111,15 @@ export function auditRun(input: AuditInput): AuditReport {
     const statements: Statement[] = [...r.findings, ...r.risks, ...r.missing, ...(r.nextAction ? [r.nextAction] : [])];
     const dangling = [...new Set([...statements.flatMap((s) => s.evidenceIds), ...r.subjects.flatMap((s) => s.evidenceIds)])].filter((id) => !input.evidence.has(id));
     if (dangling.length) add("UNGROUNDED_CLAIM", "caution", `${label} cited evidence that doesn't exist (${dangling.slice(0, 3).join(", ")}) — those statements are not grounded.`, { agent: r.role });
+    // ---- 2b. prose built on external proxies must keep their limits ----
+    statements.forEach((st, n) => {
+      const ev = st.evidenceIds.map((id) => input.evidence.get(id)).filter((e): e is EvidenceRef => Boolean(e));
+      const o = { agent: r.role, claimId: `stmt:${n}`, evidenceIds: st.evidenceIds };
+      const ctxText = [...titles, ...ev.map((e) => e.subject ?? "")];
+      if (ev.some(isSocialEvidence) && !ev.some(isSoldDemandEvidence) && proxyAsSales(st.text, ctxText)) add("SOCIAL_INTEREST_AS_SALES", "block", `${label} presented YouTube social interest as sales or demand (“${st.text}”).`, o);
+      if (ev.some(isNewsEvidence) && !ev.some(isSoldDemandEvidence) && newsAsDemand(st.text, ctxText)) add("NEWS_AS_DEMAND", "block", `${label} presented news attention as demand or a commercial effect (“${st.text}”).`, o);
+      if (ev.some(isCompanyEvidence) && registrationAsTrust(st.text, ctxText)) add("REGISTRATION_AS_TRUST", "block", `${label} presented company registration as reliability or trust (“${st.text}”).`, o);
+    });
     // ---- 3. confidence vs inference behind a positive call ----
     for (const s of r.subjects) {
       if (s.stance !== "positive") continue;
@@ -155,6 +197,8 @@ export function auditRun(input: AuditInput): AuditReport {
         if (!vol.length) {
           if (ev.some(isReviewEvidence)) add("REVIEWS_AS_SALES", "block", `${label} treated a review count as sales (“${c.text}”).`, o);
           else if (ev.some(isTrendEvidence)) add("TRENDS_AS_SALES", "block", `${label} treated Google Trends search interest as sales (“${c.text}”).`, o);
+          else if (ev.some(isSocialEvidence)) add("SOCIAL_INTEREST_AS_SALES", "block", `${label} turned YouTube views / videos into a sales volume (“${c.text}”).`, o);
+          else if (ev.some(isNewsEvidence)) add("NEWS_AS_DEMAND", "block", `${label} turned news volume into a sales volume (“${c.text}”).`, o);
           else if (ev.some(isIndicatorEvidence)) add("INDICATOR_EXAGGERATED", "block", `${label} turned page indicator text into a sales volume (“${c.text}”).`, o);
           else add("UNSUPPORTED_SALES_VOLUME", "block", `${label}: sales volume “${c.text}” isn't backed by sold data (eBay Product Research totals or your own orders).`, o);
         } else if (typeof c.value !== "number" || !vol.some((e) => e.value === c.value)) {
@@ -166,6 +210,8 @@ export function auditRun(input: AuditInput): AuditReport {
         if (c.value === null) break; // "demand unavailable" is an honest statement
         if (!ev.some(isSoldDemandEvidence)) {
           if (ev.some(isTrendEvidence)) add("TRENDS_AS_SALES", "block", `${label} treated Google Trends interest as demand (“${c.text}”).`, o);
+          else if (ev.some(isSocialEvidence)) add("SOCIAL_INTEREST_AS_SALES", "block", `${label} treated YouTube social interest as demand (“${c.text}”).`, o);
+          else if (ev.some(isNewsEvidence)) add("NEWS_AS_DEMAND", "block", `${label} treated news attention as demand (“${c.text}”).`, o);
           else if (ev.some(isReviewEvidence)) add("REVIEWS_AS_SALES", "block", `${label} treated reviews as demand (“${c.text}”).`, o);
           else if (ev.some(isIndicatorEvidence)) add("INDICATOR_EXAGGERATED", "block", `${label} treated page indicator text as demand (“${c.text}”).`, o);
           else add("LOW_CONFIDENCE_INFERENCE", "caution", `${label}: demand “${c.text}” rests only on Arbitra's derived scores, not sold data.`, o);
@@ -189,8 +235,37 @@ export function auditRun(input: AuditInput): AuditReport {
         if (!ev.some(isReviewEvidence)) add("UNGROUNDED_CLAIM", "caution", `${label}: review claim “${c.text}” has no captured review evidence.`, o);
         break;
       }
+      case "social_interest": {
+        if (!ev.some(isSocialEvidence)) add("UNGROUNDED_CLAIM", "caution", `${label}: social-interest claim “${c.text}” has no YouTube evidence.`, o);
+        else if (proxyAsSales(c.text, titles)) add("SOCIAL_INTEREST_AS_SALES", "block", `${label} presented social interest as sales or demand (“${c.text}”).`, o);
+        else if (typeof c.value === "number" && !ev.some((e) => e.value === c.value)) add("UNGROUNDED_CLAIM", "caution", `${label}: social-interest figure ${c.value} doesn't match its evidence.`, o);
+        break;
+      }
+      case "news_event": {
+        if (!ev.some(isNewsEvidence)) add("UNGROUNDED_CLAIM", "caution", `${label}: news claim “${c.text}” has no news evidence.`, o);
+        else if (newsAsDemand(c.text, titles)) add("NEWS_AS_DEMAND", "block", `${label} presented news as demand or a commercial effect (“${c.text}”).`, o);
+        break;
+      }
+      case "company_registration": {
+        if (!ev.some(isCompanyEvidence)) add("UNGROUNDED_CLAIM", "caution", `${label}: company claim “${c.text}” has no Companies House evidence.`, o);
+        else if (registrationAsTrust(c.text, titles)) add("REGISTRATION_AS_TRUST", "block", `${label} presented company registration as reliability or trust (“${c.text}”).`, o);
+        else if (typeof c.value === "string" && !ev.some((e) => e.value === c.value)) add("UNGROUNDED_CLAIM", "caution", `${label}: company status “${c.value}” doesn't match the register evidence.`, o);
+        break;
+      }
+      case "fx_rate": {
+        const fx = ev.filter(isFxEvidence);
+        if (!fx.length) add("UNGROUNDED_CLAIM", "block", `${label}: FX rate “${c.text}” has no reference-rate evidence.`, o);
+        else if (typeof c.value === "number" && !fx.some((e) => typeof e.value === "number" && Math.abs(e.value - (c.value as number)) < 1e-9)) add("UNGROUNDED_CLAIM", "block", `${label}: FX rate ${c.value} doesn't match the reference rate (${fx.map((e) => e.display).join(", ")}).`, o);
+        break;
+      }
       default:
         break;
+    }
+    // external evidence goes stale on its provider's own clock
+    for (const e of ev.filter(isExternalEvidence)) {
+      const days = R.externalStaleDays[e.kind];
+      const age = ageInDays(e.observedAt, input.now);
+      if (days !== undefined && age !== null && age > days) add("STALE_EVIDENCE", "caution", `${label} relied on ${e.source.split(" — ")[0]} evidence that is ${Math.round(age)} days old (stale after ${days}) — “${c.text}”.`, { ...o, claimId: `stale-ext:${e.id}` });
     }
   }
 }
@@ -212,11 +287,11 @@ export function issuesFor(report: AuditReport | null, subjectId: string): AuditI
 export const EVIDENCE_AUDITOR: AgentDefinition = {
   role: "EVIDENCE_AUDITOR",
   critical: false,
-  policy: { role: "EVIDENCE_AUDITOR", capabilities: ["analyse", "read_evidence"], tools: ["getProductIntelligence", "getImportedEvidence", "getBrowserEvidence"] },
+  policy: { role: "EVIDENCE_AUDITOR", capabilities: ["analyse", "read_evidence"], tools: ["getProductIntelligence", "getImportedEvidence", "getBrowserEvidence", "getExternalEvidence"] },
   run(ctx: AgentContext) {
     const peers = ctx.peerResults();
     const products = ctx.products();
-    ctx.data(["getImportedEvidence", "getBrowserEvidence"]);
+    ctx.data(["getImportedEvidence", "getBrowserEvidence", "getExternalEvidence"]);
     const cases = new Map(products.map((d) => [d.productId, ctx.caseFor(d)] as const));
     const audit = auditRun({ results: peers, evidence: ctx.pool, cases, now: ctx.now });
     const blocks = audit.issues.filter((i) => i.severity === "block");
@@ -256,6 +331,11 @@ export function auditFix(code: AuditIssueCode): string {
     case "INDICATOR_EXAGGERATED":
     case "UNSUPPORTED_SALES_VOLUME":
       return "Back any sales figure with sold data (eBay Product Research totals or your own orders) — reviews, search interest and page text are not sales.";
+    case "SOCIAL_INTEREST_AS_SALES":
+    case "NEWS_AS_DEMAND":
+      return "Use YouTube and news only as context — demand needs sold data (eBay Product Research totals or your own orders).";
+    case "REGISTRATION_AS_TRUST":
+      return "Treat the Companies House record as context only — check samples, reviews and terms before trusting a supplier.";
     case "COMPETITOR_REVENUE_UNAVAILABLE":
       return "Drop competitor revenue/sales claims — Arbitra can't see them; compare on listing-level evidence instead.";
     case "UNGROUNDED_CLAIM":

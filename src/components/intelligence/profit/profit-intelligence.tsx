@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Note } from "@/components/intelligence/shared";
+import { FxConverter } from "@/components/external/fx-converter";
 import { cn } from "@/lib/utils";
 
 type Field =
@@ -122,6 +123,12 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
                 {field("packagingCost", "Packaging")}
                 {field("otherCosts", "Other costs per order", { id: "pc-otherCosts" })}
               </div>
+              <details className="group rounded-md border border-border/60 px-3 py-2" data-testid="fx-details">
+                <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">Supplier price in another currency? Convert it at a dated reference rate</summary>
+                <div className="pt-2">
+                  <FxConverter currency={currency} onUse={(v) => setF((x) => ({ ...x, supplierPrice: v.toFixed(2) }))} />
+                </div>
+              </details>
             </fieldset>
             <fieldset className="space-y-2">
               <legend className="label-caps mb-2">Selling</legend>

@@ -54,6 +54,21 @@ export function answerFactRequests(requests: FactRequest[], ctx: FactContext): {
         un("Google Trends is relative search interest (0–100) — it is never converted into sales, units or search volume.", t?.ids.trend ? [t.ids.trend] : []);
         break;
       }
+      case "SOCIAL_TO_SALES": {
+        const ids = ctx.pool.all().filter((e) => e.kind === "external_social").map((e) => e.id).slice(0, 3);
+        un("YouTube views, likes, comments and video counts are social interest — Arbitra never converts them into sales, units or demand.", ids);
+        break;
+      }
+      case "NEWS_TO_DEMAND": {
+        const ids = ctx.pool.all().filter((e) => e.kind === "external_news").map((e) => e.id).slice(0, 3);
+        un("News coverage (GDELT) is attention — it is never treated as demand or sales, and Arbitra doesn't assume any commercial effect from an event.", ids);
+        break;
+      }
+      case "REGISTRATION_TO_TRUST": {
+        const ids = ctx.pool.all().filter((e) => e.kind === "external_company").map((e) => e.id).slice(0, 3);
+        un("Companies House registration (even an active status) is not a guarantee of reliability, quality or trustworthiness — check samples, reviews, terms and payment protection.", ids);
+        break;
+      }
       case "SEARCH_VOLUME":
         un("Absolute search volume is unavailable. Google Trends exports are relative (0–100 within your chosen period and region), not counts of searches.");
         break;

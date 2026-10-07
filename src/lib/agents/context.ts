@@ -52,7 +52,8 @@ export interface AgentEnvironment {
 }
 
 /** Which slice of the data bundle each read-only tool provides. */
-const TOOL_FIELDS: Record<AnalystToolId, Array<keyof AnalystData>> = {
+/** Least privilege: the AnalystData fields each declared tool unlocks for an agent. */
+export const TOOL_FIELDS: Record<AnalystToolId, Array<keyof AnalystData>> = {
   getProductIntelligence: ["dossiers"],
   compareProducts: ["dossiers"],
   searchProducts: ["dossiers", "portfolioSize"],
@@ -72,6 +73,7 @@ const TOOL_FIELDS: Record<AnalystToolId, Array<keyof AnalystData>> = {
   getOwnBusinessPerformance: ["ownBusiness", "ownStoreExtras"],
   getWatchlist: ["watchlist"],
   getBrowserEvidence: ["captures"],
+  getExternalEvidence: ["external"],
 };
 
 /** Recursively freeze the shared data so no agent can change what another agent sees. */
@@ -152,6 +154,7 @@ export class AgentContext {
       watchlist: allowed.has("watchlist") ? d.watchlist : [],
       catalogSellers: allowed.has("catalogSellers") ? d.catalogSellers : [],
       captures: allowed.has("captures") ? d.captures : [],
+      external: allowed.has("external") ? d.external : null,
     };
   }
 

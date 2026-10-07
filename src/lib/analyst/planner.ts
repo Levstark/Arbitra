@@ -32,6 +32,7 @@ export const ANALYST_TOOL_IDS = [
   "searchProducts",
   "searchSellers",
   "getSignals",
+  "getExternalEvidence",
 ] as const;
 export type AnalystToolId = (typeof ANALYST_TOOL_IDS)[number];
 
@@ -83,7 +84,10 @@ export type FactRequestType =
   | "AMAZON_VOLUME"
   | "SOLD_PRICE"
   | "LIVE_DATA"
-  | "SEARCH_VOLUME";
+  | "SEARCH_VOLUME"
+  | "SOCIAL_TO_SALES"
+  | "NEWS_TO_DEMAND"
+  | "REGISTRATION_TO_TRUST";
 
 export interface FactRequest {
   type: FactRequestType;
@@ -172,6 +176,9 @@ const FACT_RULES: Array<{ type: FactRequestType; patterns: RegExp[] }> = [
   { type: "FORECAST", patterns: [/\bhow many (will|would|could|can) (i|we|it|they)\b/, /\b(will|would) (i|it|this|they) sell\b/, /\b(predict|forecast|projection|guarantee|guaranteed|definitely sell|certain to sell)\b/, /\bhow much will i (make|earn)\b/, /\bnext (month|week|year)'?s? sales\b/] },
   { type: "REVIEWS_TO_SALES", patterns: [/\breviews?\b.*\b(into|to|from|mean|means|imply|equal|equals|estimate|calculate|work out|translate)\b.*\b(sales|sold|units|orders)\b/, /\b(sales|sold|units)\b.*\bfrom (the )?(number of )?reviews?\b/] },
   { type: "TRENDS_TO_SALES", patterns: [/\b(google )?trends?\b.*\b(sales|sold|units|orders|buyers)\b/, /\bsearch interest\b.*\b(sales|sold|units|orders)\b/, /\b(searches|search volume)\b.*\b(into|to|mean|means|equal)\b.*\b(sales|sold|units)\b/] },
+  { type: "SOCIAL_TO_SALES", patterns: [/\b(youtube|views?|likes|videos?|subscribers|influencers?)\b.*\b(sales|sold|units|orders|buyers|demand)\b/, /\b(sales|sold|units|demand)\b.*\bfrom (the )?(youtube|views|videos|likes)\b/, /\b(sales|sold|units|orders|demand)\b.*\b(youtube|youtube views|views|likes)\b/] },
+  { type: "NEWS_TO_DEMAND", patterns: [/\b(news|articles?|headlines?|gdelt|press coverage|media coverage)\b.*\b(demand|sales|sold|units|orders)\b/, /\b(demand|sales|sold|units|orders)\b.*\b(news|headlines?|gdelt|press coverage|media coverage)\b/] },
+  { type: "REGISTRATION_TO_TRUST", patterns: [/\b(companies house|registered company|company registration|company is registered|incorporated)\b.*\b(reliable|reliability|trustworthy|trust|legit|legitimate|safe|guarantee|guaranteed)\b/, /\b(reliable|trustworthy|legit|legitimate|safe)\b.*\b(companies house|because (it'?s|they'?re|it is) registered)\b/] },
   { type: "AMAZON_VOLUME", patterns: [/\bamazon\b.*\b(sales|sold|units|volume|bought|orders)\b/, /\b(sales|sold|units|bought|orders)\b.*\bamazon\b/, /\bbought in (the )?past month\b/, /\b(exact|precise|actual) (number|amount)\b.*\bbought\b/] },
   { type: "COMPETITOR_PRIVATE", patterns: [/\b(seller|competitor|they|their|his|her)('?s)?\b.*\b(revenue|turnover|income|earnings|profit|profits|net worth|conversion rate|real name|home address|address|phone|email)\b/, /\bhow much (does|do|did) (this |that |the )?(seller|competitor|they)\b.*\b(make|earn|turn over)\b/] },
   { type: "SEARCH_VOLUME", patterns: [/\b(how many|number of) (people|users|buyers|searches)\b.*\b(search|searched|searching|look|looking)\b/, /\b(monthly |exact )?search volume\b/] },
@@ -339,34 +346,34 @@ const MODE_DEFAULT_INTENT: Record<AnalystMode, AnalystIntent | null> = {
 const PRODUCT_CORE: AnalystToolId[] = ["getProductIntelligence", "getImportedEvidence", "getBrowserEvidence", "getSignals"];
 
 export const INTENT_TOOLS: Record<AnalystIntent, AnalystToolId[]> = {
-  TOP_OPPORTUNITIES: ["searchProducts", "getMarketPulse", "getSeasonalOpportunities", "getWatchlist"],
+  TOP_OPPORTUNITIES: ["searchProducts", "getMarketPulse", "getSeasonalOpportunities", "getWatchlist", "getExternalEvidence"],
   AVOID_LIST: ["searchProducts", "getMarketPulse", "getProductRisks"],
-  PRODUCT_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getSeasonalOpportunities", "getHistoricalChanges", "getOwnBusinessPerformance", "getWatchlist"],
-  EXPLAIN_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getHistoricalChanges"],
-  COMPARE_PRODUCTS: ["compareProducts", ...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks"],
+  PRODUCT_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getSeasonalOpportunities", "getHistoricalChanges", "getOwnBusinessPerformance", "getWatchlist", "getExternalEvidence"],
+  EXPLAIN_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getHistoricalChanges", "getExternalEvidence"],
+  COMPARE_PRODUCTS: ["compareProducts", ...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getExternalEvidence"],
   SELLER_ANALYSIS: ["searchSellers", "getSellerIntelligence"],
   COMPARE_SELLERS: ["searchSellers", "compareSellers"],
   SELLER_VS_ME: ["searchSellers", "getSellerIntelligence", "getOwnBusinessPerformance"],
   MOMENTUM_UP: ["searchProducts", "getMarketPulse", "getSignals", "getHistoricalChanges"],
   MOMENTUM_DOWN: ["searchProducts", "getMarketPulse", "getSignals", "getHistoricalChanges"],
-  SEASONAL: ["getSeasonalOpportunities", "searchProducts", "getMarketPulse"],
+  SEASONAL: ["getSeasonalOpportunities", "searchProducts", "getMarketPulse", "getExternalEvidence"],
   DEMAND_VS_COMPETITION: ["searchProducts", "getMarketPulse", "getImportedEvidence"],
   MARGIN_VS_RISK: ["searchProducts", "getProfitAnalysis", "getProductRisks"],
-  SUPPLIER_CHANGES: ["searchProducts", "getSignals", "getImportedEvidence", "getBrowserEvidence", "getProfitAnalysis"],
+  SUPPLIER_CHANGES: ["searchProducts", "getSignals", "getImportedEvidence", "getBrowserEvidence", "getProfitAnalysis", "getExternalEvidence"],
   REVIEW_PAIN_POINTS: ["searchProducts", "getReviewIntelligence", "getBrowserEvidence"],
   LISTING_PSYCHOLOGY: ["getProductIntelligence", "getListingPsychology", "getReviewIntelligence"],
   TITLE_STRUCTURE: ["getProductIntelligence", "getListingPsychology"],
   DESCRIPTION_WEAKNESSES: ["getProductIntelligence", "getListingPsychology", "getReviewIntelligence"],
   IMAGE_CONCEPTS: ["getProductIntelligence", "getCreativeRecommendations", "getReviewIntelligence"],
   NEEDS_RESEARCH: ["searchProducts", "getMarketPulse", "getImportedEvidence"],
-  MISSING_EVIDENCE: [...PRODUCT_CORE, "getProfitAnalysis", "getReviewIntelligence", "getOwnBusinessPerformance"],
+  MISSING_EVIDENCE: [...PRODUCT_CORE, "getProfitAnalysis", "getReviewIntelligence", "getOwnBusinessPerformance", "getExternalEvidence"],
   WHAT_CHANGED: ["getHistoricalChanges", "getSignals", "getProductIntelligence"],
   INVESTIGATE_TODAY: ["searchProducts", "getMarketPulse", "getSignals", "getWatchlist", "getSeasonalOpportunities"],
-  THREATS: ["searchProducts", "getMarketPulse", "getSignals", "getProductRisks", "searchSellers"],
+  THREATS: ["searchProducts", "getMarketPulse", "getSignals", "getProductRisks", "searchSellers", "getExternalEvidence"],
   OWN_BUSINESS: ["getOwnBusinessPerformance", "getImportedEvidence"],
   IMPROVE_SCORE: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence"],
-  PROFIT_ANALYSIS: ["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence", "getBrowserEvidence"],
-  RISK_ANALYSIS: ["getProductIntelligence", "getProductRisks", "getReviewIntelligence", "getSignals", "getBrowserEvidence"],
+  PROFIT_ANALYSIS: ["getProductIntelligence", "getProfitAnalysis", "getImportedEvidence", "getBrowserEvidence", "getExternalEvidence"],
+  RISK_ANALYSIS: ["getProductIntelligence", "getProductRisks", "getReviewIntelligence", "getSignals", "getBrowserEvidence", "getExternalEvidence"],
   UNAVAILABLE_FACT: ["getImportedEvidence", "getBrowserEvidence", "getOwnBusinessPerformance"],
   HELP: [],
 };

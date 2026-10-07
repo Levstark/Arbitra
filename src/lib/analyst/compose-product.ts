@@ -6,6 +6,7 @@ import { SALE_BASIS_LABEL, salesEvidenceText } from "./dossier";
 import { EvidencePool, day, money, num, pct, score } from "./provenance";
 import type { AnswerTable, AnalystVerdict, Statement } from "./types";
 import { VERDICT_LABELS } from "./types";
+import { currencyMismatch, externalStatements, itemsFor } from "@/lib/external/evidence";
 
 /** Single-product and product-comparison answers (pure). */
 
@@ -177,6 +178,24 @@ export function productAnswer(plan: AnalystPlan, data: AnalystData, pool: Eviden
       draft.missing = missingStatements(c);
       draft.next = nextActions(c);
       draft.followUps = ["Why?", "What would make this score higher?", "What evidence would change your mind?", "Compare against previous analysis."];
+    }
+  }
+  // External Intelligence (stored observations only): context with its limits stated — it never
+  // changes the verdict, the scores or the analyst's confidence.
+  if (data.external && ["PRODUCT_VERDICT", "EXPLAIN_VERDICT", "PROFIT_ANALYSIS", "RISK_ANALYSIS", "MISSING_EVIDENCE"].includes(plan.intent)) {
+    const mismatch = currencyMismatch(d, data.currency);
+    const x = externalStatements(pool, itemsFor(data.external, d.productId, true), { subject: d.title, supplierCurrency: mismatch?.from ?? null, currency: mismatch?.to ?? null, notCollected: plan.intent === "MISSING_EVIDENCE" ? data.external.notCollected : [] });
+    if (plan.intent === "PROFIT_ANALYSIS") {
+      draft.why.push(...x.profit);
+      draft.missing.push(...x.missing.filter((m) => m.text.includes("reference rate")));
+      if (mismatch) draft.risks.push(st(`The supplier price was captured in ${mismatch.from} but the product sells in ${mismatch.to} — treat the margin as indicative until the cost is converted.`, [c.ids.supplierPrice].filter((id): id is string => Boolean(id)), "warning"));
+    } else if (plan.intent === "RISK_ANALYSIS") {
+      draft.risks.push(...x.risks);
+    } else if (plan.intent === "MISSING_EVIDENCE") {
+      draft.missing.push(...x.missing);
+    } else {
+      draft.why.push(...x.context, ...x.reference);
+      draft.risks.push(...x.risks);
     }
   }
   draft.risks = dedupe(draft.risks);
