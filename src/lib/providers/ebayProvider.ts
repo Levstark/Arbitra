@@ -3,7 +3,10 @@ import { DemoMarketplaceProvider } from "./demo/demoProviders";
 import { EbayProvider } from "./ebay/browseProvider";
 import { EbayInsightsSalesProvider } from "./ebay/insightsProvider";
 import type { EbayCredentials } from "./ebay/oauth";
-import type { MarketplaceProvider, SalesDataProvider } from "./types";
+import type {
+  MarketplaceProvider,
+  SalesDataProvider,
+} from "./types";
 
 /**
  * eBay provider factory. Live = official Browse API; demo = generated data.
@@ -12,7 +15,53 @@ import type { MarketplaceProvider, SalesDataProvider } from "./types";
  */
 
 export type { EbayCredentials };
+function createUnavailableEbayProvider(
+  marketplace: MarketplaceCode,
+): MarketplaceProvider {
+  const warning =
+    "eBay live marketplace data is not configured. Using other available real data sources.";
 
+  return {
+    info: {
+      id: "ebay",
+      label: "eBay",
+      source: "unavailable",
+      configured: false,
+      note: warning,
+    },
+
+    marketplace,
+
+    async search() {
+      return {
+        listings: [],
+        total: null,
+        warnings: [warning],
+      };
+    },
+
+    async getListing() {
+      return null;
+    },
+
+    async getListings() {
+      return new Map();
+    },
+
+    async searchBySeller() {
+      return {
+        listings: [],
+        total: null,
+        warnings: [warning],
+        seller: null,
+      };
+    },
+
+    async listCategories() {
+      return [];
+    },
+  };
+}
 export function createEbayProvider(opts: {
   mode: "demo" | "live";
   credentials?: EbayCredentials | null;
@@ -20,7 +69,9 @@ export function createEbayProvider(opts: {
   deliveryPostcode?: string | null;
 }): MarketplaceProvider {
   if (opts.mode === "demo") return new DemoMarketplaceProvider();
-  if (!opts.credentials) throw new Error("eBay credentials required for live mode");
+  if (!opts.credentials) {
+  return createUnavailableEbayProvider(opts.marketplace);
+}
   return new EbayProvider(opts.credentials, opts.marketplace, { deliveryPostcode: opts.deliveryPostcode });
 }
 

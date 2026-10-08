@@ -10,16 +10,17 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Kbd, StatusDot } from "@/components/system/status";
 import { cn } from "@/lib/utils";
 import { CommandPalette, useCommandPalette } from "./command-palette";
+import { DemoBanner } from "./demo-banner";
 import { Logo, NavLinks } from "./sidebar";
 
 const MODE = {
   live: { label: "Live data", tone: "good", cls: "border-good/35 text-good" },
-  demo: { label: "Demo data", tone: "warn", cls: "border-excellent/40 text-excellent" },
-  unavailable: { label: "No data source", tone: "bad", cls: "border-bad/40 text-bad" },
+  demo: { label: "Demo data", tone: "warn", cls: "border-warn/40 text-warn" },
+  unavailable: { label: "No source", tone: "bad", cls: "border-bad/40 text-bad" },
 } as const;
 
-/** The console status bar: navigation (phones), command palette, data mode, alerts, quick analyse, account. */
-export function Topbar({ email, mode, unreadAlerts }: { email: string; mode: "demo" | "live" | "unavailable"; unreadAlerts: number }) {
+/** Navigation, search and data provenance stay accessible at every viewport size. */
+export function Topbar({ email, mode, reason, unreadAlerts }: { email: string; mode: "demo" | "live" | "unavailable"; reason?: string; unreadAlerts: number }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const palette = useCommandPalette();
@@ -30,10 +31,10 @@ export function Topbar({ email, mode, unreadAlerts }: { email: string; mode: "de
   }
   const m = MODE[mode];
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border/80 bg-background/80 px-3 backdrop-blur-md supports-[backdrop-filter]:bg-background/65 md:px-6">
+    <header className="sticky top-0 z-30 flex h-14 min-w-0 shrink-0 items-center gap-1.5 border-b border-border/80 bg-background/95 px-2 backdrop-blur-md sm:px-4 md:gap-3 md:px-6">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Open navigation">
+          <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open navigation">
             <Menu />
           </Button>
         </SheetTrigger>
@@ -42,45 +43,47 @@ export function Topbar({ email, mode, unreadAlerts }: { email: string; mode: "de
           <NavLinks unreadAlerts={unreadAlerts} onNavigate={() => setOpen(false)} />
         </SheetContent>
       </Sheet>
-      <div className="lg:hidden">
-        <Logo compact />
+      <div className="flex shrink-0 items-center md:hidden">
+        <Logo mobile />
       </div>
 
       <button
         type="button"
         onClick={() => palette.setOpen(true)}
-        className="ml-1 hidden h-9 w-full max-w-sm items-center gap-2 rounded-md border border-border bg-surface-1/70 px-3 text-left text-sm text-subtle transition-colors hover:border-border-strong hover:text-muted-foreground md:flex"
+        className="hidden h-9 min-w-0 flex-1 items-center gap-2.5 rounded-md border border-border bg-background px-3 text-left text-[13px] text-muted-foreground transition-colors hover:border-core/50 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring md:flex md:max-w-md"
         aria-keyshortcuts="Control+K Meta+K"
         data-testid="command-trigger"
       >
-        <Search className="size-4" aria-hidden />
-        <span className="flex-1 truncate">Search, paste a link, or ask…</span>
+        <Search className="size-4 shrink-0 text-core" aria-hidden />
+        <span className="flex-1 truncate">Search, paste a product link, or ask Arbitra…</span>
         <span className="sr-only">(command palette)</span>
         <Kbd>⌘K</Kbd>
       </button>
 
-      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-        <Button variant="ghost" size="icon" className="md:hidden" onClick={() => palette.setOpen(true)} aria-label="Open command palette">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
+        {mode === "demo" ? <DemoBanner reason={reason} /> : (
+          <span className={cn("inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border bg-background px-2 font-mono text-[9px] font-medium tracking-[0.06em] uppercase", m.cls)} data-testid="data-mode">
+            <StatusDot tone={m.tone} label={m.label} />
+            <span aria-hidden>{m.label}</span>
+          </span>
+        )}
+        <Button variant="ghost" size="icon-sm" className="md:hidden" onClick={() => palette.setOpen(true)} aria-label="Open command palette">
           <Search />
         </Button>
-        <span className={cn("hidden h-7 items-center gap-1.5 rounded-md border bg-surface-1/60 px-2 text-[11px] font-medium sm:inline-flex", m.cls)} data-testid="data-mode">
-          <StatusDot tone={m.tone} label={m.label} pulse={mode === "live"} />
-          {m.label}
-        </span>
-        <Button asChild variant="ghost" size="icon" className="relative" aria-label={unreadAlerts ? `Alerts, ${unreadAlerts} unread` : "Alerts"}>
+        <Button asChild variant="ghost" size="icon-sm" className="relative" aria-label={unreadAlerts ? `Alerts, ${unreadAlerts} unread` : "Alerts"}>
           <Link href="/alerts">
             <Bell />
-            {unreadAlerts > 0 ? <span className="absolute top-1.5 right-1.5 flex min-w-4 items-center justify-center rounded-full bg-core px-1 font-mono text-[9px] font-bold text-primary-foreground tabular">{unreadAlerts}</span> : null}
+            {unreadAlerts > 0 ? <span className="absolute top-0.5 right-0 flex min-w-4 items-center justify-center rounded-full bg-core px-1 font-mono text-[9px] font-bold text-primary-foreground tabular">{unreadAlerts}</span> : null}
           </Link>
         </Button>
-        <Button asChild size="sm" className="hidden sm:inline-flex">
+        <Button asChild size="sm" className="hidden lg:inline-flex">
           <Link href="/analyse">
             <ScanSearch /> Analyse Product
           </Link>
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label="Account">
+            <Button variant="ghost" size="icon-sm" aria-label="Account">
               <User />
             </Button>
           </DropdownMenuTrigger>

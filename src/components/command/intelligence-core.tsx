@@ -50,11 +50,18 @@ export function IntelligenceCore({ cc, now }: { cc: CommandCenter; now: Date }) 
   const r = coreReadings(cc, now);
   const provenance = PROVENANCE.filter(([key]) => (cc.evidence.counts[key] ?? 0) > 0);
   const latestRun = cc.agents.runs[0];
-  let offset = 0;
-  const rings = provenance.map(([key, colour]) => {
-    const share = ((cc.evidence.counts[key] ?? 0) / cc.evidence.total) * 100;
-    const start = offset;
-    offset += share;
+  
+  const rings = provenance.map(([key, colour], index) => {
+    const share = 
+    ((cc.evidence.counts[key] ?? 0) / cc.evidence.total) * 100;
+
+    const start = provenance
+      .slice(0, index)
+      .reduce(
+        (sum, [previousKey]) =>
+        sum + 
+      ((cc.evidence.counts[previousKey] ?? 0) / cc.evidence.total) * 100, 0,
+    );
     return <Arc key={key} radius={144} value={Math.max(0.2, share - (provenance.length > 1 ? 0.6 : 0))} offset={start} colour={colour} width={6} />;
   });
   const dominant = Object.entries(cc.verdictCounts).sort((a, b) => b[1] - a[1])[0];

@@ -83,22 +83,36 @@ function resolveCreators(c?: UserConnections): CreatorsCredentials | null {
   return { credentialId: id, credentialSecret: secret, partnerTag: tag, version: c?.creators?.version || e.AMAZON_CREATORS_CREDENTIAL_VERSION };
 }
 
-export function decideMode(opts: Pick<ResolveOptions, "userDataMode" | "connections">): { mode: "demo" | "live"; reason: string } {
+export function decideMode(
+  opts: Pick<ResolveOptions, "connections">,
+) {
   const e = env();
   const ebay = resolveEbayCredentials(opts.connections);
-  if (e.DATA_MODE === "demo" || opts.userDataMode === "demo") {
+
+  if (e.DATA_MODE === "demo") {
     if (!e.ALLOW_DEMO_DATA) {
-      throw new ProviderError("NOT_CONFIGURED", "Demo data is disabled on this deployment.", "registry");
+      throw new ProviderError(
+        "NOT_CONFIGURED",
+        "Demo data is disabled on this deployment.",
+        "registry",
+      );
     }
-    return { mode: "demo", reason: e.DATA_MODE === "demo" ? "DATA_MODE=demo" : "Demo mode is switched on in Settings" };
+
+    return {
+      mode: "demo" as const,
+      reason: "DATA_MODE=demo",
+    };
   }
-  if (ebay) return { mode: "live", reason: "eBay API credentials configured" };
-  if (e.DATA_MODE === "live") {
-    throw new ProviderError("NOT_CONFIGURED", "eBay API credentials are not configured. Add them in Settings → Data sources or set EBAY_CLIENT_ID / EBAY_CLIENT_SECRET.", "registry");
-  }
-  if (e.ALLOW_DEMO_DATA) return { mode: "demo", reason: "No eBay credentials yet — showing demo data" };
-  throw new ProviderError("NOT_CONFIGURED", "No marketplace data source is configured. Add eBay API credentials in Settings → Data sources.", "registry");
+
+  return {
+    mode: "live" as const,
+    reason: ebay
+      ? "eBay API credentials configured."
+      : "Live mode. eBay is not configured; using imported, captured, observed, or other available real data sources.",
+  };
 }
+  
+
 
 export function resolveProviders(opts: ResolveOptions): ProviderSet {
   const { mode, reason } = decideMode(opts);
@@ -123,7 +137,7 @@ export function resolveProviders(opts: ResolveOptions): ProviderSet {
   sales.push(new LifetimeAverageSalesProvider());
   return {
     mode,
-    source: createAmazonProvider({ mode: "live", creators: resolveCreators(opts.connections), keepaApiKey: opts.connections?.keepa?.apiKey || e.KEEPA_API_KEY }),
+    source: createAmazonProvider({ mode: "live", creators: resolveCreators(opts.connections), keepaApiKey: null, }),
     marketplace: createEbayProvider({ mode: "live", credentials: ebay, marketplace: opts.marketplace, deliveryPostcode: e.EBAY_DELIVERY_POSTCODE }),
     sales,
     warnings,
