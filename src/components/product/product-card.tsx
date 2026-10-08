@@ -22,7 +22,7 @@ export function ProductCard({ item, currency }: { item: AnalysisSummary; currenc
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="line-clamp-2 text-sm leading-snug font-medium group-hover:text-foreground">{a.title}</div>
           <div className="font-mono text-[11px] text-muted-foreground tabular">
-            Amazon {formatMoney(a.sourcePrice, currency)} · eBay median {formatMoney(a.medianPrice, currency)}
+            Supplier {formatMoney(a.sourcePrice, currency)} · eBay median {formatMoney(a.medianPrice, currency)}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <VerdictBadge code={a.verdict} />
@@ -56,7 +56,7 @@ export function ProductCard({ item, currency }: { item: AnalysisSummary; currenc
       </dl>
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/70 px-3.5 py-2 text-[11px] sm:px-4">
         <span className="text-muted-foreground tabular">
-          {a.sales30 === null ? "Sold data unavailable" : `${a.sales30} sold / 30 days`} · {a.uniqueSellers} competing seller{a.uniqueSellers === 1 ? "" : "s"}
+          {a.sales30 === null ? "Sold data unavailable" : `${a.sales30} sold / 30 days`} · {a.uniqueSellers === null ? "Competition unavailable" : `${a.uniqueSellers} competing seller${a.uniqueSellers === 1 ? "" : "s"}`}
         </span>
         <span className="font-mono tabular">
           {a.estimatedProfit !== null ? (

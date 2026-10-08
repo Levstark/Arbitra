@@ -44,9 +44,9 @@ export function checkAlert(
       return { triggered: r.opportunity !== null && threshold !== null && r.opportunity > threshold, message: `Opportunity score is ${r.opportunity}/100 (above ${threshold})`, value: r.opportunity };
     case "competitors_below":
       return {
-        triggered: threshold !== null && r.competition.uniqueSellers < threshold,
+        triggered: r.listings.length > 0 && threshold !== null && r.competition.uniqueSellers < threshold,
         message: `Only ${r.competition.uniqueSellers} closely matched competing seller(s) (below ${threshold})`,
-        value: r.competition.uniqueSellers,
+        value: r.listings.length ? r.competition.uniqueSellers : null,
       };
     case "margin_above": {
       const m = r.profit.result?.marginPct ?? null;

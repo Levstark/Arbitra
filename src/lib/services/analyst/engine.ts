@@ -58,7 +58,7 @@ export async function askAnalyst(userId: string, raw: unknown, opts: { db?: Db; 
   });
   const data = await gatherAnalystData(ctx, plan, catalog);
   let answer = composeAnswer(plan, data);
-  answer = await withNarrative(answer, opts.provider ?? getAnalystProvider());
+  answer = await withNarrative(answer, opts.provider ?? await getAnalystProvider(userId));
   const planView = { intent: plan.intent, mode: plan.mode, tools: plan.tools, references: plan.references, factRequests: plan.factRequests, ambiguities: plan.ambiguities, needs: plan.needs, seasonal: plan.seasonal, productIds: plan.productIds, sellerKeys: plan.sellerKeys };
   if (opts.persist === false) return { conversationId: input.conversationId ?? "", messageId: "", answer, plan: planView };
   const saved = await saveExchange(db, userId, { conversationId: input.conversationId ?? null, question: input.question, mode: input.mode, answer, now });

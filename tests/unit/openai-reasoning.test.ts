@@ -1,0 +1,11 @@
+import { describe, expect, it, vi } from "vitest";
+import { openAIProvider } from "@/lib/services/analyst/openai";
+const input = { question: "What do I need?", headline: "Research required", statements: ["Supplier price is USER SUPPLIED.", "Sales data is UNAVAILABLE."], verdict: "RESEARCH MORE", confidence: "Low", unavailable: ["Sales data is UNAVAILABLE."] };
+const response = (text: string) => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text }] }] }));
+describe("optional OpenAI reasoning", () => {
+  it("missing key makes no request", async () => { const f = vi.fn(); const p = openAIProvider(undefined, "test", f); expect(p.isConfigured()).toBe(false); expect(await p.narrate(input)).toBeNull(); expect(f).not.toHaveBeenCalled(); });
+  it("returns only original grounded statements with no generated facts", async () => { const f = vi.fn(async () => response('{"indices":[1,0]}')); const status = vi.fn(); const p = openAIProvider("test-key", "test", f, status); expect(await p.narrate(input)).toBe("Sales data is UNAVAILABLE. Supplier price is USER SUPPLIED."); expect(status).toHaveBeenCalledWith("CONNECTED"); const body = JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string); expect(body.store).toBe(false); expect(body.tools).toBeUndefined(); });
+  for (const status of [401,403,429,500]) it(`HTTP ${status} falls back without exposing errors`, async () => { const note = vi.fn(); const p = openAIProvider("test-key", "test", vi.fn(async () => new Response("sensitive provider body", { status })), note); expect(await p.narrate(input)).toBeNull(); expect(note).toHaveBeenCalledWith(status === 429 ? "RATE LIMITED" : "ERROR"); });
+  it("timeout is isolated", async () => { expect(await openAIProvider("test-key", "test", vi.fn(async () => { throw new DOMException("secret", "TimeoutError"); })).narrate(input)).toBeNull(); });
+  for (const raw of ['{"indices":[999]}', '{"indices":[0],"sales":1000}', 'invalid JSON']) it(`rejects malformed or invented output: ${raw}`, async () => { expect(await openAIProvider("test-key", "test", vi.fn(async () => response(raw))).narrate(input)).toBeNull(); });
+});

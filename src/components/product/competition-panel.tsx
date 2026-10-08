@@ -37,10 +37,10 @@ export function CompetitionPanel({ result }: { result: AnalysisResult }) {
           </div>
         </div>
         <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
-          <Stat label="Closely matched listings" value={c.matchedListings} />
-          <Stat label="Unique competing sellers" value={c.uniqueSellers} />
-          <Stat label="Sellers with ≥90% match" value={c.veryHighConfidenceSellers} />
-          <Stat label="Similar (not identical) listings" value={c.similarListings} />
+          <Stat label="Closely matched listings" value={result.listings.length ? c.matchedListings : null} />
+          <Stat label="Unique competing sellers" value={result.listings.length ? c.uniqueSellers : null} />
+          <Stat label="Sellers with ≥90% match" value={result.listings.length ? c.veryHighConfidenceSellers : null} />
+          <Stat label="Similar (not identical) listings" value={result.listings.length ? c.similarListings : null} />
           <Stat label="Lowest price" value={c.lowestPrice !== null ? formatMoney(c.lowestPrice, cur) : null} sub="incl. postage" />
           <Stat label="Median price" value={c.medianPrice !== null ? formatMoney(c.medianPrice, cur) : null} />
           <Stat label="Average price" value={c.averagePrice !== null ? formatMoney(c.averagePrice, cur) : null} />
@@ -48,7 +48,7 @@ export function CompetitionPanel({ result }: { result: AnalysisResult }) {
           <Stat label="Offering free postage" value={c.freeShippingPct !== null ? `${c.freeShippingPct}%` : null} />
           <Stat label="Price concentration" value={c.priceConcentration !== null ? `${Math.round(c.priceConcentration * 100)}%` : null} sub="within 5% of the lowest price" />
           <Stat label="Seller concentration" value={c.sellerConcentration !== null ? c.sellerConcentration.toFixed(2) : null} sub="HHI, 1.00 = one seller" />
-          <Stat label="Below your break-even" value={c.pricedBelowBreakEven} sub={c.pricedNearBreakEven ? `${c.pricedNearBreakEven} more within 5%` : undefined} />
+          <Stat label="Below your break-even" value={result.listings.length ? c.pricedBelowBreakEven : null} sub={c.pricedNearBreakEven ? `${c.pricedNearBreakEven} more within 5%` : undefined} />
         </div>
       </CardContent>
     </Card>

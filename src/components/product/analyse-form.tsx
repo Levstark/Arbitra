@@ -197,7 +197,7 @@ function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSub
             <Label htmlFor="m-title">Product title *</Label>
             <Input id="m-title" name="title" required minLength={5} placeholder="Full title as shown on Amazon" />
           </div>
-          <F id="price" label="Price (£) *" required inputMode="decimal" />
+          <F id="price" label="Price (£), if known" inputMode="decimal" />
           <F id="shipping" label="Delivery cost (£)" inputMode="decimal" placeholder="0 if free" />
           <F id="brand" label="Brand" />
           <F id="model" label="Model number" />

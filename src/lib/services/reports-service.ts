@@ -22,7 +22,7 @@ export interface AnalysisSummary {
   medianPrice: number | null;
   sales30: number | null;
   salesSource: string | null;
-  uniqueSellers: number;
+  uniqueSellers: number | null;
   estimatedProfit: number | null;
   estimatedMargin: number | null;
   dataConfidence: number;
@@ -45,6 +45,7 @@ async function latestAnalysesForUser(userId: string, limit = 200) {
       sales30: schema.productAnalysis.sales30d,
       salesSource: schema.productAnalysis.salesSource,
       uniqueSellers: schema.productAnalysis.uniqueSellers,
+      competitorCount: schema.productAnalysis.competitorCount,
       estimatedProfit: schema.productAnalysis.estimatedProfit,
       estimatedMargin: schema.productAnalysis.estimatedMargin,
       dataConfidence: schema.productAnalysis.dataConfidence,
@@ -61,6 +62,8 @@ async function latestAnalysesForUser(userId: string, limit = 200) {
   return rows.map(
     (r): AnalysisSummary => ({
       ...r,
+      uniqueSellers: r.competitorCount ? r.uniqueSellers : null,
+      competition: r.competitorCount ? r.competition : null,
       verdict: r.verdict as VerdictCode,
       calculatedAt: r.calculatedAt.toISOString(),
     }),
@@ -150,7 +153,7 @@ export interface CompetitorRow {
   productTitle: string;
   productOpportunity: number | null;
   productVerdict: VerdictCode;
-  productSellers: number;
+  productSellers: number | null;
   role: "competitor" | "similar";
   listingId: string;
   legacyItemId: string | null;

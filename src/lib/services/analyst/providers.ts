@@ -1,11 +1,12 @@
 import "server-only";
 import { env } from "@/lib/env";
+import { configuredOpenAI, openAIProvider } from "./openai";
 import { DETERMINISTIC_PROVIDER, NARRATIVE_SYSTEM_PROMPT, type AnalystLanguageProvider, type NarrativeInput } from "@/lib/analyst/provider";
 
 /**
  * Narrative providers for the analyst. Default: none (deterministic engine only — free, no
  * API keys). Optional: a LOCAL model through Ollama (free, runs on the user's own machine).
- * No paid provider is wired in. Any narrative is still validated against the grounded answer
+ * OpenAI is opt-in per user or via an explicit server setting. Any narrative is validated against the grounded answer
  * (`acceptNarrative`) before it is shown; otherwise it is discarded.
  */
 
@@ -46,8 +47,12 @@ export function ollamaProvider(url: string, model: string, fetchImpl: typeof fet
   };
 }
 
-export function getAnalystProvider(): AnalystLanguageProvider {
+export async function getAnalystProvider(userId?: string): Promise<AnalystLanguageProvider> {
   const e = env();
   if (e.ANALYST_LLM_PROVIDER === "ollama") return ollamaProvider(e.OLLAMA_URL, e.OLLAMA_MODEL);
+  try {
+    if (userId) return await configuredOpenAI(userId) ?? DETERMINISTIC_PROVIDER;
+    if (e.ANALYST_LLM_PROVIDER === "openai") return openAIProvider(e.OPENAI_API_KEY, e.OPENAI_MODEL);
+  } catch { /* Optional settings or provider failures never disable the local analyst. */ }
   return DETERMINISTIC_PROVIDER;
 }

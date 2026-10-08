@@ -21,7 +21,7 @@ export async function storedDiscovery(userId: string, dbIn?: Db): Promise<Discov
     const canRank = hasSales && d.profit.marginPct !== null && ["MEDIUM", "HIGH", "VERY_HIGH"].includes(d.intelConfidence.level);
     const sourceTimes = [result.product.source === "unavailable" ? null : result.product.checkedAt, d.evidence?.supplier?.observedAt, r?.observedAt, d.captures.latestAt].filter((t): t is string => Boolean(t)).sort();
     return { id: d.productId, title: d.title, href: d.href, category: d.category, currency: d.currency,
-      price: d.profit.supplierPrice, margin: d.profit.marginPct, sellers: d.market.uniqueSellers ?? d.evidence?.listings?.uniqueSellers ?? r?.sellerCount ?? null,
+      price: d.profit.supplierPrice, margin: d.profit.marginPct, sellers: d.market.uniqueSellers ?? d.evidence?.listings?.sellers ?? r?.sellerCount ?? null,
       soldPerDay: hasSales && r?.totalSold !== null && r?.totalSold !== undefined && r.periodDays && r.periodDays > 0 ? r.totalSold / r.periodDays : null,
       velocityBasis: r?.periodDays ? `Product Research query “${r.query}”, ${r.periodDays} days; not exact-product sales` : null,
       observedAt: sourceTimes.at(-1) ?? null, confidence: d.intelConfidence.level, opportunity: canRank ? d.opportunity.score : null,
@@ -30,7 +30,7 @@ export async function storedDiscovery(userId: string, dbIn?: Db): Promise<Discov
       note: canRank ? `${d.opportunity.summary} Margin is estimated from ${d.profit.salePriceBasis.replaceAll("_", " ")}.` : "RESEARCH REQUIRED — capture supplier facts and import legitimate sold-data evidence before ranking. Missing facts stay unavailable.",
     };
   });
-  const seed = (id: string, title: string, at: Date, provenance: string): DiscoveryItem => ({ id, title, href: "/inbox", category: null, currency: "GBP", price: null, margin: null, sellers: null, soldPerDay: null, velocityBasis: null, observedAt: at.toISOString(), confidence: "INSUFFICIENT_DATA", opportunity: null, risk: false, stock: null, seasons: [], provenance: [provenance], note: "RESEARCH REQUIRED — link this observation to a product in Data Inbox to combine evidence." });
+  const seed = (id: string, title: string, at: Date, provenance: string): DiscoveryItem => ({ id, title, href: "/data", category: null, currency: "GBP", price: null, margin: null, sellers: null, soldPerDay: null, velocityBasis: null, observedAt: at.toISOString(), confidence: "INSUFFICIENT_DATA", opportunity: null, risk: false, stock: null, seasons: [], provenance: [provenance], note: "RESEARCH REQUIRED — link this observation to a product in Data Inbox to combine evidence." });
   for (const r of research) items.push({ ...seed(r.id, r.query, r.observedAt, "EBAY_PRODUCT_RESEARCH"), currency: r.currency, sellers: r.sellerCount, soldPerDay: r.totalSold !== null && r.periodDays && r.periodDays > 0 ? r.totalSold / r.periodDays : null, velocityBasis: r.periodDays ? `Query-level imported sales over ${r.periodDays} days; not exact-product sales` : null });
   for (const r of listings) items.push({ ...seed(r.id, r.title ?? r.sku ?? r.itemId ?? "Imported listing", r.observedAt, "SELLER_HUB"), category: r.categoryName, note: "RESEARCH REQUIRED — your own listing snapshot. Link supplier cost and period-specific sales before evaluating margin or velocity." });
   for (const r of trends) items.push({ ...seed(r.id, r.keyword, r.observedAt, "GOOGLE_TRENDS"), note: `RESEARCH REQUIRED — ${r.direction} relative search interest. Search interest is not sales or purchase demand.` });

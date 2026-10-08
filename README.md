@@ -1,3 +1,22 @@
+# Phase 10 — real-evidence operation
+
+Continue this existing private ARBITRA project. Normal operation uses real captures, imports,
+manual facts and observations. Missing eBay, Amazon or OpenAI access never activates demo.
+Use `DATA_MODE=live` and `ALLOW_DEMO_DATA=false`; explicit fixtures are for isolated tests only.
+Keepa is not selected. Apply migrations with `npm run db:migrate` before running updated code.
+
+Bulk Listing Studio (`/studio/bulk`) saves per-user drafts and immutable revision history.
+Review source facts, condition, quantity, handling time and image permissions, then approve
+and export a portable CSV worksheet. It is **not an eBay upload template** and does not publish.
+Discover and Scanner show stored-evidence leads; live marketplace scans remain optional.
+A URL with no facts creates a research-required record, with unknown prices and sales.
+
+Settings offers optional server-side OpenAI summaries. Enable them explicitly to send the
+question and selected findings to OpenAI. They only select/reorder grounded statements;
+deterministic scores, evidence and verdicts remain authoritative. Failures fall back locally.
+See [HANDOFF.md](HANDOFF.md) for current verification and limitations; older sections below
+are historical implementation context, superseded by the Phase 10 architecture above.
+
 # Arbitra — product research for marketplace sellers
 
 Paste an Amazon product link. Arbitra:
@@ -10,7 +29,7 @@ Paste an Amazon product link. Arbitra:
 
 For the current project state and next steps, see **[HANDOFF.md](./HANDOFF.md)**.
 
-The last fully tested version is tagged `phase1-mvp-baseline` in Git (Phase 1 MVP, demo mode, before any live integrations).
+The current release is Phase 10 on `milestone/intelligence-hud-v2`; see HANDOFF.md for the verified release tag. Earlier phase tags preserve the project history.
 
 ## Quick start (no accounts or keys needed)
 
@@ -20,7 +39,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, create a local account, then go to **Analyse Product**. With no eBay keys the app shows clearly labelled **DEMO DATA** from fictional products and sellers. The database runs embedded in `./.data/pglite` and sets itself up automatically.
+Open http://localhost:3000, create a local account, then go to **Analyse Product**. Without eBay keys the app uses your own captured, imported and manually supplied evidence. A URL without facts is saved as research required. The database runs embedded in `./.data/pglite` and sets itself up automatically.
 
 ### Use real data
 
@@ -31,7 +50,7 @@ Open http://localhost:3000, create a local account, then go to **Analyse Product
      2. Set `EBAY_DELETION_VERIFICATION_TOKEN` (32–80 characters) and `EBAY_DELETION_ENDPOINT_URL=https://<your-domain>/api/ebay/account-deletion`.
      3. Enter the same URL and token in the eBay portal under **Alerts & Notifications**.
    - The endpoint answers eBay's challenge, verifies every notification's signature (ECDSA, eBay public key), and deletes that eBay user's data (seller row, listings, and their username inside saved analyses and scans). It's idempotent and logs no personal data.
-3. For Amazon product data, connect the **Amazon Creators API** (requires an Associates account with qualifying sales) or **Keepa** (paid). Without either, you type the Amazon details in yourself, and those values are labelled "User supplied". eBay data is still fetched automatically.
+3. For Amazon product data, connect the **Amazon Creators API** (requires an Associates account with qualifying sales) when available. Stored captures and imports are resolved first. Otherwise save the product reference and add facts manually; missing values remain unavailable. No marketplace API is required.
 
 ## What data is (and isn't) available legitimately
 
@@ -42,7 +61,7 @@ Open http://localhost:3000, create a local account, then go to **Analyse Product
 | Sold counts over time | **Our own observations** | Each scan records eBay's lifetime sold counter; repeat scans turn this into real sales per period |
 | Rough sales pace | Lifetime sold ÷ listing age | Shown as **Estimated**, low confidence, no trend |
 | Your own sold data | **CSV import** (Settings) | e.g. exports you're entitled to use |
-| Amazon product, price, identifiers | **Amazon Creators API** (PA-API 5's replacement) or **Keepa** (licensed) | Creators API doesn't provide ratings, reviews or Prime status, so those show "Data unavailable" |
+| Amazon product, price, identifiers | Stored supplier captures/imports, manual facts, optional **Amazon Creators API** | Creators API doesn't provide ratings, reviews or Prime status, so those show "Data unavailable" |
 | eBay fees | Your fee settings | Always shown as an **estimate** |
 
 The eBay Finding and Shopping APIs (`findCompletedItems`) were decommissioned on 4 Feb 2025. Arbitra doesn't scrape marketplaces. If no source provides a value, it shows **"Data unavailable"** rather than a guess.
@@ -59,7 +78,7 @@ The eBay Finding and Shopping APIs (`findCompletedItems`) were decommissioned on
 | `npm run db:generate` | Generate a migration after changing `src/lib/db/schema.ts` |
 | `npm run db:migrate` | Apply migrations (Postgres/Supabase via `DATABASE_URL`, otherwise local PGlite) |
 | `npm run inngest:dev` | Local Inngest dev server (when `JOB_RUNNER=inngest`) |
-| `BASE_URL=http://localhost:3000 node tests/e2e/ui-flow.mjs` | Browser end-to-end check (40 steps) against a running server. Needs Playwright installed; it isn't a project dependency. See HANDOFF §6 |
+| `BASE_URL=http://localhost:3000 node tests/e2e/ui-flow.mjs` | Browser end-to-end check (93 steps, isolated explicit fixture mode) against a running server. Needs Playwright installed; it isn't a project dependency. See HANDOFF §6 |
 | `PHASE=setup\|verify\|isolation node tests/e2e/supabase-persistence.mjs` | Supabase persistence + per-user isolation check (two test accounts, server restart between phases). See HANDOFF, session 5 |
 
 ## Configuration

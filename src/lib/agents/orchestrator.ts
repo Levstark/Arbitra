@@ -475,7 +475,7 @@ export async function withCoreNarrative(run: MultiAgentRunResult, provider: Anal
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const text = await Promise.race([
-      provider.narrate({ question: run.objective, headline: c.headline, statements, verdict: c.label, confidence: c.confidence.summary, unavailable: c.unavailable.map((s) => s.text) }),
+      provider.narrate({ evidence: run.evidence.slice(0, 50).map(({ id, source, provenance, observedAt, display }) => ({ id, source, provenance, observedAt, display })), question: run.objective, headline: c.headline, statements, verdict: c.label, confidence: c.confidence.summary, unavailable: c.unavailable.map((s) => s.text) }),
       new Promise<null>((r) => {
         timer = setTimeout(() => r(null), timeoutMs);
       }),

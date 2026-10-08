@@ -23,7 +23,7 @@ export function metricsFrom(result: AnalysisResult | null | undefined, at?: Date
   return {
     supplierPrice: result.profit.supplierPrice.value,
     medianPrice: result.competition.medianPrice,
-    competitors: result.competition.uniqueSellers,
+    competitors: result.listings.length ? result.competition.uniqueSellers : null,
     sales30: result.sales.windows[30].value,
     opportunity: result.opportunity,
     margin: result.profit.result?.marginPct ?? null,

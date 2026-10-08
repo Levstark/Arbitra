@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 
 const SORTS = {
   sold: { label: "Most sold", fn: (r: CompetitorRow) => r.sold30 ?? -1 },
-  competition: { label: "Least competition", fn: (r: CompetitorRow) => -r.productSellers },
+  competition: { label: "Least competition", fn: (r: CompetitorRow) => r.productSellers === null ? -Infinity : -r.productSellers },
   margin: { label: "Highest margin", fn: (r: CompetitorRow) => r.marginPct ?? -999 },
   opportunity: { label: "Highest opportunity", fn: (r: CompetitorRow) => r.productOpportunity ?? -1 },
   price: { label: "Lowest price", fn: (r: CompetitorRow) => -(r.price + (r.shipping ?? 0)) },

@@ -1085,3 +1085,17 @@ export const listingDrafts = pgTable("listing_drafts", {
   index("listing_drafts_user_updated_idx").on(t.userId, t.updatedAt),
   check("listing_drafts_status_check", sql`${t.status} in ('draft', 'approved')`),
 ]);
+
+/** Immutable snapshots written atomically with each successful draft revision. */
+export const listingDraftRevisions = pgTable("listing_draft_revisions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  draftId: uuid("draft_id").notNull().references(() => listingDrafts.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  revision: integer("revision").notNull(),
+  edit: jsonb("edit").notNull(),
+  status: text("status").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("draft_revisions_draft_revision_idx").on(t.draftId, t.revision),
+  index("draft_revisions_user_idx").on(t.userId),
+]);

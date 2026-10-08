@@ -7,7 +7,7 @@ import { NAV_GROUPS, isActive, type NavItem } from "./nav-items";
 
 export function Logo({ compact = false, mobile = false }: { compact?: boolean; mobile?: boolean }) {
   return (
-    <Link href="/dashboard" aria-label="ARBITRA — Command Center" className={cn("inline-flex shrink-0 items-center gap-3 rounded-md py-1", mobile ? "gap-2" : "px-2")}>
+    <Link href="/dashboard" aria-label={compact || mobile ? "ARBITRA" : undefined} className={cn("inline-flex shrink-0 items-center gap-3 rounded-md py-1", mobile ? "gap-2" : "px-2")}>
       <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden className="shrink-0 text-core">
         <circle cx="16" cy="16" r="14.5" fill="var(--background)" stroke="currentColor" strokeOpacity="0.7" strokeWidth="0.7" />
         <circle cx="16" cy="16" r="11.8" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="0.6" strokeDasharray="1 2" />
@@ -17,7 +17,7 @@ export function Logo({ compact = false, mobile = false }: { compact?: boolean; m
       {compact ? null : (
         <span className={cn("flex flex-col leading-none", mobile && "hidden min-[375px]:flex")}>
           <span className={cn("font-mono text-[13px] font-semibold tracking-[0.32em]", mobile && "text-[11px] tracking-[0.25em]")}>ARBITRA</span>
-          {mobile ? null : <span className="mt-1.5 font-mono text-[8px] tracking-[0.2em] text-subtle uppercase">commerce intelligence</span>}
+          {mobile ? null : <span aria-hidden="true" className="mt-1.5 font-mono text-[8px] tracking-[0.2em] text-subtle uppercase">commerce intelligence</span>}
         </span>
       )}
     </Link>

@@ -1,3 +1,4 @@
+import { demoEnvironment } from "@/lib/data-policy";
 import { requireUser } from "@/lib/auth/session";
 import { STALE_DAYS } from "@/lib/intelligence/evidence";
 import { getOwnBusiness, listImportedRecords, listImports, listProductOptions } from "@/lib/services/ingestion/import-service";
@@ -107,7 +108,7 @@ export default async function DataInboxPage({ searchParams }: { searchParams: Pr
       </Note>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         Provenance badges used across Arbitra:
-        <EvidenceBadges badges={["VERIFIED_OWN_SALES", "SELLER_HUB_REPORT", "EBAY_PRODUCT_RESEARCH", "SUPPLIER_OBSERVATION", "GOOGLE_TRENDS", "USER_SUPPLIED", "INFERRED", "DEMO_DATA"]} />
+        <EvidenceBadges badges={["VERIFIED_OWN_SALES", "SELLER_HUB_REPORT", "EBAY_PRODUCT_RESEARCH", "SUPPLIER_OBSERVATION", "GOOGLE_TRENDS", "USER_SUPPLIED", "INFERRED", ...(demoEnvironment() ? ["DEMO_DATA" as const] : [])]} />
       </div>
       <DataInboxTabs
         initial={initial}

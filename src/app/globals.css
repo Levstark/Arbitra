@@ -330,3 +330,11 @@
   --chart-grid: #182b3b;
   --chart-axis: #849eaf;
 }
+
+/* Primary phone controls remain easy to hit without shrinking the desktop console. */
+@media (max-width: 767px) {
+  [data-slot="button"], main input:not([type="checkbox"]):not([type="radio"]), main select {
+    min-height: 44px;
+  }
+  [data-slot="button"] { min-width: 44px; }
+}

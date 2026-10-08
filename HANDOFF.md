@@ -1,5 +1,46 @@
 # HANDOFF — Arbitra (product research app)
 
+## Current state — Phase 10, 9 October 2026
+
+**This section supersedes the historical session notes below. Continue the existing project; do not reset, re-scaffold, switch to an earlier checkpoint, or begin Phase 11.** Branch: `milestone/intelligence-hud-v2`; Phase 9 base: `80476fa`. All implementation is saved in this Mac repository. All locally controllable release checks below PASS. Completion tag: `phase10-intelligence-hud-v2`; resolve the exact release commit with `git rev-parse phase10-intelligence-hud-v2`. Optional external access limitations remain explicit below.
+
+### Current architecture
+
+- **HUD:** actual Next.js/React source, not a mockup. Dark navy/black surfaces, cyan primary/electric-blue secondary accents, semantic status colours, circular ARBITRA CORE evidence instruments, and desktop sidebar/command shell. Mobile has its own header, bottom navigation and safe-area spacing. Primary phone controls are at least 44px; analyst input clears the bottom navigation. Idle instruments do not simulate activity; motion follows real requests and respects reduced motion. Approved references remain in `Claude outputs/`.
+- **Real evidence is the default:** `DATA_MODE=live`, `ALLOW_DEMO_DATA=false`. Demo fixtures require both explicit demo mode and explicit permission. An old user demo preference cannot silently enable them. Normal reports, products, scans, seller data, watchlists, alerts, analyst conversations, agents and discovery exclude archived demo evidence. Missing APIs never activate a demo provider. Unknown prices, demand, competition and sellers remain null/UNAVAILABLE, not fabricated zeros.
+- **Analyse Product:** reuses owner-scoped supplier captures and imported evidence. A valid product URL without supported live access creates a research record with unknown facts and research gaps. A generic URL is a reference, not an automatic scraper. Official Amazon/eBay integrations are optional. Keepa is not selected by the normal provider registry; its legacy adapter remains for compatibility.
+- **Discover and Scanner:** Discover ranks the user's stored research and includes unlinked imports/captures. Filters preserve nulls; opportunities require legitimate sales evidence, cost data and sufficient confidence. Query-level Product Research sales are labelled as query evidence, never exact-product sales. Trends, social/news and company registration remain context only. Scanner retains batch analysis and exposes stored discovery; live seller/marketplace scans without eBay return empty results with an explicit availability warning.
+- **Listing Studio and Bulk Listing Studio:** `/studio/listing` links directly to `/studio/bulk`. Drafts persist in `listing_drafts`; immutable revisions persist in `listing_draft_revisions`. Supported fields include title, description, category, condition, item specifics, SKU, quantity, handling days, pricing/costs/shipping, notes and confirmed image rights. Source evidence/provenance stays separate from editable content. Optimistic revision checks prevent silent overwrite; saved edits revoke approval. Batch changes, explicit approvals, export, reopening, revision viewing and restoration are supported. Unverified claims/specifications, missing required fields and unlicensed images block approval. Unknown costs keep profit unavailable. CSV cells are escaped against formula injection.
+- **Export limitation:** CSV is a portable reviewed listing worksheet, not a certified eBay Seller Hub import template. No direct publishing or eBay Sell API integration is implemented. Users must review marketplace-specific fields and complete publishing themselves.
+- **AI Analyst and ARBITRA CORE:** deterministic tools use stored evidence with existing provenance, ownership, audit, scoring and verdict rules. They work without any LLM. Optional server-side OpenAI Responses integration chooses an extractive ordering of existing statements; displayed text comes only from those statements. It cannot invent metrics, alter scores/verdicts, call tools, or publish. Requests have a timeout and return to deterministic output on invalid JSON, missing access, authentication failure, throttling or downtime. Existing local Ollama support remains optional.
+- **OpenAI settings:** server-only `OPENAI_API_KEY`, optional `OPENAI_MODEL` (default `gpt-4o-mini`); normal `ANALYST_LLM_PROVIDER=none`. The user may enable OpenAI in Settings after the data-sharing/cost notice. An explicit server `ANALYST_LLM_PROVIDER=openai` override also enables it. The per-user enabled/status record is encrypted in `api_connections`; credentials are never returned to browsers. Settings shows only status/model/purpose/last success. Real configured-credential model check returned **HTTP 401** on 9 October; successful live inference is therefore not claimed. Mocked integration/failure tests pass and unconfigured-browser workflows use deterministic output.
+- **Supabase:** existing auth/RLS architecture is preserved. The missing `0011_listing_drafts` migration was repaired and applied, followed by `0012_draft_revision_history`. The database now has **13 applied migrations, 42 tables and 622 audited columns**. Schema, journal hashes, RLS, ownership policies and client grants pass `scripts/verify-database.mjs`. Draft/revision A/B ownership probes pass and are transactionally rolled back. Anonymous clients have no access; authenticated clients have owner SELECT only; writes go through authenticated server services. Server routes separately enforce owner identity.
+- **Error surfaces:** unexpected database errors are replaced by a safe message and incident identifier. Raw SQL, connection details and provider response bodies are not rendered in the UI.
+
+### Final verification record
+
+- Typecheck, lint and production build: PASS.
+- Unit/integration tests: **44 files, 712 tests PASS**. Removed the old assertion-free `zz-dbg` debug writer; added real-evidence, draft/history/isolation and OpenAI regressions. Demo-oriented legacy tests explicitly opt into fixtures; real-mode tests disable them.
+- Desktop Playwright: **93/93 PASS** on the final production build.
+- Mobile Playwright: **28/28 PASS** at 390x844 after the latest fixes.
+- Real-evidence browser workflow: **65/65 PASS**, with no browser errors. Covers missing-API analysis, stored imports, Discover, Scanner availability, Analyst, CORE, draft create/edit/save/reopen/approve/export, bulk edits, revision history, cross-user isolation, Settings and 24 normal pages. Layout/a11y checks cover 390x844, 393x852, 430x932, 1280x720, 1440x900 and 1728x1117; mobile draft edits persist.
+- Accessibility: **46 page audits, 0 blocking and 0 advisory violations**, plus keyboard skip-link/palette checks. Real-evidence suite adds **30 page/viewport audits with 0 serious/critical violations**, including Bulk Listing Studio. Automated checks are not a claim of exhaustive manual assistive-technology certification.
+- Supabase schema/RLS audit: PASS (42 tables, 622 columns, 13 migrations; no issues).
+- Secret scan: **PASS, 0 findings** across 1,719 source/build/log files and 850 historical Git blobs. Includes untracked release files, served client/server build output, configured-secret exact matching and credential-pattern scanning. `.env.local` is ignored; no unsafe public credential variables. Secret values were never printed.
+
+Browser verification runs against production builds using disposable local accounts/PGlite data, not the user's Supabase rows. Existing desktop/mobile fixture suites explicitly enable demo fixtures in a separate server; the real-evidence suite disables demo and all marketplace/LLM credentials. Screenshots and raw verification logs are under the Codex task's `work/phase10` directory; selected final evidence is copied to `outputs`. The existing user dev server on port 3000 is preserved. Verification servers use 3001/3002.
+
+### Limitations and external dependencies
+
+- No eBay, Amazon Creators or Keepa access is required for stored-evidence operation. Without official marketplace access, live listings/current stock/exact sales cannot be supplied automatically; import or capture legitimate evidence. No scraping fallback is introduced.
+- Configured OpenAI credential was rejected (401). A valid server-side credential/access is required for live OpenAI use; deterministic reasoning is unaffected.
+- URL-only records are research leads, not verified supplier facts. Prices and stock can become stale; query metrics are not item sales. Missing evidence must be collected before commercial decisions.
+- No deployment, direct marketplace publishing, new project or Phase 11 was performed. Historical live-provider and Supabase browser counts below are historical, not rerun claims for this release; current Supabase verification is the schema/RLS audit plus server-service regressions, while current full browser workflows use isolated local storage.
+
+---
+
+## Historical handoff (retained for continuity)
+
 Last updated 7 Oct 2026 (session 14, Phase 9 External Intelligence Connectors). **Don't restart, redesign or re-scaffold this project.** Carry on from here.
 
 ### Session 14 — Phase 9: External Intelligence Connectors (DONE, branch `milestone/external-intelligence-connectors`, tag `phase9-external-intelligence`)

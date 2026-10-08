@@ -65,7 +65,9 @@ const schema = z.object({
   ANTHROPIC_MODEL: z.string().default("claude-sonnet-5-5"),
   // AI Analyst narrative provider (optional; the analyst is complete without one).
   // "none" = deterministic engine only. "ollama" = a free local model on this machine.
-  ANALYST_LLM_PROVIDER: z.enum(["none", "ollama"]).default("none"),
+  ANALYST_LLM_PROVIDER: z.enum(["none", "ollama", "openai"]).default("none"),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
   OLLAMA_URL: z.string().default("http://127.0.0.1:11434"),
   OLLAMA_MODEL: z.string().default("llama3.1"),
 

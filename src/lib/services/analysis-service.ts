@@ -139,7 +139,7 @@ export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts
   const stored = providers.mode === "live" ? await storedProductAsSource(db, ctx.userId, parsed.marketplace, parsed.asin, parsed.canonicalUrl) : null;
   // Generic supplier links are resolved only from captures/imports/manual entry, never fetched.
   const sourceProviders = parsed.amazon ? providers : { ...providers, source: { info: { id: "manual", label: "Manual", source: "user" as const, configured: true }, getProduct: async () => { throw new Error("Capture required"); } } };
-  const product = stored && !input.manual && (!parsed.amazon || providers.source.info.id === "manual")
+  const product = stored && stored.source !== "unavailable" && !input.manual
     ? stored : await fetchSourceProduct(db, ctx, sourceProviders, parsed.asin, parsed.marketplace, parsed.canonicalUrl, input.manual);
   if (!parsed.amazon && !stored) { product.sourceMarketplace = "SUPPLIER_URL"; product.asin = null; }
   if (product.source === "unavailable") warnings.push("NO DATA YET. This link is saved for research. Capture the public product page, import supplier data, or enter facts manually. Demand and prices remain unavailable.");

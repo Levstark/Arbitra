@@ -41,6 +41,7 @@ export default async function ListingStudioPage({ searchParams }: { searchParams
           <SubjectBar products={products} value={ctx?.productId ?? null} />
           {ctx ? (
             <>
+              <Button asChild variant="outline"><Link href={`/studio/bulk?product=${ctx.productId}`}>Prepare in Bulk Listing Studio</Link></Button>
               <DemoNotice show={ctx.isDemo} />
               <Note>Generated only from your product data — no specifications are invented and no competitor text is copied. Competitor titles are used only to see which individual words buyers commonly see.</Note>
               <Panel label="Listing workspace" title={ctx.title} icon={PenLine} tone="core">

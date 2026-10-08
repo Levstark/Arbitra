@@ -78,7 +78,7 @@ export async function runMultiAgent(
   emit({ type: "plan", at: Date.now(), intent: plan.intent, kind: route.kind, tools: route.tools, candidates: route.candidates.map((c) => ({ role: c.role, wave: c.wave, required: c.required })), skipped: route.skipped });
   const data = await gatherAnalystData(ctx, { ...plan, tools: route.tools }, catalog);
   emit({ type: "evidence", at: Date.now(), tools: data.toolRuns });
-  const result = await orchestrate({ objective: input.objective, plan, data, registry, options: { clock: () => Date.now(), ...opts.runner, onEvent: opts.onEvent }, provider: opts.provider ?? getAnalystProvider() });
+  const result = await orchestrate({ objective: input.objective, plan, data, registry, options: { clock: () => Date.now(), ...opts.runner, onEvent: opts.onEvent }, provider: opts.provider ?? await getAnalystProvider(userId) });
   if (opts.persist === false) {
     emit({ type: "done", at: Date.now(), runId: null, result });
     return { runId: null, result };

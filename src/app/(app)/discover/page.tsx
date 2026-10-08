@@ -12,6 +12,7 @@ import { StatusDot } from "@/components/system/status";
 import { Badge } from "@/components/ui/badge";
 import { StoredDiscovery } from "@/components/discover/stored-discovery";
 import { storedDiscovery } from "@/lib/services/intelligence/discovery-service";
+import { resolveEbayCredentials } from "@/lib/providers/registry";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Discover" };
@@ -25,7 +26,7 @@ export default async function DiscoverPage() {
   try {
     const p = providersFor(ctx);
     categories = (await p.marketplace.listCategories?.()) ?? [];
-  } catch (err) {
+  } catch {
     categoryError = "Categories are temporarily unavailable";
   }
   const scans = (await listScans(user.id)).filter((s) => s.type === "discover").slice(0, 10);
@@ -33,8 +34,8 @@ export default async function DiscoverPage() {
     <div className="space-y-4">
       <PageHeader eyebrow="Intelligence · Discover" title="Discover" description="Find the next product to research from your own evidence." />
       <StoredDiscovery items={await storedDiscovery(user.id)} />
-      <details className="surface-panel rounded-lg p-4"><summary className="min-h-11 cursor-pointer py-3 text-sm text-core">Optional marketplace search</summary>
-      {providersFor(ctx).mode !== "demo" ? <p className="mb-4 text-xs text-muted-foreground">Official eBay API: {ctx.credentials.ebayClientId && ctx.credentials.ebayClientSecret ? "CONFIGURED" : "NOT CONFIGURED"}. Saved evidence above remains available.</p> : null}
+      <details open={providersFor(ctx).mode === "demo"} className="surface-panel rounded-lg p-4"><summary className="min-h-11 cursor-pointer py-3 text-sm text-core">Optional marketplace search</summary>
+      {providersFor(ctx).mode !== "demo" ? <p className="mb-4 text-xs text-muted-foreground">Official eBay API: {resolveEbayCredentials(ctx.connections) ? "CONFIGURED" : "NOT CONFIGURED"}. Saved evidence above remains available.</p> : null}
       {categoryError ? <Note className="border-warn/30 text-warn">{categoryError} — you can still search by keyword.</Note> : null}
       <DiscoverForm
         categories={categories}

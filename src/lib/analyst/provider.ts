@@ -24,6 +24,7 @@ export interface AnalystLanguageProvider {
 }
 
 export interface NarrativeInput {
+  evidence?: Array<{ id: string; source: string; provenance: string; observedAt: string | null; display: string }>;
   question: string;
   headline: string;
   /** The grounded statements the narrative may use — nothing else. */
@@ -50,6 +51,7 @@ export const NARRATIVE_SYSTEM_PROMPT = [
 
 export function narrativeInput(a: AnalystAnswer): NarrativeInput {
   return {
+    evidence: a.evidence.slice(0, 50).map(({ id, source, provenance, observedAt, display }) => ({ id, source, provenance, observedAt, display })),
     question: a.question,
     headline: a.headline,
     statements: [...(a.verdict?.reasons ?? []), ...a.why, ...a.risks, ...a.opportunity, ...a.next].map((s) => s.text).slice(0, 30),

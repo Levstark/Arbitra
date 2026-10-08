@@ -5,6 +5,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { DataSources } from "@/components/settings/data-sources";
 import { ExternalIntelligenceSettings } from "@/components/settings/external-intelligence";
 import { ResearchSettingsForm } from "@/components/settings/research-settings-form";
+import { OpenAIReasoning } from "@/components/settings/openai-reasoning";
+import { openAIStatus } from "@/lib/services/analyst/openai";
 import { CsvImport } from "@/components/settings/csv-import";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +38,7 @@ export default async function SettingsPage() {
       </nav>
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
       <ExternalIntelligenceSettings initial={external} nowIso={new Date().toISOString()} />
+      <OpenAIReasoning initial={await openAIStatus(user.id)} />
       <ResearchSettingsForm initial={data.settings} />
       <CsvImport />
     </div>

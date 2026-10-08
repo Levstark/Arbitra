@@ -190,6 +190,7 @@ export function scoreDemand(sales: SalesSummary, settings: ResearchSettings): Sc
 // ---------------------------------------------------------------------------
 
 export function scoreCompetition(m: CompetitionMetrics, sales30: number | null): ScoreResult {
+  if (!m.matchedListings) return { score: null, factors: [{ label: "Competition", value: "UNAVAILABLE — no matched marketplace evidence", impact: "neutral" }] };
   const factors: Factor[] = [];
   const parts: Array<{ w: number; v: number }> = [];
 

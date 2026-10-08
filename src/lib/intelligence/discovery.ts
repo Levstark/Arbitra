@@ -21,7 +21,7 @@ export function filterDiscovery(items: DiscoveryItem[], filters: DiscoveryFilter
     && minimum(i.price, filters.minPrice) && maximum(i.price, filters.maxPrice) && minimum(i.margin, filters.minMargin)
     && maximum(i.sellers, filters.maxSellers) && minimum(i.soldPerDay, filters.minVelocity)
     && maximum(i.observedAt ? Math.max(0, (now - Date.parse(i.observedAt)) / 86400000) : null, filters.maxAgeDays)
-    && (!filters.confidence || CONFIDENCE_ORDER[i.confidence] >= CONFIDENCE_ORDER[filters.confidence])
+    && (!filters.confidence || CONFIDENCE_ORDER.indexOf(i.confidence) >= CONFIDENCE_ORDER.indexOf(filters.confidence))
     && (!filters.category || i.category === filters.category) && (!filters.season || i.seasons.includes(filters.season))
     && (!filters.risk || (filters.risk === "flagged" ? i.risk : !i.risk))
     && (!filters.stock || (filters.stock === "unknown" ? !i.stock || i.stock === "unknown" : i.stock === filters.stock)))

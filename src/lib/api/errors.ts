@@ -105,6 +105,7 @@ export function toAppError(err: unknown): AppError {
   // Postgres "invalid input syntax" (e.g. a malformed uuid in a URL) means the item can't exist.
   const pgCode = (err as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (err as { cause?: { code?: unknown } } | null)?.cause?.code;
   if (pgCode === "22P02") return new AppError("NOT_FOUND", "Not found.");
-  console.error(JSON.stringify({ event: "request-failed", code: typeof pgCode === "string" ? pgCode : "INTERNAL" }));
-  return new AppError("INTERNAL", "The request could not be completed. Your saved evidence is unchanged. Please try again.");
+  const reference = crypto.randomUUID();
+  console.error(JSON.stringify({ reference, event: "request-failed", code: typeof pgCode === "string" ? pgCode : "INTERNAL" }));
+  return new AppError("INTERNAL", `The request could not be completed. Please try again. Reference: ${reference}`, { reference });
 }

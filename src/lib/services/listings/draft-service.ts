@@ -10,7 +10,7 @@ import { researchReference } from "@/lib/domain/research-reference";
 import { realEvidence, demoEnvironment } from "@/lib/data-policy";
 import { assessDraft, createDraft, draftEditSchema, draftCsv, type DraftSource, type ListingDraftRecord } from "@/lib/listings/drafts";
 
-const view = (r: typeof schema.listingDrafts.$inferSelect): ListingDraftRecord => ({ id: r.id, source: r.source as DraftSource, edit: r.edit as ListingDraftRecord["edit"], status: r.status as ListingDraftRecord["status"], revision: r.revision, updatedAt: r.updatedAt.toISOString() });
+const view = (r: typeof schema.listingDrafts.$inferSelect): ListingDraftRecord => ({ id: r.id, source: r.source as DraftSource, edit: draftEditSchema.parse(r.edit), status: r.status as ListingDraftRecord["status"], revision: r.revision, updatedAt: r.updatedAt.toISOString() });
 
 export async function listDrafts(userId: string, dbIn?: Db) {
   const db = dbIn ?? await getDb();
@@ -48,8 +48,11 @@ export async function addDrafts(userId: string, input: unknown, dbIn?: Db) {
       provenance: "unavailable", observedAt: null, facts: { title: "", brand: null, model: null, mpn: null, gtin: null, category: null, colour: null, size: null, material: null, specs: {}, features: [], source: "unavailable" },
       supplierPrice: null, supplierShipping: null, stock: null, currency: settings.currency, market: null, imageUrl: null, isDemo: false };
   });
-  const rows = await db.insert(schema.listingDrafts).values(sources.map((source) => ({ userId, source, edit: createDraft(source) }))).returning();
-  return rows.map(view);
+  return db.transaction(async (tx) => {
+    const rows = await tx.insert(schema.listingDrafts).values(sources.map((source) => ({ userId, source, edit: createDraft(source) }))).returning();
+    await tx.insert(schema.listingDraftRevisions).values(rows.map((r) => ({ draftId: r.id, userId, revision: r.revision, edit: r.edit, status: r.status })));
+    return rows.map(view);
+  });
 }
 
 export async function updateDraft(userId: string, input: unknown, dbIn?: Db) {
@@ -61,9 +64,13 @@ export async function updateDraft(userId: string, input: unknown, dbIn?: Db) {
   const settings = await loadUserSettings(db, userId);
   const assessment = assessDraft(source, edit, settings.fees);
   if (approve && assessment.blocks.length) throw new AppError("VALIDATION", assessment.blocks.join(" "));
-  const [saved] = await db.update(schema.listingDrafts).set({ edit, status: approve ? "approved" : "draft", revision: revision + 1, updatedAt: new Date() }).where(and(eq(schema.listingDrafts.id, id), eq(schema.listingDrafts.userId, userId), eq(schema.listingDrafts.revision, revision))).returning();
-  if (!saved) throw new AppError("CONFLICT", "This draft changed in another tab. Reload before saving.");
-  return view(saved);
+  return db.transaction(async (tx) => {
+    const [saved] = await tx.update(schema.listingDrafts).set({ edit, status: approve ? "approved" : "draft", revision: revision + 1, updatedAt: new Date() }).where(and(eq(schema.listingDrafts.id, id), eq(schema.listingDrafts.userId, userId), eq(schema.listingDrafts.revision, revision))).returning();
+    if (!saved) throw new AppError("CONFLICT", "This draft changed in another tab. Reload before saving.");
+    // Preserve an older draft's initial snapshot as well as every new revision.
+    await tx.insert(schema.listingDraftRevisions).values([{ draftId: id, userId, revision: row.revision, edit: row.edit, status: row.status, createdAt: row.updatedAt }, { draftId: id, userId, revision: saved.revision, edit, status: saved.status }]).onConflictDoNothing();
+    return view(saved);
+  });
 }
 
 export async function removeDrafts(userId: string, raw: unknown, dbIn?: Db) {
@@ -82,4 +89,13 @@ export async function exportDrafts(userId: string, raw: unknown, dbIn?: Db) {
   const settings = await loadUserSettings(db, userId);
   if (rows.some((r) => r.status !== "approved" || assessDraft(r.source, r.edit, settings.fees).blocks.length)) throw new AppError("VALIDATION", "Review and approve every selected draft before export.");
   return { csv: draftCsv(rows, settings.fees), count: rows.length };
+}
+
+export async function draftHistory(userId: string, id: string, dbIn?: Db) {
+  z.uuid().parse(id);
+  const db = dbIn ?? await getDb();
+  const [draft] = await db.select().from(schema.listingDrafts).where(and(eq(schema.listingDrafts.id, id), eq(schema.listingDrafts.userId, userId))).limit(1);
+  if (!draft || (!demoEnvironment() && (draft.source as DraftSource).isDemo)) throw new AppError("NOT_FOUND", "Draft not found.");
+  const history = await db.select().from(schema.listingDraftRevisions).where(and(eq(schema.listingDraftRevisions.draftId, id), eq(schema.listingDraftRevisions.userId, userId))).orderBy(desc(schema.listingDraftRevisions.revision));
+  return history.map((r) => ({ revision: r.revision, edit: draftEditSchema.parse(r.edit), status: r.status, savedAt: r.createdAt.toISOString() }));
 }

@@ -126,7 +126,7 @@ export function AnalystWorkspace({ conversations, conversationId: initialId, tur
         <div ref={bottom} />
 
         <form
-          className="sticky bottom-20 z-10 space-y-2 rounded-lg border border-border-strong/60 bg-popover/95 p-3 shadow-xl shadow-black/40 backdrop-blur lg:bottom-3"
+          className="sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 space-y-2 rounded-lg border border-border-strong/60 bg-popover/95 p-3 shadow-xl shadow-black/40 backdrop-blur lg:bottom-3"
           onSubmit={(e) => {
             e.preventDefault();
             void ask(text);

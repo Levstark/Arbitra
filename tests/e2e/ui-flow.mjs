@@ -105,7 +105,7 @@ await step("short link explains itself", async () => {
 });
 
 await step("unsupported marketplace error", async () => {
-  await page.fill("#amazon-url", "https://www.ebay.co.uk/itm/123456789012");
+  await page.fill("#amazon-url", "https://www.amazon.ae/dp/B0ZZZZZZZZ");
   await submitAnalyse();
   await page.locator("[role=alert]").first().waitFor({ timeout: 15000 });
   await shot("analyse-error");
