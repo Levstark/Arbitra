@@ -132,13 +132,13 @@ describe("live mode never silently falls back to demo data", () => {
     expect(r.decideMode({}).mode).toBe("live");
   });
 
-  it("DATA_MODE=live without credentials is an error, not demo data", async () => {
+  it("DATA_MODE=live without credentials remains live", async () => {
     const r = await registry({ EBAY_CLIENT_ID: undefined, EBAY_CLIENT_SECRET: undefined, DATA_MODE: "live", ALLOW_DEMO_DATA: "true" });
-    expect(() => r.decideMode({})).toThrow(/eBay API credentials are not configured/);
+    expect(r.decideMode({}).mode).toBe("live");
   });
 
-  it("demo only happens when no credentials exist and demo is allowed — and says so", async () => {
+  it("auto never activates demo even when fixtures are allowed", async () => {
     const r = await registry({ EBAY_CLIENT_ID: undefined, EBAY_CLIENT_SECRET: undefined, DATA_MODE: "auto", ALLOW_DEMO_DATA: "true" });
-    expect(r.decideMode({})).toEqual({ mode: "demo", reason: expect.stringMatching(/demo/i) });
+    expect(r.decideMode({}).mode).toBe("live");
   });
 });

@@ -1,4 +1,5 @@
 import "server-only";
+import { realNarrative } from "@/lib/data-policy";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import { isUuid } from "@/lib/validation/ids";
@@ -72,7 +73,7 @@ function summaryOf(r: typeof schema.agentRuns.$inferSelect): RunSummary {
 
 export async function getOwnedRun(db: Db, userId: string, id: string) {
   if (!isUuid(id)) return null;
-  const [row] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.id, id), eq(schema.agentRuns.userId, userId))).limit(1);
+  const [row] = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.id, id), and(eq(schema.agentRuns.userId, userId), realNarrative(schema.agentRuns.result)))).limit(1);
   return row ?? null;
 }
 
@@ -138,7 +139,7 @@ export async function saveRun(db: Db, userId: string, opts: { result: MultiAgent
 
 export async function listRuns(userId: string, dbIn?: Db, limit = 50): Promise<RunSummary[]> {
   const db = dbIn ?? (await getDb());
-  const rows = await db.select().from(schema.agentRuns).where(eq(schema.agentRuns.userId, userId)).orderBy(desc(schema.agentRuns.createdAt)).limit(Math.min(200, limit));
+  const rows = await db.select().from(schema.agentRuns).where(and(eq(schema.agentRuns.userId, userId), realNarrative(schema.agentRuns.result))).orderBy(desc(schema.agentRuns.createdAt)).limit(Math.min(200, limit));
   return rows.map(summaryOf);
 }
 
@@ -159,7 +160,7 @@ export async function getRun(userId: string, id: string, dbIn?: Db): Promise<{ r
 export async function deleteRun(userId: string, id: string, dbIn?: Db): Promise<boolean> {
   const db = dbIn ?? (await getDb());
   if (!isUuid(id)) return false;
-  const out = await db.delete(schema.agentRuns).where(and(eq(schema.agentRuns.id, id), eq(schema.agentRuns.userId, userId))).returning({ id: schema.agentRuns.id });
+  const out = await db.delete(schema.agentRuns).where(and(eq(schema.agentRuns.id, id), and(eq(schema.agentRuns.userId, userId), realNarrative(schema.agentRuns.result)))).returning({ id: schema.agentRuns.id });
   return out.length > 0;
 }
 
@@ -168,7 +169,7 @@ export async function recentRunTurns(db: Db, userId: string, now: Date, days = 1
   const rows = await db
     .select({ createdAt: schema.agentRuns.createdAt, intent: schema.agentRuns.intent, productIds: schema.agentRuns.productIds, sellerKeys: schema.agentRuns.sellerKeys, verdict: schema.agentRuns.verdict })
     .from(schema.agentRuns)
-    .where(and(eq(schema.agentRuns.userId, userId), gte(schema.agentRuns.createdAt, new Date(now.getTime() - days * 86_400_000))))
+    .where(and(and(eq(schema.agentRuns.userId, userId), realNarrative(schema.agentRuns.result)), gte(schema.agentRuns.createdAt, new Date(now.getTime() - days * 86_400_000))))
     .orderBy(desc(schema.agentRuns.createdAt))
     .limit(100);
   return rows.map((r) => ({ at: r.createdAt.toISOString(), intent: r.intent, productIds: strings(r.productIds), sellerKeys: strings(r.sellerKeys), verdict: r.verdict })).reverse();

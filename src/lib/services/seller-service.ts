@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { CompositeSalesProvider } from "@/lib/providers/salesProvider";
@@ -96,7 +97,7 @@ export async function analyseSeller(userId: string, input: { seller: string; key
       .from(schema.productListingMatches)
       .innerJoin(schema.marketplaceListings, eq(schema.productListingMatches.listingUuid, schema.marketplaceListings.id))
       .innerJoin(schema.products, eq(schema.productListingMatches.productId, schema.products.id))
-      .where(and(eq(schema.products.userId, userId), inArray(schema.marketplaceListings.listingId, ids.slice(0, 500))));
+      .where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.marketplaceListings.listingId, ids.slice(0, 500))));
     researched = new Set(m.map((x) => x.productId)).size;
   }
   const categories = new Map<string, number>();

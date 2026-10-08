@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { AppError } from "@/lib/api/errors";
@@ -151,7 +152,7 @@ async function loadProductRefs(db: Db, userId: string): Promise<ProductRef[]> {
   return db
     .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
     .from(schema.products)
-    .where(eq(schema.products.userId, userId))
+    .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.products.updatedAt))
     .limit(2000);
 }
@@ -531,7 +532,7 @@ export async function listProductOptions(userId: string, db?: Db): Promise<Array
   return d
     .select({ id: schema.products.id, title: schema.products.title, isDemo: schema.products.isDemo })
     .from(schema.products)
-    .where(eq(schema.products.userId, userId))
+    .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.products.updatedAt))
     .limit(300);
 }

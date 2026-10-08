@@ -1,4 +1,5 @@
 import "server-only";
+import { demoEnvironment } from "@/lib/data-policy";
 import { and, asc, desc, eq, gte, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import { isUuid } from "@/lib/validation/ids";
@@ -61,15 +62,19 @@ function messageView(r: typeof schema.analystMessages.$inferSelect): StoredMessa
   };
 }
 
+function realConversation() {
+  return demoEnvironment() ? undefined : sql`NOT EXISTS (SELECT 1 FROM ${schema.analystMessages} m WHERE m.conversation_id = ${schema.analystConversations.id} AND m.answer->>'demo' IN ('all', 'some'))`;
+}
+
 export async function getOwnedConversation(db: Db, userId: string, id: string) {
   if (!isUuid(id)) return null;
-  const [row] = await db.select().from(schema.analystConversations).where(and(eq(schema.analystConversations.id, id), eq(schema.analystConversations.userId, userId))).limit(1);
+  const [row] = await db.select().from(schema.analystConversations).where(and(eq(schema.analystConversations.id, id), and(eq(schema.analystConversations.userId, userId), realConversation()))).limit(1);
   return row ?? null;
 }
 
 export async function listConversations(userId: string, dbIn?: Db, limit = 50): Promise<ConversationSummary[]> {
   const db = dbIn ?? (await getDb());
-  const rows = await db.select().from(schema.analystConversations).where(eq(schema.analystConversations.userId, userId)).orderBy(desc(schema.analystConversations.updatedAt)).limit(Math.min(200, limit));
+  const rows = await db.select().from(schema.analystConversations).where(and(eq(schema.analystConversations.userId, userId), realConversation())).orderBy(desc(schema.analystConversations.updatedAt)).limit(Math.min(200, limit));
   return rows.map(summary);
 }
 
@@ -84,7 +89,7 @@ export async function getConversation(userId: string, id: string, dbIn?: Db): Pr
 export async function deleteConversation(userId: string, id: string, dbIn?: Db): Promise<boolean> {
   const db = dbIn ?? (await getDb());
   if (!isUuid(id)) return false;
-  const out = await db.delete(schema.analystConversations).where(and(eq(schema.analystConversations.id, id), eq(schema.analystConversations.userId, userId))).returning({ id: schema.analystConversations.id });
+  const out = await db.delete(schema.analystConversations).where(and(eq(schema.analystConversations.id, id), and(eq(schema.analystConversations.userId, userId), realConversation()))).returning({ id: schema.analystConversations.id });
   return out.length > 0;
 }
 
@@ -101,7 +106,7 @@ export async function conversationTurns(db: Db, userId: string, conversationId: 
   const rows = await db
     .select({ createdAt: schema.analystMessages.createdAt, intent: schema.analystMessages.intent, productIds: schema.analystMessages.productIds, sellerKeys: schema.analystMessages.sellerKeys, verdict: schema.analystMessages.verdict })
     .from(schema.analystMessages)
-    .where(and(eq(schema.analystMessages.conversationId, conversationId), eq(schema.analystMessages.userId, userId), eq(schema.analystMessages.role, "analyst")))
+    .where(and(eq(schema.analystMessages.conversationId, conversationId), eq(schema.analystMessages.userId, userId), and(eq(schema.analystMessages.role, "analyst"), demoEnvironment() ? undefined : sql`COALESCE(${schema.analystMessages.answer}->>'demo', 'none') = 'none'`)))
     .orderBy(asc(schema.analystMessages.createdAt))
     .limit(200);
   return rows.map(turnOf);
@@ -112,7 +117,7 @@ export async function recentTurns(db: Db, userId: string, now: Date, days = 14):
   const rows = await db
     .select({ createdAt: schema.analystMessages.createdAt, intent: schema.analystMessages.intent, productIds: schema.analystMessages.productIds, sellerKeys: schema.analystMessages.sellerKeys, verdict: schema.analystMessages.verdict })
     .from(schema.analystMessages)
-    .where(and(eq(schema.analystMessages.userId, userId), eq(schema.analystMessages.role, "analyst"), gte(schema.analystMessages.createdAt, new Date(now.getTime() - days * 86_400_000))))
+    .where(and(eq(schema.analystMessages.userId, userId), and(eq(schema.analystMessages.role, "analyst"), demoEnvironment() ? undefined : sql`COALESCE(${schema.analystMessages.answer}->>'demo', 'none') = 'none'`), gte(schema.analystMessages.createdAt, new Date(now.getTime() - days * 86_400_000))))
     .orderBy(desc(schema.analystMessages.createdAt))
     .limit(200);
   return rows.map(turnOf).reverse();
@@ -155,7 +160,7 @@ export async function saveExchange(db: Db, userId: string, opts: { conversationI
     await tx
       .update(schema.analystConversations)
       .set({ updatedAt: opts.now, messageCount: sql`${schema.analystConversations.messageCount} + 2` })
-      .where(and(eq(schema.analystConversations.id, conversationId), eq(schema.analystConversations.userId, userId)));
+      .where(and(eq(schema.analystConversations.id, conversationId), and(eq(schema.analystConversations.userId, userId), realConversation())));
     return { conversationId, userMessageId: u.id, analystMessageId: m.id };
   });
 }

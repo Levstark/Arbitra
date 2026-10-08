@@ -14,7 +14,7 @@ import { DemoBanner } from "./demo-banner";
 import { Logo, NavLinks } from "./sidebar";
 
 const MODE = {
-  live: { label: "Live data", tone: "good", cls: "border-good/35 text-good" },
+  live: { label: "Real evidence", tone: "good", cls: "border-good/35 text-good" },
   demo: { label: "Demo data", tone: "warn", cls: "border-warn/40 text-warn" },
   unavailable: { label: "No source", tone: "bad", cls: "border-bad/40 text-bad" },
 } as const;

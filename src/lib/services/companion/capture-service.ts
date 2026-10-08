@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
 import { getDb, schema, type Db } from "@/lib/db/client";
@@ -60,7 +61,7 @@ async function loadProducts(db: Db, userId: string): Promise<ProductRef[]> {
   return db
     .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
     .from(schema.products)
-    .where(eq(schema.products.userId, userId))
+    .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.products.updatedAt))
     .limit(2000);
 }
@@ -193,7 +194,7 @@ function opportunityOf(intel: OpportunityIntelligence | null | undefined): Captu
 }
 
 async function outcomeForRow(db: Db, userId: string, row: typeof schema.companionCaptures.$inferSelect, extra: Partial<CaptureOutcome> = {}): Promise<CaptureOutcome> {
-  const [p] = row.productId ? await db.select({ id: schema.products.id, title: schema.products.title, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, row.productId), eq(schema.products.userId, userId))).limit(1) : [];
+  const [p] = row.productId ? await db.select({ id: schema.products.id, title: schema.products.title, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, row.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1) : [];
   return {
     captureRowId: row.id,
     captureId: row.captureId,
@@ -288,7 +289,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     const [row] = await d
       .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
       .from(schema.products)
-      .where(and(eq(schema.products.userId, userId), eq(schema.products.sourceMarketplace, sp.sourceMarketplace), eq(schema.products.sourceProductId, sp.sourceProductId)))
+      .where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), eq(schema.products.sourceMarketplace, sp.sourceMarketplace), eq(schema.products.sourceProductId, sp.sourceProductId)))
       .limit(1);
     target = row ?? null;
     created = Boolean(row) && !products.some((p) => p.id === row.id);
@@ -477,6 +478,6 @@ export async function getCaptureComparison(userId: string, captureRowId: string,
   if (!row) return null;
   const sameKey = row.productId ? eq(schema.companionCaptures.productId, row.productId) : eq(schema.companionCaptures.sourceUrl, row.sourceUrl);
   const others = await d.select().from(schema.companionCaptures).where(and(eq(schema.companionCaptures.userId, userId), sameKey)).orderBy(desc(schema.companionCaptures.capturedAt)).limit(30);
-  const [p] = row.productId ? await d.select({ id: schema.products.id, title: schema.products.title, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, row.productId), eq(schema.products.userId, userId))).limit(1) : [];
+  const [p] = row.productId ? await d.select({ id: schema.products.id, title: schema.products.title, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, row.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1) : [];
   return { capture: rowView(row), earlier: others.filter((o) => o.id !== row.id).map(rowView), product: p ?? null };
 }

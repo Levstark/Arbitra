@@ -42,16 +42,8 @@ export function summarizeEbayHealth(h: EbayHealth): HealthSummary {
   }
 }
 
-/**
- * Resolves which concrete providers serve a request.
- *
- *   live  — eBay credentials available (env or the user's encrypted connection).
- *           Amazon data from Creators API → Keepa → manual entry.
- *   demo  — no eBay credentials and demo data is allowed (development), or the
- *           user switched demo mode on. Everything is tagged `demo`.
- *
- * Demo and live data are never mixed in one analysis.
- */
+/** Real evidence is the default. Fixtures require an explicit server test/demo environment.
+ * Missing credentials never switch modes and never disable imported or captured evidence. */
 
 export interface UserConnections {
   ebay?: Partial<EbayCredentials> | null;
@@ -111,7 +103,6 @@ export function decideMode(
       : "Live mode. eBay is not configured; using imported, captured, observed, or other available real data sources.",
   };
 }
-  
 
 
 export function resolveProviders(opts: ResolveOptions): ProviderSet {
@@ -128,7 +119,8 @@ export function resolveProviders(opts: ResolveOptions): ProviderSet {
     };
   }
   const e = env();
-  const ebay = resolveEbayCredentials(opts.connections)!;
+  const ebay = resolveEbayCredentials(opts.connections);
+  if (!ebay) warnings.push("eBay API: NOT CONFIGURED. Import Product Research, capture public listings, or use stored evidence.");
   const sales: SalesDataProvider[] = [];
   const insights = createEbayInsightsProvider({ credentials: ebay, marketplace: opts.marketplace, enabled: e.EBAY_MARKETPLACE_INSIGHTS_ENABLED });
   if (insights) sales.push(insights);
@@ -137,7 +129,7 @@ export function resolveProviders(opts: ResolveOptions): ProviderSet {
   sales.push(new LifetimeAverageSalesProvider());
   return {
     mode,
-    source: createAmazonProvider({ mode: "live", creators: resolveCreators(opts.connections), keepaApiKey: null, }),
+    source: createAmazonProvider({ mode: "live", creators: resolveCreators(opts.connections), keepaApiKey: null }),
     marketplace: createEbayProvider({ mode: "live", credentials: ebay, marketplace: opts.marketplace, deliveryPostcode: e.EBAY_DELIVERY_POSTCODE }),
     sales,
     warnings,
@@ -182,14 +174,6 @@ export function integrationStatus(connections?: UserConnections): Array<Provider
       configured: !!resolveCreators(connections),
       configuredVia: via(connections?.creators?.credentialId, e.AMAZON_CREATORS_CREDENTIAL_ID),
       note: "Official Amazon product data. Requires an Associates account with qualifying sales.",
-    },
-    {
-      id: "keepa",
-      label: "Keepa",
-      source: "keepa",
-      configured: !!(connections?.keepa?.apiKey || e.KEEPA_API_KEY),
-      configuredVia: via(connections?.keepa?.apiKey, e.KEEPA_API_KEY),
-      note: "Licensed third-party Amazon data (paid).",
     },
     {
       id: "observed",

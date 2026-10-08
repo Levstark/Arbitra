@@ -66,7 +66,7 @@ export function NavLinks({ unreadAlerts = 0, onNavigate }: { unreadAlerts?: numb
 }
 
 export function Sidebar({ unreadAlerts, mode = "unavailable" }: { unreadAlerts: number; mode?: "demo" | "live" | "unavailable" }) {
-  const state = mode === "demo" ? "Demo" : mode === "live" ? "Live data" : "No source";
+  const state = mode === "demo" ? "Demo" : mode === "live" ? "Real evidence" : "No source";
   return (
     <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex" aria-label="Sidebar">
       <div className="mx-3 flex h-[68px] shrink-0 items-center border-b border-border/60">

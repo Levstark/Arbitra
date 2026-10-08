@@ -39,7 +39,7 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
       <PageHeader
         eyebrow="Command · Analyse"
         title="Product Analyser"
-        description="Paste an Amazon product link. We find matching eBay listings, separate exact matches from variations, and score demand, competition, profit and risk — showing where every number comes from."
+        description="Paste a product link or use your captured and imported evidence. Analyse what is known, see what is missing, and calculate only what the evidence supports. No marketplace API is required."
       />
       <AnalyseForm demoProducts={demoProducts} initialUrl={url} />
       {recent.length ? (

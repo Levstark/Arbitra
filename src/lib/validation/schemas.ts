@@ -9,7 +9,7 @@ const optionalMoney = z
 
 export const manualProductSchema = z.object({
   title: z.string().trim().min(5, "Enter the product title").max(500),
-  price: money,
+  price: optionalMoney,
   shipping: optionalMoney.optional(),
   brand: z.string().trim().max(100).nullish(),
   model: z.string().trim().max(100).nullish(),

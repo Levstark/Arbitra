@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { api } from "@/lib/client-api";
@@ -32,7 +31,6 @@ interface Connection {
 export function DataSources({
   activeMode,
   modeReason,
-  dataMode,
   integrations,
   connections,
 }: {
@@ -42,24 +40,11 @@ export function DataSources({
   integrations: Integration[];
   connections: Connection[];
 }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  async function toggleDemo(v: boolean) {
-    setBusy(true);
-    try {
-      await api("/api/settings/data-mode", { method: "PUT", body: { dataMode: v ? "demo" : "auto" } });
-      router.refresh();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't change mode");
-    } finally {
-      setBusy(false);
-    }
-  }
   const conn = (p: string) => connections.find((c) => c.provider === p);
 
   return (
     <Panel label="Data sources" id="data-sources" className="scroll-mt-24" tone="core">
-      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Official APIs first, licensed providers second, your own imports and observations third. We never scrape marketplaces. Credentials you save here are encrypted
+      <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Your captured pages, imports, manual facts and stored observations work without API credentials. Official APIs are optional. We never scrape marketplaces. Credentials you save here are encrypted
           (AES-256-GCM) and never sent to the browser.</p>
       <div className="space-y-5">
         <div className="flex flex-col gap-3 rounded-md border border-border/70 bg-surface-2/50 p-3.5 sm:flex-row sm:items-center">
@@ -70,17 +55,12 @@ export function DataSources({
             </div>
             <p className="mt-1 text-xs text-muted-foreground">{modeReason}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="demo-switch" className="text-foreground">
-              Force demo data
-            </Label>
-            <Switch id="demo-switch" checked={dataMode === "demo"} onCheckedChange={toggleDemo} disabled={busy} />
-          </div>
+
         </div>
 
         <div className="divide-y divide-border/60 rounded-md border border-border/70">
           {integrations.map((i) => {
-            const c = i.id === "ebay-browse" ? conn("ebay") : i.id === "amazon-creators" ? conn("amazon_creators") : i.id === "keepa" ? conn("keepa") : undefined;
+            const c = i.id === "ebay-browse" ? conn("ebay") : i.id === "amazon-creators" ? conn("amazon_creators")  : undefined;
             const failed = c?.status === "failed";
             return (
               <div key={i.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center">
@@ -102,7 +82,6 @@ export function DataSources({
                 </div>
                 {i.id === "ebay-browse" ? <ConnectEbay existing={!!c} /> : null}
                 {i.id === "amazon-creators" ? <ConnectCreators existing={!!c} /> : null}
-                {i.id === "keepa" ? <ConnectKeepa existing={!!c} /> : null}
               </div>
             );
           })}
@@ -258,25 +237,3 @@ function ConnectCreators({ existing }: { existing: boolean }) {
   );
 }
 
-function ConnectKeepa({ existing }: { existing: boolean }) {
-  const c = useConnection("keepa");
-  return (
-    <Shell title="Connect Keepa" existing={existing} c={c} description="Paste your Keepa API access key (keepa.com → API). Keepa is a paid, licensed Amazon data provider.">
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          c.save({ apiKey: new FormData(e.currentTarget).get("apiKey") });
-        }}
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="apiKey">API key</Label>
-          <Input id="apiKey" name="apiKey" type="password" required autoComplete="off" />
-        </div>
-        <Button type="submit" disabled={c.busy} className="w-full">
-          {c.busy ? <Loader2 className="animate-spin" /> : null} Save (encrypted)
-        </Button>
-      </form>
-    </Shell>
-  );
-}

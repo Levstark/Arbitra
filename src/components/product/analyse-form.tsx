@@ -84,7 +84,7 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
             className="space-y-3"
           >
             <Label htmlFor="amazon-url" className="label-caps text-[10.5px] text-core">
-              Paste Amazon Product URL
+              Paste product URL or ASIN
             </Label>
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
@@ -105,7 +105,7 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
                 {busy ? <Loader2 className="animate-spin" /> : <ScanSearch />} ANALYSE PRODUCT
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">Amazon UK links work best (amazon.co.uk/dp/…). You can also paste a bare 10-character ASIN.</p>
+            <p className="text-xs text-muted-foreground">Paste an Amazon or supplier URL, or an ASIN. Stored captures and imports are used first; missing facts stay unavailable.</p>
           </form>
           {demoProducts.length ? (
             <div className="space-y-2 border-t border-border/70 pt-4">
@@ -149,20 +149,21 @@ export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<
         </Alert>
       ) : null}
 
+      {!demoProducts.length && !busy && !manual ? <Button type="button" variant="outline" disabled={!url.trim()} onClick={() => setManual({ asin: "", url })}>Enter product facts manually</Button> : null}
       {manual && !busy ? <ManualEntry asin={manual.asin} url={manual.url} onSubmit={(m) => submit({ url: manual.url || url, manual: m })} /> : null}
     </div>
   );
 }
 
 function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSubmit: (m: Record<string, unknown>) => void }) {
-  const [availability, setAvailability] = useState("in_stock");
+  const [availability, setAvailability] = useState("unknown");
   return (
     <Card className="border-info/30">
       <CardHeader>
         <CardTitle>Enter the product details</CardTitle>
         <CardDescription>
           No Amazon API is connected, so we don&apos;t fetch Amazon pages (no scraping). Copy these from the product page{asin ? ` for ${asin}` : ""} — values are labelled
-          &ldquo;User supplied&rdquo;. The eBay side is still fully automatic.{" "}
+          &ldquo;User supplied&rdquo;. Only configured official APIs are queried; otherwise imports and captures supply the evidence.{" "}
           <a href={url} target="_blank" rel="noopener noreferrer" className="text-core underline underline-offset-2">
             Open product page
           </a>
@@ -178,7 +179,7 @@ function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSub
             const n = (k: string) => (s(k) === "" ? null : Number(s(k)));
             onSubmit({
               title: s("title"),
-              price: Number(s("price")),
+              price: n("price"),
               shipping: n("shipping"),
               brand: s("brand") || null,
               model: s("model") || null,

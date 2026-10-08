@@ -70,9 +70,18 @@ export function createEbayProvider(opts: {
 }): MarketplaceProvider {
   if (opts.mode === "demo") return new DemoMarketplaceProvider();
   if (!opts.credentials) {
-  return createUnavailableEbayProvider(opts.marketplace);
-}
-  return new EbayProvider(opts.credentials, opts.marketplace, { deliveryPostcode: opts.deliveryPostcode });
+    return createUnavailableEbayProvider(opts.marketplace);
+  }
+  const live = new EbayProvider(opts.credentials, opts.marketplace, { deliveryPostcode: opts.deliveryPostcode });
+  const unavailable = { listings: [], total: null, warnings: ["eBay API unavailable. Captured, imported and stored evidence remain available; no marketplace values were invented."] };
+  return {
+    info: live.info, marketplace: live.marketplace,
+    search: async (...args) => { try { return await live.search(...args); } catch { return unavailable; } },
+    searchBySeller: async (...args) => { try { return await live.searchBySeller(...args); } catch { return { ...unavailable, seller: null }; } },
+    getListing: async (...args) => { try { return await live.getListing(...args); } catch { return null; } },
+    getListings: async (...args) => { try { return await live.getListings(...args); } catch { return new Map(); } },
+    listCategories: async () => { try { return await live.listCategories(); } catch { return []; } },
+  };
 }
 
 export function createEbayInsightsProvider(opts: { credentials: EbayCredentials | null; marketplace: MarketplaceCode; enabled: boolean }): SalesDataProvider | null {

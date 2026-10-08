@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, eq } from "drizzle-orm";
 import { schema, getDb, type Db } from "@/lib/db/client";
 import type { ExternalEvidenceItem } from "@/lib/external/evidence";
@@ -25,7 +26,7 @@ const PRODUCT_CONNECTORS: LiveConnectorId[] = ["youtube", "gdelt", "companies_ho
 export async function getProductExternalView(userId: string, productId: string, opts: { db?: Db; now?: Date } = {}): Promise<ProductExternalView | null> {
   const db = opts.db ?? (await getDb());
   const now = opts.now ?? new Date();
-  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) return null;
   const [brief, status] = await Promise.all([loadExternalBrief(db, userId, [p.id], now), getExternalStatus(userId, { db, now })]);
   return {

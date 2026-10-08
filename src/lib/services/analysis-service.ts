@@ -1,16 +1,19 @@
 import "server-only";
+import { demoEnvironment, realEvidence } from "@/lib/data-policy";
+import { researchReference } from "@/lib/domain/research-reference";
+import { buildQueryPlan } from "@/lib/domain/query-builder";
 import { isUuid } from "@/lib/validation/ids";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, or, ne } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
-import { parseAmazonUrl, type AmazonMarketplace } from "@/lib/domain/amazon-url";
+import { type AmazonMarketplace } from "@/lib/domain/amazon-url";
 import { runAnalysis, type AnalysisInput, type AnalysisResult } from "@/lib/domain/analysis";
 import type { PricePoint } from "@/lib/domain/price-history";
 import { MARKETPLACE_LABELS, type ResearchSettings } from "@/lib/domain/settings";
-import { sourced, unavailable, type ListingSales, type SourceProduct } from "@/lib/domain/types";
+import { unavailable, type ListingSales, type SourceProduct } from "@/lib/domain/types";
 import { productFromManualInput, type ManualProductInput } from "@/lib/providers/amazon/manualProvider";
 import { findCandidates } from "@/lib/providers/productMatcher";
 import { CompositeSalesProvider } from "@/lib/providers/salesProvider";
-import { ProviderError, type ProviderSet } from "@/lib/providers/types";
+import { type ProviderSet } from "@/lib/providers/types";
 import { AppError } from "@/lib/api/errors";
 import { env } from "@/lib/env";
 import { burstLimit, hourlyUsage, recordUsage } from "@/lib/security/rate-limit";
@@ -67,43 +70,13 @@ function cleanOverrides(o: Overrides | undefined | null): Overrides {
   return out;
 }
 
-async function storedProductAsSource(db: Db, userId: string, marketplace: AmazonMarketplace, asin: string): Promise<SourceProduct | null> {
-  const [p] = await db
-    .select()
-    .from(schema.products)
-    .where(and(eq(schema.products.userId, userId), eq(schema.products.sourceMarketplace, marketplace.code), eq(schema.products.sourceProductId, asin)))
-    .limit(1);
-  if (!p || p.dataSource !== "user") return null;
-  const [snap] = await db
-    .select()
-    .from(schema.sourceProductSnapshots)
-    .where(eq(schema.sourceProductSnapshots.productId, p.id))
-    .orderBy(desc(schema.sourceProductSnapshots.capturedAt))
-    .limit(1);
-  return {
-    sourceMarketplace: p.sourceMarketplace,
-    sourceProductId: p.sourceProductId,
-    asin: p.asin,
-    url: p.sourceUrl,
-    title: p.title,
-    brand: p.brand,
-    model: p.model,
-    mpn: p.mpn,
-    gtin: p.gtin,
-    category: p.category,
-    imageUrl: p.imageUrl,
-    price: snap?.price != null ? sourced(snap.price, "user", { observedAt: snap.capturedAt.toISOString(), note: "Last price you entered" }) : unavailable(),
-    shipping: snap?.shipping != null ? sourced(snap.shipping, "user") : unavailable(),
-    currency: marketplace.currency,
-    prime: unavailable(),
-    rating: snap?.rating != null ? sourced(snap.rating, "user") : unavailable(),
-    reviewCount: snap?.reviewCount != null ? sourced(snap.reviewCount, "user") : unavailable(),
-    availability: sourced((snap?.availability as SourceProduct["availability"]["value"]) ?? "unknown", "user"),
-    specs: (p.specs as Record<string, string>) ?? {},
-    features: (p.features as string[]) ?? [],
-    checkedAt: snap?.capturedAt.toISOString() ?? p.updatedAt.toISOString(),
-    source: "user",
-  };
+async function storedProductAsSource(db: Db, userId: string, marketplace: AmazonMarketplace, asin: string, url: string): Promise<SourceProduct | null> {
+  const rows = await db.select({ result: schema.productAnalysis.result })
+    .from(schema.products).innerJoin(schema.productAnalysis, eq(schema.productAnalysis.productId, schema.products.id))
+    .where(and(eq(schema.products.userId, userId), eq(schema.products.isDemo, false), eq(schema.productAnalysis.isDemo, false),
+      or(eq(schema.products.asin, asin), eq(schema.products.sourceUrl, url), eq(schema.products.sourceProductId, asin))))
+    .orderBy(desc(schema.productAnalysis.calculatedAt)).limit(1);
+  return rows.length ? (rows[0].result as AnalysisResult).product : null;
 }
 
 export async function loadPriceHistory(db: Db, productId: string | null): Promise<PricePoint[]> {
@@ -111,7 +84,7 @@ export async function loadPriceHistory(db: Db, productId: string | null): Promis
   const rows = await db
     .select({ price: schema.sourceProductSnapshots.price, capturedAt: schema.sourceProductSnapshots.capturedAt, source: schema.sourceProductSnapshots.dataSource })
     .from(schema.sourceProductSnapshots)
-    .where(eq(schema.sourceProductSnapshots.productId, productId))
+    .where(and(eq(schema.sourceProductSnapshots.productId, productId), demoEnvironment() ? undefined : ne(schema.sourceProductSnapshots.dataSource, "demo")))
     .orderBy(desc(schema.sourceProductSnapshots.capturedAt))
     .limit(500);
   return rows.filter((r) => r.price !== null).map((r) => ({ price: r.price!, capturedAt: r.capturedAt.toISOString(), source: r.source }));
@@ -128,30 +101,31 @@ async function fetchSourceProduct(
 ): Promise<SourceProduct> {
   if (manual) {
     if (providers.mode === "demo") {
-      throw new AppError("VALIDATION", "Manual product entry is for live mode. Demo mode uses sample products — connect eBay in Settings to analyse your own products.");
+      throw new AppError("VALIDATION", "Manual product entry is for live mode. This explicit fixture environment uses sample products. Use the normal real-evidence environment to analyse your own products.");
     }
     return productFromManualInput(asin, marketplace, manual, canonicalUrl);
   }
   try {
     return await providers.source.getProduct(asin, marketplace);
-  } catch (err) {
-    if (err instanceof ProviderError && err.code === "MANUAL_INPUT_REQUIRED") {
-      const stored = await storedProductAsSource(db, ctx.userId, marketplace, asin);
-      if (stored) return stored;
-      throw new AppError("MANUAL_SOURCE_REQUIRED", "No Amazon data provider is connected yet. Enter the product details from the Amazon page and we'll analyse the eBay market for it.", {
-        asin,
-        marketplace: marketplace.code,
-        url: canonicalUrl,
-      });
-    }
-    throw err;
+  } catch {
+    const stored = await storedProductAsSource(db, ctx.userId, marketplace, asin, canonicalUrl);
+    if (stored) return stored;
+    // A link is an identifier, never proof of a title, price, stock or sales.
+    return {
+      sourceMarketplace: marketplace.code, sourceProductId: asin, asin, url: canonicalUrl,
+      title: `Product ${asin} — details unavailable`, brand: null, model: null, mpn: null, gtin: null,
+      category: null, imageUrl: null, price: unavailable("Import or capture a supplier price"),
+      shipping: unavailable(), currency: marketplace.currency, prime: unavailable(), rating: unavailable(),
+      reviewCount: unavailable(), availability: unavailable(), specs: {}, features: [],
+      checkedAt: new Date().toISOString(), source: "unavailable",
+    };
   }
 }
 
 /** Core pipeline shared by single analyses and background scans. */
 export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts: { recordUsage?: boolean } = {}): Promise<AnalyseOutcome> {
-  const parsed = parseAmazonUrl(input.url);
   const settings = ctx.settings;
+  const parsed = researchReference(input.url, settings.ebayMarketplace);
   if (parsed.marketplace.ebayMarketplace !== settings.ebayMarketplace) {
     throw new AppError(
       "UNSUPPORTED_MARKETPLACE",
@@ -162,18 +136,26 @@ export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts
   const db = await getDb();
   const warnings = [...providers.warnings];
 
-  const product = await fetchSourceProduct(db, ctx, providers, parsed.asin, parsed.marketplace, parsed.canonicalUrl, input.manual);
+  const stored = providers.mode === "live" ? await storedProductAsSource(db, ctx.userId, parsed.marketplace, parsed.asin, parsed.canonicalUrl) : null;
+  // Generic supplier links are resolved only from captures/imports/manual entry, never fetched.
+  const sourceProviders = parsed.amazon ? providers : { ...providers, source: { info: { id: "manual", label: "Manual", source: "user" as const, configured: true }, getProduct: async () => { throw new Error("Capture required"); } } };
+  const product = stored && !input.manual && (!parsed.amazon || providers.source.info.id === "manual")
+    ? stored : await fetchSourceProduct(db, ctx, sourceProviders, parsed.asin, parsed.marketplace, parsed.canonicalUrl, input.manual);
+  if (!parsed.amazon && !stored) { product.sourceMarketplace = "SUPPLIER_URL"; product.asin = null; }
+  if (product.source === "unavailable") warnings.push("NO DATA YET. This link is saved for research. Capture the public product page, import supplier data, or enter facts manually. Demand and prices remain unavailable.");
 
   const [existing] = await db
     .select({ id: schema.products.id, overrides: schema.products.overrides })
     .from(schema.products)
-    .where(and(eq(schema.products.userId, ctx.userId), eq(schema.products.sourceMarketplace, product.sourceMarketplace), eq(schema.products.sourceProductId, product.sourceProductId)))
+    .where(and(and(eq(schema.products.userId, ctx.userId), realEvidence(schema.products.isDemo)), eq(schema.products.sourceMarketplace, product.sourceMarketplace), eq(schema.products.sourceProductId, product.sourceProductId)))
     .limit(1);
 
   const overrides = { ...cleanOverrides(existing?.overrides as Overrides), ...cleanOverrides(input.overrides) };
 
   // Marketplace search + matching
-  const search = await findCandidates(product, providers.marketplace);
+  const search = product.source === "unavailable"
+    ? { plan: buildQueryPlan({ title: "" }), candidates: [], queriesRun: [], warnings: [] }
+    : await findCandidates(product, providers.marketplace);
   warnings.push(...search.warnings);
 
   // Sales — read BEFORE we store today's snapshots so deltas compare against history.
@@ -195,7 +177,7 @@ export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts
     competitorDataFetchedAt: new Date().toISOString(),
   });
   if (!search.candidates.length) {
-    result.notes.unshift("No eBay listings matched the generated searches. The product may not be sold on eBay yet — or try adding the brand/model in manual entry.");
+    result.notes.unshift("Marketplace competition is UNAVAILABLE from this search. This does not mean there are no competitors. Import Product Research or capture public listings.");
   }
 
   const saved = await persistAnalysis(db, ctx.userId, product, result, { overrides: input.overrides ? overrides : undefined, sales, settings });
@@ -347,12 +329,12 @@ export function analysisColumns(result: AnalysisResult) {
 export async function rescoreProduct(userId: string, productId: string, overridesIn: Overrides) {
   const db = await getDb();
   const ctx = await getUserContext(userId);
-  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   const [latest] = await db
     .select()
     .from(schema.productAnalysis)
-    .where(eq(schema.productAnalysis.productId, productId))
+    .where(and(eq(schema.productAnalysis.productId, productId), realEvidence(schema.productAnalysis.isDemo)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1);
   if (!latest) throw new AppError("NOT_FOUND", "This product hasn't been analysed yet.");
@@ -390,14 +372,14 @@ export function rerun(stored: AnalysisResult, settings: ResearchSettings, overri
 export async function userOwnsProduct(userId: string, productId: string): Promise<boolean> {
   if (!isUuid(productId)) return false;
   const db = await getDb();
-  const [row] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [row] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   return Boolean(row);
 }
 
 export async function getProductDetail(userId: string, productId: string, analysisId?: string | null) {
   if (!isUuid(productId)) return null;
   const db = await getDb();
-  const [product] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [product] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!product) return null;
   const history = await db
     .select({
@@ -410,7 +392,7 @@ export async function getProductDetail(userId: string, productId: string, analys
       calculatedAt: schema.productAnalysis.calculatedAt,
     })
     .from(schema.productAnalysis)
-    .where(eq(schema.productAnalysis.productId, productId))
+    .where(and(eq(schema.productAnalysis.productId, productId), realEvidence(schema.productAnalysis.isDemo)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(50);
   const targetId = analysisId && history.some((h) => h.id === analysisId) ? analysisId : history[0]?.id;
@@ -434,7 +416,7 @@ export async function getProductDetail(userId: string, productId: string, analys
 /** Re-analyse a saved product (watchlist refresh). */
 export async function refreshProduct(userId: string, productId: string): Promise<AnalyseOutcome> {
   const db = await getDb();
-  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   return analyseProduct(userId, { url: p.sourceUrl });
 }

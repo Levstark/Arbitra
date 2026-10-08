@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -67,7 +68,7 @@ export async function getPulseItems(userId: string, db?: Db, now = new Date()): 
     .select({ productId: schema.productAnalysis.productId, result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt, imageUrl: schema.products.imageUrl, title: schema.products.title, category: schema.products.category })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(eq(schema.productAnalysis.userId, userId))
+    .where(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1000);
   const latest = new Map<string, (typeof rows)[number]>();
@@ -152,11 +153,11 @@ export async function listKnownSellers(userId: string, db?: Db): Promise<KnownSe
     .from(schema.productListingMatches)
     .innerJoin(schema.products, eq(schema.productListingMatches.productId, schema.products.id))
     .innerJoin(schema.marketplaceListings, eq(schema.productListingMatches.listingUuid, schema.marketplaceListings.id))
-    .where(and(eq(schema.products.userId, userId), inArray(schema.productListingMatches.role, ["competitor", "similar"])));
+    .where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.productListingMatches.role, ["competitor", "similar"])));
   const researched = await d
     .select({ sellerUuid: schema.sellerObservations.sellerUuid, n: sql<number>`count(*)::int` })
     .from(schema.sellerObservations)
-    .where(eq(schema.sellerObservations.userId, userId))
+    .where(and(eq(schema.sellerObservations.userId, userId), realEvidence(schema.sellerObservations.isDemo)))
     .groupBy(schema.sellerObservations.sellerUuid);
   const overlap = new Map<string, Set<string>>();
   for (const m of matched) {
@@ -172,7 +173,7 @@ export async function listKnownSellers(userId: string, db?: Db): Promise<KnownSe
     ...(researched.length ? [inArray(schema.sellers.id, researched.map((r) => r.sellerUuid))] : []),
   ];
   if (!conds.length) return [];
-  const sellers = await d.select().from(schema.sellers).where(or(...conds));
+  const sellers = await d.select().from(schema.sellers).where(and(or(...conds), realEvidence(schema.sellers.isDemo)));
   const researchedBy = new Map(researched.map((r) => [r.sellerUuid, Number(r.n)]));
   return sellers
     .map((s) => ({
@@ -198,7 +199,7 @@ export interface SellerIntelligence {
 export async function getSellerIntelligence(userId: string, sellerKey: string, db?: Db, now = new Date()): Promise<SellerIntelligence | null> {
   if (!isUuid(sellerKey)) return null;
   const d = db ?? (await getDb());
-  const [seller] = await d.select().from(schema.sellers).where(eq(schema.sellers.id, sellerKey)).limit(1);
+  const [seller] = await d.select().from(schema.sellers).where(and(eq(schema.sellers.id, sellerKey), realEvidence(schema.sellers.isDemo))).limit(1);
   if (!seller) return null;
   const settings = await loadUserSettings(d, userId);
 
@@ -206,7 +207,7 @@ export async function getSellerIntelligence(userId: string, sellerKey: string, d
   const obsRows = await d
     .select()
     .from(schema.sellerObservations)
-    .where(and(eq(schema.sellerObservations.userId, userId), eq(schema.sellerObservations.sellerUuid, sellerKey)))
+    .where(and(and(eq(schema.sellerObservations.userId, userId), realEvidence(schema.sellerObservations.isDemo)), eq(schema.sellerObservations.sellerUuid, sellerKey)))
     .orderBy(schema.sellerObservations.observedAt);
   const observations: SellerObservationInput[] = obsRows.map((o) => ({
     observedAt: o.observedAt.toISOString(),
@@ -228,7 +229,7 @@ export async function getSellerIntelligence(userId: string, sellerKey: string, d
     .from(schema.productListingMatches)
     .innerJoin(schema.products, eq(schema.productListingMatches.productId, schema.products.id))
     .innerJoin(schema.marketplaceListings, eq(schema.productListingMatches.listingUuid, schema.marketplaceListings.id))
-    .where(and(eq(schema.products.userId, userId), eq(schema.marketplaceListings.marketplace, seller.marketplace), eq(schema.marketplaceListings.sellerId, seller.sellerId)));
+    .where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), eq(schema.marketplaceListings.marketplace, seller.marketplace), eq(schema.marketplaceListings.sellerId, seller.sellerId)));
   const matchedUuids = new Set(matches.map((m) => m.listingUuid));
   if (!matches.length && !observations.length) return null; // not part of this user's research
 
@@ -256,7 +257,7 @@ export async function getSellerIntelligence(userId: string, sellerKey: string, d
     ? await d
         .select({ productId: schema.productObservations.productId, median: schema.productObservations.marketMedianPrice, lowest: schema.productObservations.marketLowestPrice, at: schema.productObservations.observedAt })
         .from(schema.productObservations)
-        .where(and(eq(schema.productObservations.userId, userId), inArray(schema.productObservations.productId, productIds)))
+        .where(and(and(eq(schema.productObservations.userId, userId), realEvidence(schema.productObservations.isDemo)), inArray(schema.productObservations.productId, productIds)))
         .orderBy(desc(schema.productObservations.observedAt))
     : [];
   const market = new Map<string, { median: number | null; lowest: number | null }>();
@@ -266,7 +267,7 @@ export async function getSellerIntelligence(userId: string, sellerKey: string, d
     const a = await d
       .select({ productId: schema.productAnalysis.productId, median: schema.productAnalysis.medianPrice })
       .from(schema.productAnalysis)
-      .where(and(eq(schema.productAnalysis.userId, userId), inArray(schema.productAnalysis.productId, missing)))
+      .where(and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), inArray(schema.productAnalysis.productId, missing)))
       .orderBy(desc(schema.productAnalysis.calculatedAt));
     for (const r of a) if (!market.has(r.productId)) market.set(r.productId, { median: r.median, lowest: null });
   }

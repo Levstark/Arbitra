@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import { ownSalesEvidenceFor, type OwnSale } from "@/lib/ingestion/own-business";
@@ -143,7 +144,7 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
     db.select().from(schema.marketResearchObservations).where(and(eq(schema.marketResearchObservations.userId, userId), inArray(schema.marketResearchObservations.productId, ids))).orderBy(desc(schema.marketResearchObservations.observedAt)),
     db.select().from(schema.supplierObservations).where(and(eq(schema.supplierObservations.userId, userId), inArray(schema.supplierObservations.productId, ids))).orderBy(desc(schema.supplierObservations.observedAt)),
     db.select().from(schema.trendObservations).where(and(eq(schema.trendObservations.userId, userId), inArray(schema.trendObservations.productId, ids))).orderBy(desc(schema.trendObservations.observedAt)),
-    db.select({ id: schema.products.id, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId }).from(schema.products).where(and(eq(schema.products.userId, userId), inArray(schema.products.id, ids))),
+    db.select({ id: schema.products.id, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId }).from(schema.products).where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.products.id, ids))),
   ]);
   const refsByProduct = new Map<string, string[]>();
   for (const p of products) refsByProduct.set(p.id, [...new Set([p.asin, p.sourceProductId].filter((x): x is string => Boolean(x)).map((x) => x.toLowerCase()))]);

@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { schema, getDb, type Db } from "@/lib/db/client";
@@ -89,7 +90,7 @@ export async function refreshProductExternal(userId: string, raw: unknown, opts:
   const input = refreshSchema.parse(raw);
   const db = opts.db ?? (await getDb());
   const now = opts.now ?? new Date();
-  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, input.productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select().from(schema.products).where(and(eq(schema.products.id, input.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   if (p.isDemo) throw new AppError("VALIDATION", "This is a DEMO product — external intelligence is only collected for real products, so demo and real data are never mixed.");
   const query = input.query ?? externalQueryFor(p);

@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -46,7 +47,7 @@ export function watchStatus(baseline: WatchMetrics, current: WatchMetrics): Watc
 
 export async function addToWatchlist(userId: string, productId: string, note?: string | null, dbIn?: Db) {
   const db = dbIn ?? (await getDb());
-  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   const [latest] = await db
     .select({ result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt })
@@ -90,7 +91,7 @@ export async function listWatchlist(userId: string) {
     })
     .from(schema.watchlists)
     .innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id))
-    .where(eq(schema.watchlists.userId, userId))
+    .where(and(eq(schema.watchlists.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.watchlists.createdAt));
   if (!rows.length) return [];
   const ids = rows.map((r) => r.product.id);

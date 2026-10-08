@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { AppError, toAppError } from "@/lib/api/errors";
@@ -59,7 +60,7 @@ export async function createScan(userId: string, input: ScanParams & { name?: st
   const [dup] = await db
     .select({ id: schema.scans.id })
     .from(schema.scans)
-    .where(and(eq(schema.scans.userId, userId), eq(schema.scans.paramsHash, paramsHash), inArray(schema.scans.status, ["queued", "running"])))
+    .where(and(and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo)), eq(schema.scans.paramsHash, paramsHash), inArray(schema.scans.status, ["queued", "running"])))
     .limit(1);
   if (dup) throw new AppError("DUPLICATE_SCAN", "An identical scan is already running. Open it to follow its progress.", { scanId: dup.id });
 
@@ -302,7 +303,7 @@ export async function markStaleScans(userId?: string) {
   await db
     .update(schema.scans)
     .set({ status: "failed", stage: "Failed", error: "The scan stopped responding (the server may have restarted). Start it again — results saved so far are kept.", finishedAt: new Date() })
-    .where(and(inArray(schema.scans.status, ["running", "queued"]), lt(schema.scans.heartbeatAt, cutoff), ...(userId ? [eq(schema.scans.userId, userId)] : [])));
+    .where(and(inArray(schema.scans.status, ["running", "queued"]), lt(schema.scans.heartbeatAt, cutoff), ...(userId ? [and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo))] : [])));
 }
 
 export async function cancelScan(userId: string, scanId: string) {
@@ -310,7 +311,7 @@ export async function cancelScan(userId: string, scanId: string) {
   const res = await db
     .update(schema.scans)
     .set({ status: "cancelled", stage: "Cancelled", finishedAt: new Date() })
-    .where(and(eq(schema.scans.id, scanId), eq(schema.scans.userId, userId), inArray(schema.scans.status, ["queued", "running"])))
+    .where(and(eq(schema.scans.id, scanId), and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo)), inArray(schema.scans.status, ["queued", "running"])))
     .returning({ id: schema.scans.id });
   if (!res.length) throw new AppError("CONFLICT", "This scan isn't running.");
 }
@@ -318,7 +319,7 @@ export async function cancelScan(userId: string, scanId: string) {
 export async function getScan(userId: string, scanId: string, sort: "opportunity" | "sold" | "margin" | "price" | "recent" = "opportunity") {
   const db = await getDb();
   await markStaleScans(userId);
-  const [scan] = await db.select().from(schema.scans).where(and(eq(schema.scans.id, scanId), eq(schema.scans.userId, userId))).limit(1);
+  const [scan] = await db.select().from(schema.scans).where(and(eq(schema.scans.id, scanId), and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo)))).limit(1);
   if (!scan) return null;
   const order =
     sort === "sold"
@@ -360,7 +361,7 @@ export async function listScans(userId: string) {
       error: schema.scans.error,
     })
     .from(schema.scans)
-    .where(eq(schema.scans.userId, userId))
+    .where(and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo)))
     .orderBy(desc(schema.scans.createdAt))
     .limit(50);
 }

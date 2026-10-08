@@ -29,6 +29,7 @@ export async function findCandidates(
   const warnings: string[] = [];
   const limit = opts.perQueryLimit ?? 50;
 
+  try {
   if (plan.gtin) {
     const r = await marketplace.search("", { gtin: plan.gtin, limit, condition: "new" });
     r.listings.forEach((l) => byId.set(l.listingId, l));
@@ -42,6 +43,10 @@ export async function findCandidates(
     });
     queriesRun.push({ q: q.q, strategy: q.strategy, results: r.listings.length });
     warnings.push(...r.warnings);
+  }
+
+  } catch {
+    warnings.push("Marketplace search unavailable. Analysis uses the evidence already available; import or capture more data to fill the gaps.");
   }
 
   let candidates = [...byId.values()];

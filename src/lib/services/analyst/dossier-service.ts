@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -47,7 +48,7 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
     })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(filter ? and(eq(schema.productAnalysis.userId, userId), eq(schema.products.userId, userId), filter) : and(eq(schema.productAnalysis.userId, userId), eq(schema.products.userId, userId)))
+    .where(filter ? and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), filter) : and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo))))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(3000);
   const latest = new Map<string, (typeof rows)[number]>();

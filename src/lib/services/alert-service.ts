@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -78,7 +79,7 @@ export async function evaluateAlerts(db: Db, userId: string, productId: string, 
 
 export async function createAlert(userId: string, input: { productId: string; type: AlertType; threshold?: number | null }) {
   const db = await getDb();
-  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, input.productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, input.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   if (!p) throw new AppError("NOT_FOUND", "Product not found.");
   const [row] = await db.insert(schema.alerts).values({ userId, productId: input.productId, type: input.type, threshold: input.threshold ?? null }).returning();
   // Evaluate immediately against the latest analysis so the user gets feedback straight away.
@@ -127,7 +128,7 @@ export async function listAlertsPage(userId: string) {
     })
     .from(schema.alerts)
     .innerJoin(schema.products, eq(schema.alerts.productId, schema.products.id))
-    .where(eq(schema.alerts.userId, userId))
+    .where(and(eq(schema.alerts.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.alerts.createdAt));
   const events = await db
     .select({
@@ -140,7 +141,7 @@ export async function listAlertsPage(userId: string) {
     })
     .from(schema.alertEvents)
     .innerJoin(schema.products, eq(schema.alertEvents.productId, schema.products.id))
-    .where(eq(schema.alertEvents.userId, userId))
+    .where(and(eq(schema.alertEvents.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.alertEvents.triggeredAt))
     .limit(100);
   return { alerts: alertRows, events };
@@ -156,6 +157,7 @@ export async function unreadAlertCount(userId: string): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.alertEvents)
-    .where(and(eq(schema.alertEvents.userId, userId), isNull(schema.alertEvents.readAt)));
+    .innerJoin(schema.products, eq(schema.alertEvents.productId, schema.products.id))
+    .where(and(eq(schema.alertEvents.userId, userId), isNull(schema.alertEvents.readAt), realEvidence(schema.products.isDemo)));
   return Number(row?.n ?? 0);
 }

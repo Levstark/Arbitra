@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Db } from "@/lib/db/client";
@@ -84,7 +85,7 @@ export async function loadCatalog(db: Db, userId: string, now: Date): Promise<{ 
     .select({ productId: schema.productAnalysis.productId, calculatedAt: schema.productAnalysis.calculatedAt, isDemo: schema.productAnalysis.isDemo, opportunity: schema.productAnalysis.opportunityScore, title: schema.products.title, category: schema.products.category, sourceProductId: schema.products.sourceProductId })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(and(eq(schema.productAnalysis.userId, userId), eq(schema.products.userId, userId)))
+    .where(and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo))))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(3000);
   const seen = new Map<string, (typeof rows)[number]>();
@@ -268,7 +269,7 @@ export async function gatherAnalystData(ctx: ToolContext, plan: AnalystPlan, cat
   }
   if (tools.has("getWatchlist")) {
     await time("getWatchlist", async () => {
-      const rows = await ctx.db.select({ productId: schema.watchlists.productId, title: schema.products.title }).from(schema.watchlists).innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id)).where(and(eq(schema.watchlists.userId, ctx.userId), eq(schema.products.userId, ctx.userId)));
+      const rows = await ctx.db.select({ productId: schema.watchlists.productId, title: schema.products.title }).from(schema.watchlists).innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id)).where(and(eq(schema.watchlists.userId, ctx.userId), and(eq(schema.products.userId, ctx.userId), realEvidence(schema.products.isDemo))));
       data.watchlist = rows;
       return rows.length;
     }, (n) => `${n} watched product${n === 1 ? "" : "s"}`);
@@ -408,7 +409,7 @@ export async function runNewAnalystTool(ctx: ToolContext, name: AnalystToolId, r
     case "getBrowserEvidence":
       return out({ captures: capturesView(await listCaptures(ctx.userId, { limit: (input.limit as number | undefined) ?? 50, ...(input.productId ? { productId: input.productId as string } : {}) }, ctx.db)) });
     case "getWatchlist": {
-      const rows = await ctx.db.select({ productId: schema.watchlists.productId, title: schema.products.title, addedAt: schema.watchlists.createdAt }).from(schema.watchlists).innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id)).where(and(eq(schema.watchlists.userId, ctx.userId), eq(schema.products.userId, ctx.userId)));
+      const rows = await ctx.db.select({ productId: schema.watchlists.productId, title: schema.products.title, addedAt: schema.watchlists.createdAt }).from(schema.watchlists).innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id)).where(and(eq(schema.watchlists.userId, ctx.userId), and(eq(schema.products.userId, ctx.userId), realEvidence(schema.products.isDemo))));
       return out({ watchlist: rows });
     }
     case "searchProducts": {
@@ -427,7 +428,7 @@ export async function runNewAnalystTool(ctx: ToolContext, name: AnalystToolId, r
     case "getExternalEvidence": {
       const ids = (input.productIds as string[] | undefined) ?? [];
       if (ids.length) {
-        const owned = await ctx.db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.userId, ctx.userId), inArray(schema.products.id, ids)));
+        const owned = await ctx.db.select({ id: schema.products.id }).from(schema.products).where(and(and(eq(schema.products.userId, ctx.userId), realEvidence(schema.products.isDemo)), inArray(schema.products.id, ids)));
         if (owned.length !== new Set(ids).size) throw new AppError("NOT_FOUND", "Product not found.");
       }
       const brief = await loadExternalBrief(ctx.db, ctx.userId, ids, ctx.now, { includeGlobal: true });

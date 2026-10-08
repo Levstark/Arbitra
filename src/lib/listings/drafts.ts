@@ -1,0 +1,93 @@
+import { z } from "zod";
+import type { ProductFacts, MarketContext } from "@/lib/intelligence/core";
+import type { FeeSettings } from "@/lib/domain/settings";
+import { generateListing, scoreTitle, termKey } from "@/lib/intelligence/listing-studio";
+import { calculateProfit } from "@/lib/domain/profit";
+
+const amount = z.number().finite().min(0).max(100_000).nullable();
+export const draftEditSchema = z.object({
+  title: z.string().max(120), description: z.string().max(12000),
+  itemSpecifics: z.record(z.string().max(80), z.string().max(500)).refine((x) => Object.keys(x).length <= 60),
+  category: z.string().max(200), condition: z.string().max(100),
+  salePrice: amount, supplierPrice: amount, supplierShipping: amount, shippingCost: amount,
+  postageCharged: amount, otherCosts: amount,
+  imageRights: z.enum(["unconfirmed", "owned_or_licensed", "no_images"]),
+  imageUrls: z.array(z.url().max(2000).refine((u) => /^https?:\/\//i.test(u))).max(12),
+}).strict();
+export type DraftEdit = z.infer<typeof draftEditSchema>;
+export interface DraftSource {
+  productId: string | null; url: string; reference: string; supplier: string;
+  provenance: string; observedAt: string | null; facts: ProductFacts;
+  supplierPrice: number | null; supplierShipping: number | null;
+  stock: string | null; currency: string; market: MarketContext | null;
+  imageUrl: string | null; isDemo: boolean;
+}
+export interface ListingDraftRecord {
+  id: string; source: DraftSource; edit: DraftEdit;
+  status: "draft" | "approved"; updatedAt: string;
+  revision: number;
+}
+
+export function createDraft(source: DraftSource): DraftEdit {
+  const known = source.provenance !== "unavailable";
+  const generated = known ? generateListing(source.facts, source.market) : null;
+  return {
+    title: generated?.titles.balanced.text ?? "", description: generated?.description.text ?? "",
+    itemSpecifics: Object.fromEntries((generated?.itemSpecifics ?? []).flatMap((s) => s.value === null ? [] : [[s.name, s.value]])),
+    category: source.facts.category ?? "", condition: "", salePrice: generated?.pricing.recommendedPrice ?? null,
+    supplierPrice: source.supplierPrice, supplierShipping: source.supplierShipping,
+    shippingCost: null, postageCharged: null, otherCosts: null,
+    imageRights: "unconfirmed", imageUrls: [],
+  };
+}
+
+export function assessDraft(source: DraftSource, edit: DraftEdit, fees: FeeSettings) {
+  const title = scoreTitle(edit.title, source.facts, source.market);
+  const warnings: string[] = [];
+  const blocks: string[] = [];
+  if (!edit.title.trim() || edit.title.length > 80) blocks.push("A title of 1–80 characters is required.");
+  if (!edit.description.trim()) blocks.push("Add a factual description.");
+  if (!edit.category.trim()) blocks.push("Confirm the eBay category.");
+  if (!edit.condition.trim()) blocks.push("Confirm the item's condition.");
+  if (edit.salePrice === null || edit.salePrice <= 0) blocks.push("Enter a selling price greater than zero.");
+  if (source.provenance === "unavailable") blocks.push("Capture or import product facts before approval.");
+  if (source.isDemo) blocks.push("Sample products cannot be approved or exported as real listings.");
+  if (edit.imageUrls.length && edit.imageRights !== "owned_or_licensed") blocks.push("Confirm permission to reuse every image.");
+  if (edit.imageRights === "unconfirmed") warnings.push("Supplier image rights are unclear; images have not been copied into this draft.");
+  if (!source.facts.brand) warnings.push("Brand is uncertain; do not invent one.");
+  if (!source.facts.model) warnings.push("Model is uncertain; verify it before adding it.");
+  if (source.stock === "out_of_stock") blocks.push("Supplier is out of stock. Verify availability before approval.");
+  else if (!source.stock || source.stock === "unknown") warnings.push("Supplier availability is unknown.");
+  if (source.observedAt && Date.now() - Date.parse(source.observedAt) > 7 * 86400000) warnings.push("Source facts are older than seven days; recheck price and stock.");
+  const own = `${source.facts.title} ${source.facts.brand ?? ""} ${source.facts.model ?? ""} ${source.facts.mpn ?? ""} ${source.facts.gtin ?? ""} ${source.facts.colour ?? ""} ${source.facts.size ?? ""} ${source.facts.material ?? ""} ${source.facts.features.join(" ")} ${Object.values(source.facts.specs).join(" ")}`.toLowerCase();
+  const claims = /\b(genuine|authentic|guaranteed|waterproof|certified|medical[- ]grade|bestseller|best[- ]selling)\b/gi;
+  const unsupported = [...(`${edit.title} ${edit.description}`).matchAll(claims)].map((m) => m[0]).filter((v) => !own.includes(v.toLowerCase()));
+  if (unsupported.length) blocks.push(`Unsupported claims: ${[...new Set(unsupported)].join(", ")}.`);
+  const measurements = [...(`${edit.title} ${edit.description}`).matchAll(/\b\d+(?:\.\d+)?\s*(?:cm|mm|inch|kg|ml|mah|gb|tb|watt|litre|liter)\b/gi)].map((m) => m[0].toLowerCase().replace(/\s+/g, ""));
+  if (measurements.some((v) => !own.replace(/\s+/g, "").includes(v))) blocks.push("A measurement in the draft is not supported by the source facts.");
+  const allowed = new Set(own.split(/\s+/).map(termKey));
+  const unsupportedSpecifics = Object.entries(edit.itemSpecifics).filter(([, v]) => v.trim() && !own.includes(v.toLowerCase()) && v.split(/\s+/).some((w) => !allowed.has(termKey(w))));
+  if (unsupportedSpecifics.length) blocks.push(`Unverified item specifics: ${unsupportedSpecifics.map(([k]) => k).join(", ")}. Update the product evidence first.`);
+  const costsKnown = [edit.salePrice, edit.supplierPrice, edit.supplierShipping, edit.shippingCost, edit.postageCharged, edit.otherCosts].every((x) => x !== null);
+  const profit = costsKnown ? calculateProfit({ salePrice: edit.salePrice!, supplierPrice: edit.supplierPrice!, supplierShipping: edit.supplierShipping!, shippingCost: edit.shippingCost!, postageCharged: edit.postageCharged!, otherCosts: edit.otherCosts!, fees }) : null;
+  if (!costsKnown) warnings.push("Profit is UNAVAILABLE until all cost assumptions are entered (enter 0 only when genuinely zero).");
+  if (profit && profit.profit <= 0) warnings.push("Estimated profit is zero or negative.");
+  const required = [edit.title.trim() && edit.title.length <= 80, edit.description.trim(), edit.category.trim(), edit.condition.trim(), edit.salePrice !== null && edit.salePrice > 0, source.provenance !== "unavailable"];
+  return { blocks: [...new Set(blocks)], warnings: [...new Set(warnings)], profit, titleScore: title, completeness: Math.round(required.filter(Boolean).length / required.length * 100) };
+}
+
+/** CSV is a portable draft worksheet, not an undocumented marketplace-upload template. */
+export function draftCsv(rows: ListingDraftRecord[], fees: FeeSettings): string {
+  const cell = (v: unknown) => {
+    let text = v === null || v === undefined ? "" : String(v);
+    // Neutralise spreadsheet formula injection even in edited titles, URLs and specifics.
+    if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const header = ["SKU", "Title", "Description", "Category", "Condition", "Currency", "Price", "Supplier price", "Supplier postage", "Fulfilment cost", "Buyer postage", "Other costs", "Estimated fees", "Estimated profit", "Estimated margin %", "Item specifics", "Permitted image URLs", "Source URL", "Source provenance", "Observed at", "Stock", "Status", "Warnings"];
+  const data = rows.map((r) => {
+    const a = assessDraft(r.source, r.edit, fees);
+    return [r.source.reference, r.edit.title, r.edit.description, r.edit.category, r.edit.condition, r.source.currency, r.edit.salePrice, r.edit.supplierPrice, r.edit.supplierShipping, r.edit.shippingCost, r.edit.postageCharged, r.edit.otherCosts, a.profit?.fees.total, a.profit?.profit, a.profit?.marginPct, JSON.stringify(r.edit.itemSpecifics), r.edit.imageRights === "owned_or_licensed" ? r.edit.imageUrls.join(" | ") : "", r.source.url, `${r.source.provenance}; draft edits/price/costs: USER SUPPLIED`, r.source.observedAt, r.source.stock, r.status, [...a.blocks, ...a.warnings].join(" | ")];
+  });
+  return [header, ...data].map((r) => r.map(cell).join(",")).join("\r\n");
+}

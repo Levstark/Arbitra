@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -54,7 +55,7 @@ async function latestAnalysesForUser(userId: string, limit = 200) {
     })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(eq(schema.productAnalysis.userId, userId))
+    .where(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(limit);
   return rows.map(
@@ -83,7 +84,7 @@ export async function getDashboard(userId: string) {
     .select({ n: count() })
     .from(schema.usageEvents)
     .where(and(eq(schema.usageEvents.userId, userId), gte(schema.usageEvents.createdAt, monthStart), inArray(schema.usageEvents.kind, ["analysis", "scan", "seller"])));
-  const [watched] = await db.select({ n: count() }).from(schema.watchlists).where(eq(schema.watchlists.userId, userId));
+  const [watched] = await db.select({ n: count() }).from(schema.watchlists).innerJoin(schema.products, eq(schema.watchlists.productId, schema.products.id)).where(and(eq(schema.watchlists.userId, userId), realEvidence(schema.products.isDemo)));
   const recentScans = await db
     .select({
       id: schema.scans.id,
@@ -97,7 +98,7 @@ export async function getDashboard(userId: string) {
       isDemo: schema.scans.isDemo,
     })
     .from(schema.scans)
-    .where(eq(schema.scans.userId, userId))
+    .where(and(eq(schema.scans.userId, userId), realEvidence(schema.scans.isDemo)))
     .orderBy(desc(schema.scans.createdAt))
     .limit(5);
 
@@ -224,7 +225,7 @@ export async function listProductsForPicker(userId: string) {
   return db
     .select({ id: schema.products.id, title: schema.products.title })
     .from(schema.products)
-    .where(eq(schema.products.userId, userId))
+    .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.products.updatedAt))
     .limit(200);
 }

@@ -11,7 +11,7 @@ import { ProviderError, type SourceProductProvider } from "../types";
 
 export interface ManualProductInput {
   title: string;
-  price: number;
+  price: number | null;
   shipping?: number | null;
   brand?: string | null;
   model?: string | null;
@@ -63,7 +63,7 @@ export function productFromManualInput(asin: string, marketplace: AmazonMarketpl
     gtin: input.gtin?.replace(/\D/g, "") || null,
     category: input.category?.trim() || null,
     imageUrl: input.imageUrl?.trim() || null,
-    price: sourced(input.price, "user", { observedAt: now }),
+    price: input.price === null ? unavailable("Not entered") : sourced(input.price, "user", { observedAt: now }),
     shipping: input.shipping === null || input.shipping === undefined ? unavailable("Not entered") : sourced(input.shipping, "user"),
     currency: marketplace.currency,
     prime: input.prime === null || input.prime === undefined ? unavailable("Not entered") : sourced(input.prime, "user"),

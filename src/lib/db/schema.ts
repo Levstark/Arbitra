@@ -1070,3 +1070,18 @@ export type WatchlistRow = typeof watchlists.$inferSelect;
 export type AgentRunRow = typeof agentRuns.$inferSelect;
 export type AgentResultRow = typeof agentResults.$inferSelect;
 export type ExternalObservationRow = typeof externalObservations.$inferSelect;
+
+/** Private editable listing drafts. No marketplace posting or purchasing capability. */
+export const listingDrafts = pgTable("listing_drafts", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  source: jsonb("source").notNull(),
+  edit: jsonb("edit").notNull(),
+  status: text("status").notNull().default("draft"),
+  revision: integer("revision").notNull().default(1),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [
+  index("listing_drafts_user_updated_idx").on(t.userId, t.updatedAt),
+  check("listing_drafts_status_check", sql`${t.status} in ('draft', 'approved')`),
+]);

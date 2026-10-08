@@ -78,6 +78,13 @@
       "when": 1791387141863,
       "tag": "0010_external_intelligence",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1791427711286,
+      "tag": "0011_bulk_listing_studio",
+      "breakpoints": true
     }
   ]
 }

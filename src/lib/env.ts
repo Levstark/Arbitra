@@ -12,8 +12,6 @@ const bool = (def: boolean) =>
     .optional()
     .transform((v) => (v === undefined || v === "" ? def : ["1", "true", "yes", "on"].includes(v.toLowerCase())));
 
-const isProd = process.env.NODE_ENV === "production";
-
 const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   APP_URL: z.string().optional(),
@@ -32,8 +30,8 @@ const schema = z.object({
   ENCRYPTION_KEY: z.string().optional(),
 
   // Data mode
-  DATA_MODE: z.enum(["auto", "demo", "live"]).default("auto"),
-  ALLOW_DEMO_DATA: bool(!isProd),
+  DATA_MODE: z.enum(["auto", "demo", "live"]).default("live"),
+  ALLOW_DEMO_DATA: bool(false),
 
   // eBay
   EBAY_CLIENT_ID: z.string().optional(),

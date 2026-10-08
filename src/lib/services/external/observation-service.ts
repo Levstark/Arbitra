@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import { dedupeKeyFor, externalFreshness } from "@/lib/external/contract";
@@ -42,7 +43,7 @@ export function toStored(r: Row): StoredExternalObservation {
 }
 
 export async function ownsProduct(db: Db, userId: string, productId: string): Promise<boolean> {
-  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId))).limit(1);
+  const [p] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
   return Boolean(p);
 }
 

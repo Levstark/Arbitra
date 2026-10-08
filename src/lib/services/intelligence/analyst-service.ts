@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db/client";
@@ -86,12 +87,12 @@ export async function sellerSeries(userId: string): Promise<SellerSeries[]> {
   const obs = await db
     .select({ sellerUuid: schema.sellerObservations.sellerUuid, observedAt: schema.sellerObservations.observedAt, feedbackScore: schema.sellerObservations.feedbackScore, activeListingsSeen: schema.sellerObservations.activeListingsSeen, isDemo: schema.sellerObservations.isDemo })
     .from(schema.sellerObservations)
-    .where(eq(schema.sellerObservations.userId, userId))
+    .where(and(eq(schema.sellerObservations.userId, userId), realEvidence(schema.sellerObservations.isDemo)))
     .orderBy(asc(schema.sellerObservations.observedAt));
   const productObs = await db
     .select({ productId: schema.productObservations.productId, observedAt: schema.productObservations.observedAt, keys: schema.productObservations.competitorSellerKeys })
     .from(schema.productObservations)
-    .where(eq(schema.productObservations.userId, userId))
+    .where(and(eq(schema.productObservations.userId, userId), realEvidence(schema.productObservations.isDemo)))
     .orderBy(asc(schema.productObservations.observedAt));
   // per seller: running count of the user's products they competed on, at each observation time
   const appearances = new Map<string, Array<{ observedAt: string; products: number }>>();
@@ -127,7 +128,7 @@ export async function runAnalystTool(userId: string, tool: string, rawInput: unk
     case "explainScoreChange": {
       const input = ANALYST_TOOLS.explainScoreChange.input.parse(rawInput);
       const db = await getDb();
-      const [owned] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, input.productId), eq(schema.products.userId, userId))).limit(1);
+      const [owned] = await db.select({ id: schema.products.id }).from(schema.products).where(and(eq(schema.products.id, input.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
       if (!owned) throw new AppError("NOT_FOUND", "Product not found.");
       const [obs, signals] = await Promise.all([loadProductObservations(db, userId, input.productId), loadSignals(db, userId, { productId: input.productId })]);
       return explainScoreChange(obs, signals, now);
@@ -153,7 +154,7 @@ export async function runAnalystTool(userId: string, tool: string, rawInput: unk
     case "importedEvidence": {
       const input = ANALYST_TOOLS.importedEvidence.input.parse(rawInput);
       const db = await getDb();
-      const [owned] = await db.select({ id: schema.products.id, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, input.productId), eq(schema.products.userId, userId))).limit(1);
+      const [owned] = await db.select({ id: schema.products.id, isDemo: schema.products.isDemo }).from(schema.products).where(and(eq(schema.products.id, input.productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
       if (!owned) throw new AppError("NOT_FOUND", "Product not found.");
       const ev = await loadImportedEvidence(db, userId, input.productId, now);
       const evidence: AnalystResult<unknown>["evidence"] = [];

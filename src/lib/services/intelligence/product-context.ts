@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -40,7 +41,7 @@ export async function listResearchedProducts(userId: string, limit = 200): Promi
     })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(eq(schema.productAnalysis.userId, userId))
+    .where(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(limit * 5);
   const seen = new Map<string, ResearchedProduct>();
@@ -72,13 +73,13 @@ export async function getProductContext(userId: string, productId: string | null
   const [product] = await db
     .select()
     .from(schema.products)
-    .where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId)))
+    .where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo))))
     .limit(1);
   if (!product) return null;
   const [analysis] = await db
     .select({ id: schema.productAnalysis.id, result: schema.productAnalysis.result })
     .from(schema.productAnalysis)
-    .where(and(eq(schema.productAnalysis.productId, productId), eq(schema.productAnalysis.userId, userId)))
+    .where(and(eq(schema.productAnalysis.productId, productId), and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo))))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1);
   if (!analysis) return null;

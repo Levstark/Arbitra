@@ -1,4 +1,5 @@
 import "server-only";
+import { realEvidence } from "@/lib/data-policy";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
@@ -100,7 +101,7 @@ export async function loadProductObservations(db: Db, userId: string, productId:
   const rows = await db
     .select()
     .from(schema.productObservations)
-    .where(and(eq(schema.productObservations.userId, userId), eq(schema.productObservations.productId, productId)))
+    .where(and(and(eq(schema.productObservations.userId, userId), realEvidence(schema.productObservations.isDemo)), eq(schema.productObservations.productId, productId)))
     .orderBy(desc(schema.productObservations.observedAt))
     .limit(limit);
   return rows.reverse().map(rowToObservation);
@@ -114,7 +115,7 @@ export async function loadObservationsByProduct(db: Db, userId: string, productI
     const rows = await db
       .select()
       .from(schema.productObservations)
-      .where(and(eq(schema.productObservations.userId, userId), inArray(schema.productObservations.productId, productIds.slice(i, i + 200))))
+      .where(and(and(eq(schema.productObservations.userId, userId), realEvidence(schema.productObservations.isDemo)), inArray(schema.productObservations.productId, productIds.slice(i, i + 200))))
       .orderBy(asc(schema.productObservations.observedAt));
     for (const r of rows) {
       const arr = out.get(r.productId) ?? [];
@@ -126,7 +127,7 @@ export async function loadObservationsByProduct(db: Db, userId: string, productI
 }
 
 export async function loadSignals(db: Db, userId: string, opts: { productId?: string; sinceDays?: number; limit?: number } = {}): Promise<Signal[]> {
-  const conds = [eq(schema.intelligenceSignals.userId, userId)];
+  const conds = [and(eq(schema.intelligenceSignals.userId, userId), realEvidence(schema.intelligenceSignals.isDemo))];
   if (opts.productId) conds.push(eq(schema.intelligenceSignals.productId, opts.productId));
   if (opts.sinceDays) conds.push(gte(schema.intelligenceSignals.detectedAt, new Date(Date.now() - opts.sinceDays * 86_400_000)));
   const rows = await db
@@ -298,7 +299,7 @@ export async function recordImportObservation(
   const [latest] = await db
     .select({ result: schema.productAnalysis.result })
     .from(schema.productAnalysis)
-    .where(and(eq(schema.productAnalysis.userId, args.userId), eq(schema.productAnalysis.productId, args.productId)))
+    .where(and(and(eq(schema.productAnalysis.userId, args.userId), realEvidence(schema.productAnalysis.isDemo)), eq(schema.productAnalysis.productId, args.productId)))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1);
   if (!latest) return null;

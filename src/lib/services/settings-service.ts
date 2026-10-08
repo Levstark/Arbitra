@@ -1,4 +1,6 @@
 import "server-only";
+import { demoEnvironment } from "@/lib/data-policy";
+import { AppError } from "@/lib/api/errors";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
 import { resolveSettings, type ResearchSettings } from "@/lib/domain/settings";
@@ -57,6 +59,7 @@ export async function updateSettings(userId: string, settings: ResearchSettings)
 }
 
 export async function setDataMode(userId: string, dataMode: "auto" | "demo") {
+  if (dataMode === "demo" && !demoEnvironment()) throw new AppError("VALIDATION", "Sample data is available only in an explicit test environment.");
   const db = await getDb();
   await db
     .insert(schema.userSettings)
@@ -128,7 +131,7 @@ export async function getSettingsPageData(userId: string) {
   try {
     const p = providersFor(ctx);
     mode = p.mode;
-    modeReason = p.warnings[0] ?? (p.mode === "live" ? "Using live provider data" : "");
+    modeReason = p.warnings[0] ?? (p.mode === "live" ? "Real evidence from captures, imports, observations and optional official APIs" : "");
   } catch (err) {
     modeReason = err instanceof Error ? err.message : "No data source configured";
   }

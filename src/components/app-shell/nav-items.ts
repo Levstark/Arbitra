@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "studios",
     label: "Studios & tools",
     items: [
+      { href: "/studio/bulk", label: "Bulk Listing Studio", icon: PenLine, keywords: "bulk drafts export csv listings" },
       { href: "/studio/listing", label: "Listing Studio", icon: PenLine, keywords: "title description psychology" },
       { href: "/studio/creative", label: "Creative Studio", icon: Image, keywords: "images photos" },
       { href: "/autopsy", label: "Product Autopsy", icon: Stethoscope, keywords: "why failed" },
