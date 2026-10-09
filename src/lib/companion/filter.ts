@@ -59,6 +59,7 @@ export function filterCapture(c: BrowserCapture): { ok: true; value: FilteredCap
         title: txt(c.product.title, 300),
         url: link(c.product.url) ?? safe.url,
         brand: txt(c.product.brand, 120),
+        model: txt(c.product.model, 120), mpn: txt(c.product.mpn, 120), colour: txt(c.product.colour, 80), size: txt(c.product.size, 80), material: txt(c.product.material, 120),
         category: txt(c.product.category, 300),
         imageUrl: imageLink(c.product.imageUrl),
         availabilityText: personal(c.product.availabilityText, 200),

@@ -1,3 +1,4 @@
+import { canonicalProductUrl, productAsin } from "@/lib/domain/product-identity";
 import { runAnalysis, type AnalysisResult } from "@/lib/domain/analysis";
 import { buildQueryPlan } from "@/lib/domain/query-builder";
 import type { ResearchSettings } from "@/lib/domain/settings";
@@ -16,7 +17,7 @@ import type { SupplierRecord } from "./types";
  */
 
 export const CAPTURE_MARKETPLACE = "SUPPLIER_CAPTURE";
-const ASIN = /^B0[A-Z0-9]{8}$/;
+
 
 /** Stable product id for a captured supplier product (ASIN/SKU when present, else the URL or title). */
 export function captureProductId(r: Pick<SupplierRecord, "supplier" | "supplierRef" | "productUrl" | "title">): string {
@@ -26,6 +27,7 @@ export function captureProductId(r: Pick<SupplierRecord, "supplier" | "supplierR
 
 /** Extra product facts a browser capture can add (observed on the page; never invented). */
 export interface CaptureExtras {
+  model?: string | null; mpn?: string | null; colour?: string | null; size?: string | null; material?: string | null;
   imageUrl?: string | null;
   category?: string | null;
   starRating?: number | null;
@@ -36,22 +38,23 @@ export interface CaptureExtras {
 
 export function productFromSupplierCapture(r: SupplierRecord, observedAt: string, extras: CaptureExtras = {}): SourceProduct {
   const observed = "browser_observed" as const;
-  const ref = r.supplierRef?.toUpperCase() ?? null;
+
   const supplierSource = "supplier_observation" as const;
   const stock = r.stockStatus === "in_stock" ? "in_stock" : r.stockStatus === "low_stock" ? "limited" : r.stockStatus === "out_of_stock" ? "out_of_stock" : "unknown";
   const specs: Record<string, string> = { ...r.attributes };
   if (r.variation) specs["Variation"] = r.variation;
+  for (const [key, value] of [["Colour", extras.colour], ["Size", extras.size], ["Material", extras.material]]) if (key && value) specs[key] = value;
   return {
     sourceMarketplace: CAPTURE_MARKETPLACE,
     sourceProductId: captureProductId(r),
-    asin: ref && ASIN.test(ref) ? ref : null,
-    url: r.productUrl ?? "",
+    asin: productAsin(r.supplierRef, r.productUrl),
+    url: r.productUrl ? canonicalProductUrl(r.productUrl) : "",
     title: r.title,
     brand: r.brand,
-    model: null,
-    mpn: null,
+    model: extras.model ?? r.attributes.Model ?? null,
+    mpn: extras.mpn ?? r.attributes.MPN ?? null,
     gtin: extras.gtin ?? null,
-    category: extras.category ?? null,
+    category: extras.category ?? r.attributes.Category ?? null,
     imageUrl: extras.imageUrl && /^https?:\/\//.test(extras.imageUrl) ? extras.imageUrl : null,
     price: r.price === null ? unavailable("No price in the capture") : sourced(r.price, supplierSource, { note: `Captured from ${r.supplier}` }),
     shipping: r.postage === null ? unavailable("Postage not captured") : sourced(r.postage, supplierSource),

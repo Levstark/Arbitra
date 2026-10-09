@@ -1,8 +1,20 @@
 # HANDOFF — Arbitra (product research app)
 
-## Current state — Phase 10, 9 October 2026
+## Current state — Phase 10 Follow-up Repair: Amazon URL → Capture → Analysis Pipeline, 9 October 2026
 
-**This section supersedes the historical session notes below. Continue the existing project; do not reset, re-scaffold, switch to an earlier checkpoint, or begin Phase 11.** Branch: `milestone/intelligence-hud-v2`; Phase 9 base: `80476fa`. All implementation is saved in this Mac repository. All locally controllable release checks below PASS. Completion tag: `phase10-intelligence-hud-v2`; resolve the exact release commit with `git rev-parse phase10-intelligence-hud-v2`. Optional external access limitations remain explicit below.
+**This section supersedes the historical session notes below. Continue the existing project; do not reset, re-scaffold, switch to an earlier checkpoint, or begin Phase 11.** Branch: `milestone/intelligence-hud-v2`; Phase 9 base: `80476fa`. All implementation is saved in this Mac repository. All locally controllable release checks below PASS. Completion tag: `phase10-pipeline-repair` (predecessor tag `phase10-intelligence-hud-v2`); resolve the exact release commit with `git rev-parse phase10-pipeline-repair`. Optional external access limitations remain explicit below.
+
+### Phase 10 Follow-up Repair: Amazon URL → Capture → Analysis & Listing Pipeline
+
+- **Root cause:** Following Phase 10 completion, an end-to-end workflow issue was resolved: pasting an Amazon URL created a research product identified by ASIN/canonical URL, but subsequent Browser Companion captures did not update the existing research record because of ASIN/canonical URL normalization differences, supplier record matching criteria, and pricing constraints. Furthermore, missing supplier shipping was defaulting to free delivery (£0), artificially fabricating profit numbers for unevidenced products.
+- **Product Identity & ASIN Linking (`src/lib/domain/product-identity.ts`):** Canonical Amazon URL normalization (`canonicalProductUrl`) strips referral/tracking tags while preserving canonical `/dp/<ASIN>` paths. Unified `productAsin` and `sameProduct` match products by extracted ASIN (including case-insensitive matching, `B0...` aliases, and `amazon:B0...` supplier prefixes) or canonical source URLs without fetching pages or relying on titles.
+- **Late Companion Capture & Identity Preservation:** `processBrowserCapture` in `src/lib/services/companion/capture-service.ts` and `analyseCaptureProduct` in `src/lib/services/ingestion/import-service.ts` now match existing research products via `sameProduct`, preserve the original product `id`, `sourceProductId`, and `sourceMarketplace`, prevent duplicate record creation, and refresh existing products when newly captured facts arrive.
+- **Refresh Data & Fact Propagation:** `refreshProduct` in `src/lib/services/analysis-service.ts` re-evaluates stored supplier observations and capture extras (`model`, `mpn`, `colour`, `size`, `material`, `features`, `imageUrl`), re-scores the product, and updates analysis without requiring external API calls.
+- **Delivery Cost Correction:** Missing supplier delivery cost (`product.shipping.value === null`) no longer defaults to £0 ("Assumed free delivery"). In `src/lib/domain/analysis.ts`, `src/lib/intelligence/opportunity.ts`, and `src/lib/services/analyst/dossier-service.ts`, unknown delivery cost leaves `estimatedNetProfit`, `marginPct`, `roiPct`, and related profit metrics `null` (UNAVAILABLE / qualified), adding `"Supplier delivery"` to missing factors rather than fabricating profit.
+- **Missing Values & Zero Integrity:** Unknown values remain `null` / UNAVAILABLE. Empty form strings for ratings, reviews, and prices do not coerce to zero (`schemas.ts`), while genuine measured zero values survive. Evidence-empty products do not receive unsupported numeric risk scores.
+- **Research Required UX (`src/components/product/research-actions.tsx`):** Unevidenced products clearly display "PRODUCT DETAILS NOT CAPTURED YET" and "RESEARCH REQUIRED" with direct actions to capture source product, add details manually, import product data, or return to analysis.
+- **Listing Studio & Bulk Listing Studio:** Unevidenced products display "RESEARCH REQUIRED" and are blocked from completed status. Evidenced products generate factual titles, structured descriptions (`KNOWN FACTS`, `USER-SUPPLIED DETAILS`, `UNAVAILABLE DETAILS`), and price references (`research_sold` or `listing_asking`). Bulk Listing Studio distinguishes `READY`, `NEEDS REVIEW`, and `RESEARCH REQUIRED` readiness states with complete edit, save, reopen, bulk edit, and CSV export workflows.
+- **Browser Companion Rebuilt:** Shipped extension bundle (`extension/build/capture.js`, `extension/build/popup.js`) was rebuilt and verified to match source code, incorporating expanded attribute extraction (`model`, `mpn`, `colour`, `size`, `material`) and privacy safeguards.
 
 ### Current architecture
 
@@ -20,13 +32,14 @@
 ### Final verification record
 
 - Typecheck, lint and production build: PASS.
-- Unit/integration tests: **44 files, 712 tests PASS**. Removed the old assertion-free `zz-dbg` debug writer; added real-evidence, draft/history/isolation and OpenAI regressions. Demo-oriented legacy tests explicitly opt into fixtures; real-mode tests disable them.
-- Desktop Playwright: **93/93 PASS** on the final production build.
-- Mobile Playwright: **28/28 PASS** at 390x844 after the latest fixes.
-- Real-evidence browser workflow: **65/65 PASS**, with no browser errors. Covers missing-API analysis, stored imports, Discover, Scanner availability, Analyst, CORE, draft create/edit/save/reopen/approve/export, bulk edits, revision history, cross-user isolation, Settings and 24 normal pages. Layout/a11y checks cover 390x844, 393x852, 430x932, 1280x720, 1440x900 and 1728x1117; mobile draft edits persist.
-- Accessibility: **46 page audits, 0 blocking and 0 advisory violations**, plus keyboard skip-link/palette checks. Real-evidence suite adds **30 page/viewport audits with 0 serious/critical violations**, including Bulk Listing Studio. Automated checks are not a claim of exhaustive manual assistive-technology certification.
-- Supabase schema/RLS audit: PASS (42 tables, 622 columns, 13 migrations; no issues).
-- Secret scan: **PASS, 0 findings** across 1,719 source/build/log files and 850 historical Git blobs. Includes untracked release files, served client/server build output, configured-secret exact matching and credential-pattern scanning. `.env.local` is ignored; no unsafe public credential variables. Secret values were never printed.
+- Unit/integration tests: **45 files, 724 tests PASS** (includes `tests/unit/product-pipeline.test.ts` verifying URL-only null states, late capture updates, duplicate prevention, query-linked research, factual descriptions, delivery cost null integrity, and demo isolation).
+- End-to-end browser pipeline (`tests/e2e/product-pipeline.mjs`): **40/40 workflow checks PASS; 24 accessibility audits clear** across viewports 1440x900, 390x844, 393x852, and 430x932.
+- Desktop Playwright (`tests/e2e/ui-flow.mjs`): **93/93 PASS** on the production build.
+- Mobile Playwright (`tests/e2e/mobile-flow.mjs`): **28/28 PASS** at 390x844.
+- Real-evidence browser workflow (`tests/e2e/real-evidence-flow.mjs`): **65/65 PASS**, with no browser errors.
+- Accessibility: **46 page audits, 0 blocking and 0 advisory violations**, plus keyboard skip-link/palette checks.
+- Supabase schema/RLS audit (`scripts/verify-database.mjs`): PASS (42 tables, 622 columns, 13 migrations; no issues).
+- Secret scan (`scripts/secret-scan.mjs`): **PASS, 0 findings** across 1,714 source/build/log files and 900 historical Git blobs. `.env.local` is ignored; no unsafe public credential variables. Secret values were never printed.
 
 Browser verification runs against production builds using disposable local accounts/PGlite data, not the user's Supabase rows. Existing desktop/mobile fixture suites explicitly enable demo fixtures in a separate server; the real-evidence suite disables demo and all marketplace/LLM credentials. Screenshots and raw verification logs are under the Codex task's `work/phase10` directory; selected final evidence is copied to `outputs`. The existing user dev server on port 3000 is preserved. Verification servers use 3001/3002.
 

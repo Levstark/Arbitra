@@ -39,6 +39,7 @@ export async function addDrafts(userId: string, input: unknown, dbIn?: Db) {
       productId: p!.id, url: result.product.url, reference: result.product.asin ?? result.product.sourceProductId,
       supplier: dossier?.evidence?.supplier?.supplier ?? new URL(result.product.url || "https://unknown.invalid").hostname,
       provenance: result.product.source, observedAt: result.product.source === "unavailable" ? null : result.product.checkedAt,
+      suggestedPrice: dossier?.profit.salePrice ?? null, priceBasis: dossier?.profit.salePriceBasis ?? "none",
       facts: factsFromAnalysis(result), supplierPrice: dossier?.profit.supplierPrice ?? result.product.price.value,
       supplierShipping: dossier?.evidence?.supplier?.postage ?? result.product.shipping.value,
       stock: dossier?.evidence?.supplier?.stockStatus ?? result.product.availability.value,

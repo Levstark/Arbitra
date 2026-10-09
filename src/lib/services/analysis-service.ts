@@ -1,9 +1,13 @@
 import "server-only";
+import { sameProduct } from "@/lib/domain/product-identity";
+import { productFromSupplierCapture } from "@/lib/ingestion/capture-product";
+import type { SupplierRecord } from "@/lib/ingestion/types";
+import { captureExtrasFor } from "./companion/extras";
 import { demoEnvironment, realEvidence } from "@/lib/data-policy";
 import { researchReference } from "@/lib/domain/research-reference";
 import { buildQueryPlan } from "@/lib/domain/query-builder";
 import { isUuid } from "@/lib/validation/ids";
-import { and, desc, eq, lt, or, ne } from "drizzle-orm";
+import { and, desc, eq, lt, ne } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import { type AmazonMarketplace } from "@/lib/domain/amazon-url";
 import { runAnalysis, type AnalysisInput, type AnalysisResult } from "@/lib/domain/analysis";
@@ -71,12 +75,17 @@ function cleanOverrides(o: Overrides | undefined | null): Overrides {
 }
 
 async function storedProductAsSource(db: Db, userId: string, marketplace: AmazonMarketplace, asin: string, url: string): Promise<SourceProduct | null> {
-  const rows = await db.select({ result: schema.productAnalysis.result })
-    .from(schema.products).innerJoin(schema.productAnalysis, eq(schema.productAnalysis.productId, schema.products.id))
-    .where(and(eq(schema.products.userId, userId), eq(schema.products.isDemo, false), eq(schema.productAnalysis.isDemo, false),
-      or(eq(schema.products.asin, asin), eq(schema.products.sourceUrl, url), eq(schema.products.sourceProductId, asin))))
-    .orderBy(desc(schema.productAnalysis.calculatedAt)).limit(1);
-  return rows.length ? (rows[0].result as AnalysisResult).product : null;
+  const products = await db.select().from(schema.products).where(and(eq(schema.products.userId, userId), eq(schema.products.isDemo, false))).orderBy(desc(schema.products.updatedAt)).limit(2000);
+  const matched = products.find((p) => sameProduct(p, asin, url));
+  const [analysis] = matched ? await db.select({ result: schema.productAnalysis.result }).from(schema.productAnalysis).where(and(eq(schema.productAnalysis.userId, userId), eq(schema.productAnalysis.productId, matched.id), eq(schema.productAnalysis.isDemo, false))).orderBy(desc(schema.productAnalysis.calculatedAt)).limit(1) : [];
+  const previous = analysis ? (analysis.result as AnalysisResult).product : null;
+  const observations = await db.select().from(schema.supplierObservations).where(eq(schema.supplierObservations.userId, userId)).orderBy(desc(schema.supplierObservations.observedAt)).limit(2000);
+  const observation = observations.find((o) => (matched && o.productId === matched.id) || sameProduct({ asin, sourceProductId: asin, sourceUrl: url }, o.supplierRef, o.productUrl));
+  if (!observation || (previous && previous.source !== "unavailable" && Date.parse(previous.checkedAt) >= observation.observedAt.getTime())) return previous;
+  const record = { ...observation, kind: "supplier_product", provenance: { source: "supplier_observation", label: "Saved supplier observation", sourceType: "manual", importedAt: observation.observedAt.toISOString(), observedAt: observation.observedAt.toISOString(), confidence: observation.confidence, rawRef: null, historical: true } } as SupplierRecord;
+  const source = productFromSupplierCapture(record, observation.observedAt.toISOString(), matched ? await captureExtrasFor(db, userId, matched.id) : {});
+  if (matched) { source.sourceMarketplace = matched.sourceMarketplace; source.sourceProductId = matched.sourceProductId; }
+  return source;
 }
 
 export async function loadPriceHistory(db: Db, productId: string | null): Promise<PricePoint[]> {
@@ -141,6 +150,7 @@ export async function analyseForUser(ctx: UserContext, input: AnalyseInput, opts
   const sourceProviders = parsed.amazon ? providers : { ...providers, source: { info: { id: "manual", label: "Manual", source: "user" as const, configured: true }, getProduct: async () => { throw new Error("Capture required"); } } };
   const product = stored && stored.source !== "unavailable" && !input.manual
     ? stored : await fetchSourceProduct(db, ctx, sourceProviders, parsed.asin, parsed.marketplace, parsed.canonicalUrl, input.manual);
+  if (stored && input.manual) { product.sourceMarketplace = stored.sourceMarketplace; product.sourceProductId = stored.sourceProductId; }
   if (!parsed.amazon && !stored) { product.sourceMarketplace = "SUPPLIER_URL"; product.asin = null; }
   if (product.source === "unavailable") warnings.push("NO DATA YET. This link is saved for research. Capture the public product page, import supplier data, or enter facts manually. Demand and prices remain unavailable.");
 

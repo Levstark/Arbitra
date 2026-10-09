@@ -11,10 +11,12 @@ import { ProviderError, type SourceProductProvider } from "../types";
 
 export interface ManualProductInput {
   title: string;
+  features?: string[];
   price: number | null;
   shipping?: number | null;
   brand?: string | null;
   model?: string | null;
+  mpn?: string | null;
   gtin?: string | null;
   category?: string | null;
   imageUrl?: string | null;
@@ -59,7 +61,7 @@ export function productFromManualInput(asin: string, marketplace: AmazonMarketpl
     title: input.title.trim(),
     brand: input.brand?.trim() || null,
     model: input.model?.trim() || null,
-    mpn: input.model?.trim() || null,
+    mpn: input.mpn?.trim() || null,
     gtin: input.gtin?.replace(/\D/g, "") || null,
     category: input.category?.trim() || null,
     imageUrl: input.imageUrl?.trim() || null,
@@ -71,7 +73,7 @@ export function productFromManualInput(asin: string, marketplace: AmazonMarketpl
     reviewCount: input.reviewCount === null || input.reviewCount === undefined ? unavailable("Not entered") : sourced(input.reviewCount, "user"),
     availability: sourced(input.availability ?? "unknown", input.availability ? "user" : "unavailable"),
     specs,
-    features: [],
+    features: input.features ?? [],
     checkedAt: now,
     source: "user",
   };

@@ -16,13 +16,13 @@ import { ApiError, api } from "@/lib/client-api";
 /** What one analysis does, in order. Shown while the request runs — as the plan, never as fake per-step progress. */
 const STEPS = ["Reading the product link", "Fetching the source product", "Building smart eBay searches", "Matching listings & separating variations", "Collecting sold data where available", "Scoring demand, competition, profit and risk"];
 
-export function AnalyseForm({ demoProducts, initialUrl }: { demoProducts: Array<{ asin: string; name: string }>; initialUrl?: string }) {
+export function AnalyseForm({ demoProducts, initialUrl, showDetails }: { demoProducts: Array<{ asin: string; name: string }>; initialUrl?: string; showDetails?: boolean }) {
   const router = useRouter();
   const [url, setUrl] = useState(initialUrl ?? "");
   const [busy, setBusy] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const [manual, setManual] = useState<{ asin: string; url: string } | null>(null);
+  const [manual, setManual] = useState<{ asin: string; url: string } | null>(showDetails && initialUrl ? { asin: "", url: initialUrl } : null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => () => {
@@ -182,7 +182,8 @@ function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSub
               price: n("price"),
               shipping: n("shipping"),
               brand: s("brand") || null,
-              model: s("model") || null,
+              category: s("category") || null, features: s("features").split("\n").filter(Boolean),
+              model: s("model") || null, mpn: s("mpn") || null,
               gtin: s("gtin") || null,
               colour: s("colour") || null,
               size: s("size") || null,
@@ -200,7 +201,10 @@ function ManualEntry({ asin, url, onSubmit }: { asin: string; url: string; onSub
           <F id="price" label="Price (£), if known" inputMode="decimal" />
           <F id="shipping" label="Delivery cost (£)" inputMode="decimal" placeholder="0 if free" />
           <F id="brand" label="Brand" />
+          <F id="category" label="Category" />
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="m-features">Known features (one per line)</Label><textarea id="m-features" name="features" className="min-h-28 w-full rounded-md border border-input bg-background p-3 text-base" /></div>
           <F id="model" label="Model number" />
+          <F id="mpn" label="Manufacturer part number, if known" />
           <F id="gtin" label="EAN / UPC (if shown)" inputMode="numeric" />
           <F id="packSize" label="Pack size" inputMode="numeric" placeholder="1" />
           <F id="colour" label="Colour" />

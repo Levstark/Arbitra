@@ -56,6 +56,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "product.reviewCount": "Review count",
   "product.asin": "ASIN",
   "product.brand": "Brand",
+  "product.model": "Model", "product.mpn": "MPN", "product.colour": "Colour", "product.size": "Size", "product.material": "Material",
   "product.category": "Category",
   "product.imageUrl": "Image",
   "product.variation": "Variation",

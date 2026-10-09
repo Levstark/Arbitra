@@ -28,11 +28,11 @@ const selectCls = "h-10 w-full rounded-md border border-input bg-surface-2/70 px
  * GENERIC CAPTURE for sites without an adapter (or without the extension): type or paste what the
  * page shows. Everything here is USER SUPPLIED; empty fields stay empty and are listed as missing.
  */
-export function GenericCaptureForm({ products }: { products: Array<{ id: string; title: string; isDemo: boolean }> }) {
+export function GenericCaptureForm({ products, initialUrl, initialProduct }: { products: Array<{ id: string; title: string; isDemo: boolean }>; initialUrl?: string; initialProduct?: string }) {
   const router = useRouter();
-  const [f, setF] = useState(EMPTY);
+  const [f, setF] = useState({ ...EMPTY, url: initialUrl ?? "" });
   const [kind, setKind] = useState<"product" | "listing">("product");
-  const [productId, setProductId] = useState("");
+  const [productId, setProductId] = useState(products.some((p) => p.id === initialProduct) ? initialProduct! : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);

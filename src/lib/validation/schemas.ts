@@ -8,11 +8,13 @@ const optionalMoney = z
   .transform((v) => (v === "" || v === undefined ? null : v));
 
 export const manualProductSchema = z.object({
+  features: z.array(z.string().trim().min(1).max(300)).max(12).optional(),
   title: z.string().trim().min(5, "Enter the product title").max(500),
   price: optionalMoney,
   shipping: optionalMoney.optional(),
   brand: z.string().trim().max(100).nullish(),
   model: z.string().trim().max(100).nullish(),
+  mpn: z.string().trim().max(100).nullish(),
   gtin: z
     .string()
     .trim()
@@ -21,8 +23,8 @@ export const manualProductSchema = z.object({
     .or(z.literal("").transform(() => null)),
   category: z.string().trim().max(120).nullish(),
   imageUrl: z.string().trim().url().max(1000).nullish().or(z.literal("").transform(() => null)),
-  rating: z.coerce.number().min(0).max(5).nullish(),
-  reviewCount: z.coerce.number().int().min(0).nullish(),
+  rating: z.preprocess((v) => v === "" ? null : v, z.coerce.number().min(0).max(5).nullish()),
+  reviewCount: z.preprocess((v) => v === "" ? null : v, z.coerce.number().int().min(0).nullish()),
   prime: z.boolean().nullish(),
   availability: z.enum(["in_stock", "limited", "out_of_stock", "unknown"]).optional(),
   colour: z.string().trim().max(50).nullish(),

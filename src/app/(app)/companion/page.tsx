@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { canonicalProductUrl } from "@/lib/domain/product-identity";
 import { History, KeyRound, PenLine, PlugZap } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { listCaptures } from "@/lib/services/companion/capture-service";
@@ -16,7 +18,9 @@ import { Freshness, StatusDot } from "@/components/system/status";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Browser Companion" };
 
-export default async function CompanionPage() {
+export default async function CompanionPage({ searchParams }: { searchParams: Promise<{ url?: string; product?: string }> }) {
+  const params = await searchParams;
+  const sourceUrl = params.url ? canonicalProductUrl(params.url) : "";
   const user = await requireUser();
   const [tokens, captures, products] = await Promise.all([listCompanionTokens(user.id), listCaptures(user.id, { limit: 100 }), listProductOptions(user.id)]);
   const titles = new Map(products.map((p) => [p.id, p.title]));
@@ -46,6 +50,7 @@ export default async function CompanionPage() {
       <Note>
         The companion reads <strong>only the page you choose to capture</strong>, after you click. It never runs in the background, never reads checkout, basket, sign-in or account pages, never reads form fields or reviewer names, and strips delivery addresses, postcodes, emails and phone numbers. It doesn&apos;t click, navigate, buy or solve CAPTCHAs. You review and edit everything before it&apos;s saved.
       </Note>
+      {sourceUrl ? <Panel label="Capture this product"><a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-core underline">Open source page</a><p className="text-sm">On the source page, click the Browser Companion extension, review the public product facts, then save. Matching ASINs automatically update the existing research record.</p>{products.some((p) => p.id === params.product) ? <Link className="inline-flex min-h-11 items-center text-core underline" href={`/products/${params.product}`}>Return to product and refresh</Link> : null}</Panel> : null}
       <ProvenanceLegend />
 
       <Panel label="Step 1" title="Connect the Chrome extension" icon={KeyRound}>
@@ -57,7 +62,7 @@ export default async function CompanionPage() {
 
       <Panel label="Step 2" title="Generic capture (any website)" icon={PenLine}>
         <p className="mb-4 text-sm text-muted-foreground">For a site without an adapter, or when you don&apos;t have the extension handy: type or paste what the page shows. Everything here is USER SUPPLIED; empty fields stay empty.</p>
-        <GenericCaptureForm products={products} />
+        <GenericCaptureForm products={products} initialUrl={sourceUrl} initialProduct={params.product} />
       </Panel>
 
       <Panel label="Observations" title="Capture history" icon={History} meta={<span className="font-mono tabular">{captures.length}</span>}>

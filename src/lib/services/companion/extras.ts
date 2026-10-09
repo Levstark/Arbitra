@@ -26,6 +26,7 @@ export async function captureExtrasFor(db: Db, userId: string, productId: string
   const p = ((capture?.payload as { product?: Record<string, unknown> | null } | undefined)?.product ?? null) as Record<string, unknown> | null;
   const str = (v: unknown) => (typeof v === "string" && v ? v : null);
   return {
+    model: str(p?.model), mpn: str(p?.mpn), colour: str(p?.colour), size: str(p?.size), material: str(p?.material),
     imageUrl: str(p?.imageUrl),
     category: str(p?.category),
     gtin: str(p?.gtin),

@@ -113,7 +113,9 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
       salePrice = ep.salePrice;
       salePriceBasis = evidence?.research?.avgSoldPrice != null ? "research_sold" : "listing_asking";
     }
-    const supplierShipping = supplierFromCapture ? (evidence?.supplier?.postage ?? 0) : (result.profit.supplierShipping.value ?? 0);
+    if (salePrice === null && evidence?.research?.avgSoldPrice != null) { salePrice = evidence.research.avgSoldPrice; salePriceBasis = "research_sold"; }
+    if (salePrice === null && evidence?.listings?.medianTotalPrice != null) { salePrice = evidence.listings.medianTotalPrice; salePriceBasis = "listing_asking"; }
+    const supplierShipping = supplierFromCapture ? (evidence?.supplier?.postage ?? null) : result.profit.supplierShipping.value;
     const pi = computeProfitIntelligence({
       supplierCost: supplierPrice,
       supplierShipping,
@@ -174,15 +176,15 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
         supplierPriceSource,
         salePrice,
         salePriceBasis,
-        netProfit: num(pi.estimatedNetProfit),
-        marginPct: num(pi.marginPct),
-        roiPct: num(pi.roiPct),
-        breakEven: num(pi.breakEvenPrice),
-        minViable: num(pi.minimumViablePrice),
-        riskAdjusted: num(pi.riskAdjustedProfit),
-        meetsMinProfit: pi.meetsMinProfit,
-        meetsMinMargin: pi.meetsMinMargin,
-        missing: pi.missing,
+        netProfit: supplierShipping === null ? null : num(pi.estimatedNetProfit),
+        marginPct: supplierShipping === null ? null : num(pi.marginPct),
+        roiPct: supplierShipping === null ? null : num(pi.roiPct),
+        breakEven: supplierShipping === null ? null : num(pi.breakEvenPrice),
+        minViable: supplierShipping === null ? null : num(pi.minimumViablePrice),
+        riskAdjusted: supplierShipping === null ? null : num(pi.riskAdjustedProfit),
+        meetsMinProfit: supplierShipping === null ? null : pi.meetsMinProfit,
+        meetsMinMargin: supplierShipping === null ? null : pi.meetsMinMargin,
+        missing: supplierShipping === null ? [...pi.missing, "Supplier delivery"] : pi.missing,
         warnings: pi.warnings.filter((w) => w.code !== "MISSING_SUPPLIER_COST" && w.code !== "MISSING_SALE_PRICE" && w.code !== "NO_GOALS").map((w) => w.message),
         assumptions: pi.assumptions.slice(0, 4),
       },

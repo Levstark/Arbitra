@@ -54,6 +54,7 @@ export const productSchema = z.object({
   sku: str(80),
   gtin: z.string().regex(/^\d{8,14}$/).nullable().optional().transform((v) => v ?? null),
   brand: str(120),
+  model: str(120), mpn: str(120), colour: str(80), size: str(80), material: str(120),
   category: str(300),
   imageUrl: httpUrl,
   price: money,

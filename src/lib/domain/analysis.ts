@@ -197,7 +197,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
   const ov = input.overrides ?? {};
   const supplierPrice: Sourced<number> =
     ov.supplierPrice !== undefined && ov.supplierPrice !== null ? sourced(ov.supplierPrice, "user") : product.price;
-  const supplierShipping: Sourced<number> = product.shipping.value === null ? sourced(0, "estimated", { confidence: 0.5, note: "Assumed free delivery" }) : product.shipping;
+  const supplierShipping: Sourced<number> = product.shipping;
 
   const competitorTotals = competitorsRaw.map((c) => c.listing.price + (c.listing.shipping ?? 0));
   const similarTotals = similarRaw.map((c) => c.listing.price + (c.listing.shipping ?? 0));
@@ -214,7 +214,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
 
   let profitResult: ProfitResult | null = null;
   let targets: TargetPrices | null = null;
-  if (supplierPrice.value !== null) {
+  if (supplierPrice.value !== null && supplierShipping.value !== null) {
     const base = {
       supplierPrice: supplierPrice.value,
       supplierShipping: supplierShipping.value ?? 0,
@@ -230,7 +230,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
 
   // per-listing margin at that listing's price
   const listingMargin = (l: MarketplaceListing): number | null => {
-    if (supplierPrice.value === null) return null;
+    if (supplierPrice.value === null || supplierShipping.value === null || l.shipping === null) return null;
     const r = calculateProfit({
       supplierPrice: supplierPrice.value,
       supplierShipping: supplierShipping.value ?? 0,
@@ -305,6 +305,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
     pricedNearBreakEven: competition.pricedNearBreakEven,
   });
 
+  if (product.source === "unavailable" || (product.price.value === null && !product.brand && (!product.availability.value || product.availability.value === "unknown"))) { risk.score = null; risk.factors = [{ label: "Risk", value: "UNAVAILABLE - product facts not captured", impact: "neutral" }]; }
   const opportunity = opportunityScore(
     { demand: demand.score, competition: competitionScore.score, profit: profitScore.score, risk: risk.score },
     settings.weights,

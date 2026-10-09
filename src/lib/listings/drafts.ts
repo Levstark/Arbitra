@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ProductFacts, MarketContext } from "@/lib/intelligence/core";
 import type { FeeSettings } from "@/lib/domain/settings";
 import { generateListing, scoreTitle, termKey } from "@/lib/intelligence/listing-studio";
-import { calculateProfit } from "@/lib/domain/profit";
+import { calculateFees, calculateProfit } from "@/lib/domain/profit";
 
 const amount = z.number().finite().min(0).max(100_000).nullable();
 export const draftEditSchema = z.object({
@@ -23,6 +23,7 @@ export interface DraftSource {
   supplierPrice: number | null; supplierShipping: number | null;
   stock: string | null; currency: string; market: MarketContext | null;
   imageUrl: string | null; isDemo: boolean;
+  suggestedPrice?: number | null; priceBasis?: string;
 }
 export interface ListingDraftRecord {
   id: string; source: DraftSource; edit: DraftEdit;
@@ -30,14 +31,24 @@ export interface ListingDraftRecord {
   revision: number;
 }
 
+export function factualDraftDescription(source: DraftSource): string {
+  const f = source.facts;
+  const facts = [f.title, ...f.features, ...Object.entries({ ...f.specs, Brand: f.brand, Model: f.model, GTIN: f.gtin }).flatMap(([k,v]) => v ? [`${k}: ${v}`] : [])].filter(Boolean);
+  if (source.provenance === "unavailable") return "";
+  const missing = [["Brand", f.brand], ["Model", f.model], ["GTIN", f.gtin], ["Product features", f.features.length ? "known" : null]].filter(([,v]) => !v).map(([k]) => k);
+  return `KNOWN FACTS\n${source.provenance === "user" ? "No independently captured facts." : facts.join("\n")}\n\nUSER-SUPPLIED DETAILS\n${source.provenance === "user" ? facts.join("\n") : "Seller condition, quantity and handling time require confirmation."}\n\nUNAVAILABLE DETAILS\n${missing.join(", ") || "No missing core product attributes recorded."}`;
+}
+export function sourceGaps(source: DraftSource): string[] {
+  return [...(source.provenance === "unavailable" || !source.facts.title.trim() ? ["Product title and details"] : []), ...(source.supplierPrice === null ? ["Source price"] : [])];
+}
 export function createDraft(source: DraftSource): DraftEdit {
   const known = source.provenance !== "unavailable";
   const generated = known ? generateListing(source.facts, source.market) : null;
   return {
     sku: source.reference.slice(0, 100), quantity: null, handlingDays: null, notes: "",
-    title: generated?.titles.balanced.text ?? "", description: generated?.description.text ?? "",
+    title: generated?.titles.balanced.text ?? "", description: factualDraftDescription(source),
     itemSpecifics: Object.fromEntries((generated?.itemSpecifics ?? []).flatMap((s) => s.value === null ? [] : [[s.name, s.value]])),
-    category: source.facts.category ?? "", condition: "", salePrice: generated?.pricing.recommendedPrice ?? null,
+    category: source.facts.category ?? "", condition: "", salePrice: source.suggestedPrice ?? generated?.pricing.recommendedPrice ?? null,
     supplierPrice: source.supplierPrice, supplierShipping: source.supplierShipping,
     shippingCost: null, postageCharged: null, otherCosts: null,
     imageRights: "unconfirmed", imageUrls: [],
@@ -79,7 +90,9 @@ export function assessDraft(source: DraftSource, edit: DraftEdit, fees: FeeSetti
   if (!costsKnown) warnings.push("Profit is UNAVAILABLE until all cost assumptions are entered (enter 0 only when genuinely zero).");
   if (profit && profit.profit <= 0) warnings.push("Estimated profit is zero or negative.");
   const required = [edit.title.trim() && edit.title.length <= 80, edit.description.trim(), edit.category.trim(), edit.condition.trim(), edit.salePrice !== null && edit.salePrice > 0, source.provenance !== "unavailable"];
-  return { blocks: [...new Set(blocks)], warnings: [...new Set(warnings)], profit, titleScore: title, completeness: Math.round(required.filter(Boolean).length / required.length * 100) };
+  const feeEstimate = edit.salePrice !== null && edit.postageCharged !== null ? calculateFees(edit.salePrice + edit.postageCharged, fees) : null;
+  const missing = sourceGaps(source);
+  return { readiness: missing.length ? "RESEARCH REQUIRED" : blocks.length ? "NEEDS REVIEW" : "READY", missing, feeEstimate, blocks: [...new Set(blocks)], warnings: [...new Set(warnings)], profit, titleScore: title, completeness: Math.round(required.filter(Boolean).length / required.length * 100) };
 }
 
 /** CSV is a portable draft worksheet, not an undocumented marketplace-upload template. */
@@ -93,7 +106,7 @@ export function draftCsv(rows: ListingDraftRecord[], fees: FeeSettings): string 
   const header = ["SKU", "Title", "Description", "Category", "Condition", "Currency", "Price", "Supplier price", "Supplier postage", "Fulfilment cost", "Buyer postage", "Other costs", "Estimated fees", "Estimated profit", "Estimated margin %", "Item specifics", "Permitted image URLs", "Source URL", "Source provenance", "Observed at", "Stock", "Status", "Warnings", "Quantity", "Handling days", "Notes", "Revision"];
   const data = rows.map((r) => {
     const a = assessDraft(r.source, r.edit, fees);
-    return [r.edit.sku, r.edit.title, r.edit.description, r.edit.category, r.edit.condition, r.source.currency, r.edit.salePrice, r.edit.supplierPrice, r.edit.supplierShipping, r.edit.shippingCost, r.edit.postageCharged, r.edit.otherCosts, a.profit?.fees.total, a.profit?.profit, a.profit?.marginPct, JSON.stringify(r.edit.itemSpecifics), r.edit.imageRights === "owned_or_licensed" ? r.edit.imageUrls.join(" | ") : "", r.source.url, `${r.source.provenance}; draft edits/price/costs: USER SUPPLIED`, r.source.observedAt, r.source.stock, r.status, [...a.blocks, ...a.warnings].join(" | "), r.edit.quantity, r.edit.handlingDays, r.edit.notes, r.revision];
+    return [r.edit.sku, r.edit.title, r.edit.description, r.edit.category, r.edit.condition, r.source.currency, r.edit.salePrice, r.edit.supplierPrice, r.edit.supplierShipping, r.edit.shippingCost, r.edit.postageCharged, r.edit.otherCosts, a.feeEstimate?.total, a.profit?.profit, a.profit?.marginPct, JSON.stringify(r.edit.itemSpecifics), r.edit.imageRights === "owned_or_licensed" ? r.edit.imageUrls.join(" | ") : "", r.source.url, `${r.source.provenance}; draft edits/price/costs: USER SUPPLIED`, r.source.observedAt, r.source.stock, r.status, [...a.blocks, ...a.warnings].join(" | "), r.edit.quantity, r.edit.handlingDays, r.edit.notes, r.revision];
   });
   return [header, ...data].map((r) => r.map(cell).join(",")).join("\r\n");
 }

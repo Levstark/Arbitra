@@ -492,12 +492,12 @@ function profitFromEvidence(result: AnalysisResult, ev: ImportedEvidence, settin
   const supplierNewer = Boolean(sup && sup.price !== null && (!result.product.checkedAt || sup.observedAt > result.product.checkedAt) && sup.price !== result.profit.supplierPrice.value);
   const needSupplier = result.profit.supplierPrice.value === null || supplierNewer;
   const supplierPrice = needSupplier && sup?.price !== null && sup?.price !== undefined ? sup.price : result.profit.supplierPrice.value;
-  const supplierShipping = needSupplier && sup ? (sup.postage ?? 0) : (result.product.shipping.value ?? 0);
+  const supplierShipping = needSupplier && sup ? sup.postage : result.product.shipping.value;
   const lst = ev.listings ?? null;
   const salePriceSource: "analysis" | "research" | "listings" | null = result.profit.targetSalePrice.value !== null ? "analysis" : res && res.avgSoldPrice !== null ? "research" : lst && lst.medianTotalPrice !== null ? "listings" : null;
   const salePrice =
     salePriceSource === "analysis" ? result.profit.targetSalePrice.value : salePriceSource === "research" && res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : salePriceSource === "listings" && lst ? lst.medianTotalPrice : null;
-  if (supplierPrice === null || salePrice === null) return null;
+  if (supplierPrice === null || salePrice === null || supplierShipping === null) return null;
   if (!needSupplier && result.profit.targetSalePrice.value !== null) return null; // the analysis already has both and nothing newer was captured
   const p = calculateProfit({ supplierPrice, supplierShipping, salePrice, postageCharged: 0, otherCosts: settings.fees.otherCostsPerOrder, fees: settings.fees });
   const cur = result.product.currency ?? settings.currency;
@@ -682,6 +682,7 @@ export function computeOpportunityIntelligence(input: OpportunityInput): Opportu
     momentum = momentumWithEvidence(momentum, history, ev, now);
   }
 
+  if (result.scores.risk.score === null || result.product.source === "unavailable") risk = { ...risk, score: null, summary: "UNAVAILABLE - capture product facts before assessing product risk", reasons: [] };
   // conflicting signals lower confidence
   const conflicts =
     (demand.score !== null && demand.score >= 65 && competition.score !== null && competition.score >= 65 ? 1 : 0) +

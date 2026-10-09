@@ -1,4 +1,5 @@
 import "server-only";
+import { sameProduct } from "@/lib/domain/product-identity";
 import { realEvidence } from "@/lib/data-policy";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -158,12 +159,7 @@ async function loadProductRefs(db: Db, userId: string): Promise<ProductRef[]> {
 }
 
 function matchByRef(products: ProductRef[], ref: string | null, url: string | null): ProductRef | null {
-  const r = ref?.toLowerCase() ?? null;
-  return (
-    products.find((p) => r && ((p.asin && p.asin.toLowerCase() === r) || p.sourceProductId.toLowerCase() === r || p.sourceProductId.toLowerCase().endsWith(`:${r}`))) ??
-    products.find((p) => url && p.sourceUrl && p.sourceUrl === url) ??
-    null
-  );
+  return products.find((p) => sameProduct(p, ref, url)) ?? null;
 }
 
 function matchByQuery(products: ProductRef[], query: string): ProductRef | "ambiguous" | null {
@@ -247,7 +243,7 @@ export async function analyseCaptureProduct(
   db: Db,
   userId: string,
   rec: Extract<ValidatedRecord, { kind: "supplier_product" }>,
-  existing: Pick<ProductRef, "id" | "sourceProductId"> | null,
+  existing: Pick<ProductRef, "id" | "sourceProductId" | "sourceMarketplace"> | null,
   extrasIn?: CaptureExtras,
 ): Promise<{ id: string; title: string; created: boolean; result: AnalysisResult }> {
   const settings = await loadUserSettings(db, userId);
@@ -255,7 +251,7 @@ export async function analyseCaptureProduct(
   const record: SupplierRecord = { ...rec, provenance: { source: "supplier_observation", label: "Supplier observation", sourceType: "manual", importedAt: now.toISOString(), observedAt: rec.provenance.observedAt, confidence: rec.provenance.confidence, rawRef: null, historical: true } };
   const extras = extrasIn ?? (existing ? await captureExtrasFor(db, userId, existing.id) : {});
   const product = productFromSupplierCapture(record, rec.provenance.observedAt, extras);
-  if (existing) product.sourceProductId = existing.sourceProductId; // keep the product identity stable
+  if (existing) { product.sourceProductId = existing.sourceProductId; product.sourceMarketplace = existing.sourceMarketplace; } // keep the product identity stable
   const history: PricePoint[] = [];
   if (existing) {
     const snaps = await db
@@ -303,7 +299,7 @@ export async function appendImportRecords(
     if (r.kind !== "supplier_product") continue;
     let target = forced ?? (r.productId && owned.has(r.productId) ? r.productId : null) ?? matchByRef(products, r.supplierRef, r.productUrl)?.id ?? null;
     const targetRef = target ? owned.get(target) ?? null : null;
-    const isCaptureProduct = targetRef?.sourceMarketplace === CAPTURE_MARKETPLACE;
+    const isCaptureProduct = Boolean(targetRef && !targetRef.isDemo);
     if ((!target && input.createProducts) || (isCaptureProduct && internal.reanalyseCaptureProducts !== false)) {
       if (createdProducts.length + reanalysed.size < 25) {
         const res = await analyseCaptureProduct(d, userId, r, targetRef);

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ResearchActions } from "@/components/product/research-actions";
 import { notFound } from "next/navigation";
 import { ArrowLeft, History, Sparkles, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -47,6 +48,15 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       </div>
     );
   }
+  if (result.product.source === "unavailable") return <div className="mx-auto max-w-3xl space-y-5">
+    <p className="label-caps text-core">PRODUCT IDENTIFIED</p>
+    <h1 className="text-xl font-semibold">PRODUCT DETAILS NOT CAPTURED YET</h1>
+    <p className="font-mono">{result.product.asin ? `ASIN: ${result.product.asin}` : result.product.sourceProductId}</p>
+    <p className="text-muted-foreground">The URL identifies this product; it does not provide its title, price or features. Capture the public product page or add the facts below. This research record is saved, but analysis is not complete.</p>
+    <div className="surface-panel space-y-3 rounded-lg p-4"><p className="font-medium">RESEARCH REQUIRED</p><ResearchActions url={result.product.url} productId={product.id} /><a className="inline-flex min-h-11 items-center text-core underline" href={result.product.url} target="_blank" rel="noopener noreferrer">Open Amazon / source page to capture</a><p className="text-sm text-muted-foreground">Use Browser Companion on that page, review the captured fields, save, then refresh this record. Matching ASINs link automatically.</p></div>
+    <RefreshButton productId={product.id} />
+    <div className="flex flex-wrap gap-4"><Link className="text-core underline" href={`/studio/listing?product=${product.id}`}>Listing Studio</Link><Link className="text-core underline" href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></div>
+  </div>;
   const ctx = await getUserContext(user.id);
   const overrides = product.overrides as { supplierPrice?: number; targetSalePrice?: number; shippingCost?: number; otherCosts?: number };
   const cur = result.product.currency;
@@ -90,6 +100,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
               <Workflow className="size-4" /> Run agents
             </Link>
           </Button>
+          <Button asChild variant="outline" size="sm"><Link href={`/studio/listing?product=${product.id}`}>Listing Studio</Link></Button>
+          <Button asChild variant="outline" size="sm"><Link href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></Button>
           <WatchButton productId={product.id} watched={!!detail.watch} />
           <AlertsDialog productId={product.id} alerts={detail.alerts.map((a) => ({ id: a.id, type: a.type, threshold: a.threshold, active: a.active }))} />
           <RefreshButton productId={product.id} />
@@ -116,7 +128,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       <section aria-label="Key readings" className="surface-panel grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
         <Metric label="Opportunity" value={intelligence?.intel.opportunity.score ?? result.opportunity} unit="/100" tone="core" />
         <Metric label="Demand" value={intelligence?.intel.scores.demand.score ?? null} unit="/100" hint={intelligence?.intel.historicalSalesUnavailable ? "no sold data" : "scored from sold data"} />
-        <Metric label="Competition" value={intelligence?.intel.scores.competition.score ?? null} unit="/100" hint={`${result.competition.uniqueSellers} sellers`} />
+        <Metric label="Competition" value={intelligence?.intel.scores.competition.score ?? null} unit="/100" hint={intelligence?.evidence?.research?.sellerCount != null ? `${intelligence.evidence.research.sellerCount} sellers in imported research` : result.listings.length ? `${result.competition.uniqueSellers} sellers` : "MARKET EVIDENCE REQUIRED"} />
         <Metric label="Est. margin" value={result.profit.result ? Math.round(result.profit.result.marginPct * 10) / 10 : null} unit="%" tone={result.profit.result && result.profit.result.marginPct >= ctx.settings.minMarginPct ? "good" : "default"} hint={`min ${ctx.settings.minMarginPct}%`} />
         <Metric label="Risk" value={intelligence?.intel.scores.risk.score ?? null} unit="/100" hint="lower is better" />
         <div className="col-span-2 sm:col-span-1">

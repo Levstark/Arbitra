@@ -1,4 +1,5 @@
 import "server-only";
+import { canonicalProductUrl, sameProduct } from "@/lib/domain/product-identity";
 import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq } from "drizzle-orm";
 import { AppError } from "@/lib/api/errors";
@@ -6,7 +7,7 @@ import { getDb, schema, type Db } from "@/lib/db/client";
 import { browserCaptureSchema, captureCategory, type BrowserCapture, type ProvenanceCategory } from "@/lib/companion/contract";
 import { filterCapture, type FilteredCapture } from "@/lib/companion/filter";
 import { currencyFromDomain } from "@/lib/companion/adapters/dom";
-import { CAPTURE_MARKETPLACE, productFromSupplierCapture, type CaptureExtras } from "@/lib/ingestion/capture-product";
+import { productFromSupplierCapture, type CaptureExtras } from "@/lib/ingestion/capture-product";
 import { validateRecords } from "@/lib/ingestion/schemas";
 import { dedupeKey, parseDate } from "@/lib/ingestion/text";
 import { trendDirection } from "@/lib/ingestion/trends";
@@ -77,7 +78,7 @@ function matchProduct(products: ProductRef[], f: FilteredCapture): ProductRef | 
     const hit = products.find((x) => x.gtin === p.gtin);
     if (hit) return hit;
   }
-  const byUrl = products.find((x) => x.sourceUrl && x.sourceUrl === f.url);
+  const byUrl = products.find((x) => sameProduct(x, p?.asin ?? p?.productId ?? null, f.url));
   if (byUrl) return byUrl;
   const sku = p?.sku ?? p?.productId ?? null;
   if (sku) {
@@ -115,7 +116,7 @@ export function supplierRecordFrom(f: FilteredCapture, now: Date, fallbackCurren
   const title = p?.title ?? c.source.pageTitle;
   const price = s?.price ?? p?.price ?? null;
   const stock = s?.availability ?? p?.availability ?? "unknown";
-  if (!title || (price === null && stock === "unknown")) return null;
+  if (!title) return null;
   const observedAt = new Date(c.capturedAt).toISOString();
   const supplier = s?.name ?? f.domain;
   const ref = p?.asin ?? p?.sku ?? p?.productId ?? null;
@@ -125,7 +126,7 @@ export function supplierRecordFrom(f: FilteredCapture, now: Date, fallbackCurren
     kind: "supplier_product",
     dedupeKey: dedupeKey("supplier_product", [supplier, ref ?? f.url, variation, observedAt.slice(0, 16), price, stock]),
     supplier,
-    productUrl: f.url,
+    productUrl: canonicalProductUrl(f.url),
     supplierRef: ref,
     title,
     price,
@@ -146,6 +147,7 @@ export function supplierRecordFrom(f: FilteredCapture, now: Date, fallbackCurren
 
 function extrasFrom(c: BrowserCapture): CaptureExtras {
   return {
+    model: c.product?.model, mpn: c.product?.mpn, colour: c.product?.colour, size: c.product?.size, material: c.product?.material,
     imageUrl: c.product?.imageUrl ?? null,
     category: c.product?.category ?? null,
     gtin: c.product?.gtin ?? null,
@@ -242,13 +244,13 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   }
 
   // 3. duplicate: same page, same values, same day → recorded in history, no new observations
-  const key = dedupeKey("browser_capture", [f.url, c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price]);
+  const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price]);
   const [dup] = await d.select({ id: schema.companionCaptures.id, productId: schema.companionCaptures.productId }).from(schema.companionCaptures).where(and(eq(schema.companionCaptures.userId, userId), eq(schema.companionCaptures.dedupeKey, key), eq(schema.companionCaptures.status, "saved"))).limit(1);
   const baseRow = {
     userId,
     captureId: c.captureId,
     dedupeKey: key,
-    sourceUrl: f.url,
+    sourceUrl: canonicalProductUrl(f.url),
     sourceDomain: f.domain,
     pageTitle: c.source.pageTitle,
     adapter: c.adapter.id,
@@ -280,7 +282,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   if (sup?.assumedCurrency) warnings.push(`The page didn't show a currency — ${settings.currency} (your settings) was assumed.`);
   const extras = extrasFrom(c);
   let created = false;
-  if (!target && sup && sup.record.price !== null && c.options.createProduct !== false) {
+  if (!target && sup && c.options.createProduct !== false) {
     const sp = productFromSupplierCapture(sup.record, sup.record.provenance.observedAt, extras);
     await d
       .insert(schema.products)
@@ -322,7 +324,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
       userId,
       productId: target?.id ?? null,
       captureRowId: captureRow.id,
-      sourceUrl: f.url,
+      sourceUrl: canonicalProductUrl(f.url),
       sourceDomain: f.domain,
       averageRating: rating,
       reviewCount,
@@ -345,7 +347,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
       userId,
       productId: target?.id ?? null,
       captureRowId: captureRow.id,
-      sourceUrl: f.url,
+      sourceUrl: canonicalProductUrl(f.url),
       sourceDomain: f.domain,
       listingId: l.listingId,
       title: l.title,
@@ -379,10 +381,10 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   let refreshed = false;
   let opportunity: CaptureOutcome["opportunity"] = null;
   if (target && !target.isDemo && Object.values(saved).some(Boolean)) {
-    if (target.sourceMarketplace === CAPTURE_MARKETPLACE && sup && sup.record.price !== null) {
+    if (sup) {
       const valid = validateRecords("supplier_products", [JSON.parse(JSON.stringify(sup.record))], now).valid[0];
       if (valid?.kind === "supplier_product") {
-        const res = await analyseCaptureProduct(d, userId, valid, { id: target.id, sourceProductId: target.sourceProductId }, extras);
+        const res = await analyseCaptureProduct(d, userId, valid, { id: target.id, sourceProductId: target.sourceProductId, sourceMarketplace: target.sourceMarketplace }, extras);
         refreshed = true;
         opportunity = opportunityOf((await getProductIntelligence(userId, target.id, res.result, d)).intel);
       }

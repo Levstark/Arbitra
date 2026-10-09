@@ -22,9 +22,9 @@ const DEMO_NAMES: Record<string, string> = {
   B0DEMO0010: "Grooming glove",
 };
 
-export default async function AnalysePage({ searchParams }: { searchParams: Promise<{ url?: string }> }) {
+export default async function AnalysePage({ searchParams }: { searchParams: Promise<{ url?: string; details?: string }> }) {
   const user = await requireUser();
-  const { url } = await searchParams;
+  const { url, details } = await searchParams;
   const ctx = await getUserContext(user.id);
   let mode: "demo" | "live" | "unavailable" = "unavailable";
   try {
@@ -41,7 +41,7 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
         title="Product Analyser"
         description="Paste a product link or use your captured and imported evidence. Analyse what is known, see what is missing, and calculate only what the evidence supports. No marketplace API is required."
       />
-      <AnalyseForm demoProducts={demoProducts} initialUrl={url} />
+      <AnalyseForm demoProducts={demoProducts} initialUrl={url} showDetails={details === "1"} />
       {recent.length ? (
         <Panel label="Recent analyses" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
           <AnalysisList items={recent} currency={ctx.settings.currency} />

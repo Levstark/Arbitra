@@ -31,6 +31,11 @@
     "product.reviewCount": "Review count",
     "product.asin": "ASIN",
     "product.brand": "Brand",
+    "product.model": "Model",
+    "product.mpn": "MPN",
+    "product.colour": "Colour",
+    "product.size": "Size",
+    "product.material": "Material",
     "product.category": "Category",
     "product.imageUrl": "Image",
     "product.variation": "Variation",
@@ -176,7 +181,7 @@
   }
   var ORIGIN_LABEL = { observed: "OBSERVED", inferred: "INFERRED", user_supplied: "YOU" };
   var GROUPS = {
-    product: ["product.title", "product.price", "product.currency", "product.previousPrice", "product.availability", "product.deliveryEstimate", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.sku", "product.brand", "product.category", "product.variation", "supplier.name"],
+    product: ["product.title", "product.price", "product.currency", "product.previousPrice", "product.availability", "product.deliveryEstimate", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.sku", "product.brand", "product.model", "product.mpn", "product.gtin", "product.colour", "product.size", "product.material", "product.category", "product.variation", "supplier.name"],
     listing: ["listing.title", "listing.price", "listing.postage", "listing.currency", "listing.condition", "listing.seller", "listing.sellerFeedbackPct", "listing.listingId", "listing.soldIndicator"],
     trend: ["trend.query", "trend.region", "trend.period"]
   };

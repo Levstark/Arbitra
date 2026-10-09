@@ -76,7 +76,7 @@ export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[
 }
 
 const DETAIL_FIELDS: Record<string, string[]> = {
-  product: ["product.title", "product.price", "product.previousPrice", "product.currency", "product.availability", "product.availabilityText", "product.deliveryEstimate", "product.deliveryDaysMax", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.gtin", "product.sku", "product.brand", "product.category", "product.variation", "product.salesIndicator"],
+  product: ["product.title", "product.price", "product.previousPrice", "product.currency", "product.availability", "product.availabilityText", "product.deliveryEstimate", "product.deliveryDaysMax", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.sku", "product.brand", "product.model", "product.mpn", "product.gtin", "product.colour", "product.size", "product.material", "product.category", "product.variation", "product.salesIndicator"],
   listing: ["listing.title", "listing.listingId", "listing.price", "listing.postage", "listing.currency", "listing.condition", "listing.seller", "listing.sellerFeedbackPct", "listing.sellerFeedbackScore", "listing.soldIndicator", "listing.soldCount"],
   reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
   trend: ["trend.query", "trend.region", "trend.period", "trend.values"],

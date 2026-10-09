@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ResearchActions } from "@/components/product/research-actions";
 import { PenLine } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getProductContext, listResearchedProducts } from "@/lib/services/intelligence/product-context";
@@ -44,9 +45,9 @@ export default async function ListingStudioPage({ searchParams }: { searchParams
               <Button asChild variant="outline"><Link href={`/studio/bulk?product=${ctx.productId}`}>Prepare in Bulk Listing Studio</Link></Button>
               <DemoNotice show={ctx.isDemo} />
               <Note>Generated only from your product data — no specifications are invented and no competitor text is copied. Competitor titles are used only to see which individual words buyers commonly see.</Note>
-              <Panel label="Listing workspace" title={ctx.title} icon={PenLine} tone="core">
+              {ctx.result.product.source === "unavailable" ? <Panel label="RESEARCH REQUIRED" title="Product details not captured"><p className="mb-3">Capture the product facts before generating a listing.</p><ResearchActions url={ctx.result.product.url} productId={ctx.productId} /></Panel> : <Panel label="Listing workspace" title={ctx.title} icon={PenLine} tone="core">
                 <ListingStudio key={ctx.productId} facts={ctx.facts} market={ctx.market} currency={ctx.settings.currency} />
-              </Panel>
+              </Panel>}
             </>
           ) : (
             <EmptyState icon={PenLine} title="Choose a product" description="Pick one of your analysed products above to draft its listing." className="py-10" />

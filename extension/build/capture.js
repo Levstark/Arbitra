@@ -334,6 +334,11 @@
       const seller = o.set("product.seller", clean(textOf(doc, SELLER_SELECTORS, 160)?.replace(/^sold by\s*/i, ""), 160), "observed");
       const starRating = o.set("product.starRating", parseStars(attrOf(doc, ["#acrPopover"], "title", 80) ?? textOf(doc, ["#acrPopover .a-icon-alt", "#averageCustomerReviews .a-icon-alt", 'i[data-hook="average-star-rating"] .a-icon-alt'], 80)), "observed");
       const reviewCount = o.set("product.reviewCount", parseCount(textOf(doc, ["#acrCustomerReviewText", '[data-hook="total-review-count"]'], 80)), "observed");
+      const model = o.set("product.model", rows.get("item model number") ?? rows.get("model number") ?? rows.get("model name") ?? null, "observed");
+      const mpn = o.set("product.mpn", rows.get("manufacturer part number") ?? rows.get("part number") ?? null, "observed");
+      const colour = o.set("product.colour", rows.get("colour") ?? rows.get("color") ?? textOf(doc, ["#variation_color_name .selection"], 80), "observed");
+      const size = o.set("product.size", rows.get("size") ?? textOf(doc, ["#variation_size_name .selection"], 80), "observed");
+      const material = o.set("product.material", rows.get("material") ?? null, "observed");
       const brand = o.set("product.brand", brandFrom(doc, rows), "observed");
       const crumbs = [];
       doc.querySelectorAll("#wayfinding-breadcrumbs_feature_div li a").forEach((a) => {
@@ -384,7 +389,7 @@
       return {
         pageType: "product",
         pageTitle: clean(doc.title, 300),
-        product: { title, url: ctx.url, productId: asin, asin, gtin, brand, category, imageUrl, price, previousPrice, currency, availability, availabilityText, deliveryEstimate, deliveryDaysMin, deliveryDaysMax, shippingCost, seller, reviewCount, starRating, variation, features, salesIndicator },
+        product: { title, model, mpn, colour, size, material, url: ctx.url, productId: asin, asin, gtin, brand, category, imageUrl, price, previousPrice, currency, availability, availabilityText, deliveryEstimate, deliveryDaysMin, deliveryDaysMax, shippingCost, seller, reviewCount, starRating, variation, features, salesIndicator },
         reviews,
         supplier,
         fieldOrigins: o.origins,

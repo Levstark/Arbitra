@@ -1038,7 +1038,7 @@ function buildDescription(facts: ProductFacts, fa: FactAnalysis, bullets: string
   ];
   placeholders.push(LISTING_PLACEHOLDERS.condition, LISTING_PLACEHOLDERS.dispatch, LISTING_PLACEHOLDERS.postage, LISTING_PLACEHOLDERS.location, LISTING_PLACEHOLDERS.returns);
   sections.push({ heading: "Postage and returns", body: sellerLines.join("\n") });
-  return { sections, text: sections.map((s) => `${s.heading}\n${s.body}`).join("\n\n"), placeholders, specTable: table };
+  return { sections, text: `${facts.source === "user" ? "USER-SUPPLIED DETAILS" : "KNOWN FACTS"}\n${sections.filter((s) => s.heading !== "Postage and returns").map((s) => `${s.heading}\n${s.body}`).join("\n\n")}\n\nUSER-SUPPLIED DETAILS\nConfirm your condition, dispatch, postage and returns policy below.\n\nUNAVAILABLE DETAILS - CONFIRM BEFORE PUBLISHING\n${sellerLines.join("\n")}`, placeholders, specTable: table };
 }
 
 export const CATEGORY_TEMPLATES: Record<CategoryTemplateId, { label: string; specifics: string[] }> = {
