@@ -1,3 +1,4 @@
+import { analystKnowledge } from "@/lib/obsidian/service";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { EXAMPLE_QUESTIONS } from "@/lib/analyst/compose";
@@ -24,6 +25,12 @@ export default async function AnalystPage({ searchParams }: { searchParams: Prom
   for (const m of conversation?.messages ?? []) {
     if (m.role === "user") turns.push({ id: m.id, question: m.content, answer: null });
     else if (turns.length && !turns[turns.length - 1].answer) turns[turns.length - 1] = { ...turns[turns.length - 1], id: m.id, answer: m.answer };
+  }
+  // Re-read only the latest turn's personal context from the local vault, never the database.
+  const latest = turns.at(-1);
+  if (latest?.answer) {
+    const knowledge = await analystKnowledge(user.id, latest.question, latest.answer.products.map(p => p.productId));
+    if (knowledge) latest.answer = { ...latest.answer, knowledge };
   }
   return (
     <div className="space-y-2">

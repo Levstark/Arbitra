@@ -1,3 +1,4 @@
+import { VaultSync } from "@/components/obsidian/vault-controls";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -18,6 +19,7 @@ export default async function SellerDossierPage({ params }: { params: Promise<{ 
       <Link href="/sellers#known-sellers" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="size-4" /> Seller Intelligence
       </Link>
+      <VaultSync id={sellerKey} seller />
       <SellerDossierView dossier={intel.dossier} performance={intel.performance} currency={intel.currency} />
     </div>
   );

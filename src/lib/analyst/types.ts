@@ -368,6 +368,7 @@ export interface AnswerTable {
 export type AnswerSectionKey = "verdict" | "why" | "risks" | "opportunity" | "missing" | "next";
 
 export interface AnalystAnswer {
+  knowledge?: import("@/lib/obsidian/types").UserKnowledge;
   version: 1;
   question: string;
   intent: AnalystIntent;

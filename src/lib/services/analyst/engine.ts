@@ -1,3 +1,4 @@
+import { analystKnowledge } from "@/lib/obsidian/service";
 import "server-only";
 import { z } from "zod";
 import { getDb, type Db } from "@/lib/db/client";
@@ -59,8 +60,13 @@ export async function askAnalyst(userId: string, raw: unknown, opts: { db?: Db; 
   const data = await gatherAnalystData(ctx, plan, catalog);
   let answer = composeAnswer(plan, data);
   answer = await withNarrative(answer, opts.provider ?? await getAnalystProvider(userId));
+  const knowledge = await analystKnowledge(userId, input.question, plan.productIds);
+  if (knowledge) answer = { ...answer, knowledge };
   const planView = { intent: plan.intent, mode: plan.mode, tools: plan.tools, references: plan.references, factRequests: plan.factRequests, ambiguities: plan.ambiguities, needs: plan.needs, seasonal: plan.seasonal, productIds: plan.productIds, sellerKeys: plan.sellerKeys };
   if (opts.persist === false) return { conversationId: input.conversationId ?? "", messageId: "", answer, plan: planView };
-  const saved = await saveExchange(db, userId, { conversationId: input.conversationId ?? null, question: input.question, mode: input.mode, answer, now });
+  // Personal vault text stays local; do not copy excerpts into a Supabase conversation.
+  const storedAnswer = { ...answer };
+  delete storedAnswer.knowledge;
+  const saved = await saveExchange(db, userId, { conversationId: input.conversationId ?? null, question: input.question, mode: input.mode, answer: storedAnswer, now });
   return { conversationId: saved.conversationId, messageId: saved.analystMessageId, answer, plan: planView };
 }

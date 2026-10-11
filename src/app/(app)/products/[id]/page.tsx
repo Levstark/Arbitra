@@ -1,3 +1,4 @@
+import { VaultSync } from "@/components/obsidian/vault-controls";
 import Link from "next/link";
 import { ResearchActions } from "@/components/product/research-actions";
 import { notFound } from "next/navigation";
@@ -44,6 +45,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     return (
       <div className="space-y-4">
         <h1 className="text-xl font-semibold">{product.title}</h1>
+        <VaultSync id={product.id} />
         <p className="text-sm text-muted-foreground">This product hasn&apos;t been analysed yet.</p>
       </div>
     );
@@ -55,6 +57,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     <p className="text-muted-foreground">The URL identifies this product; it does not provide its title, price or features. Capture the public product page or add the facts below. This research record is saved, but analysis is not complete.</p>
     <div className="surface-panel space-y-3 rounded-lg p-4"><p className="font-medium">RESEARCH REQUIRED</p><ResearchActions url={result.product.url} productId={product.id} /><a className="inline-flex min-h-11 items-center text-core underline" href={result.product.url} target="_blank" rel="noopener noreferrer">Open Amazon / source page to capture</a><p className="text-sm text-muted-foreground">Use Browser Companion on that page, review the captured fields, save, then refresh this record. Matching ASINs link automatically.</p></div>
     <RefreshButton productId={product.id} />
+    <VaultSync id={product.id} />
     <div className="flex flex-wrap gap-4"><Link className="text-core underline" href={`/studio/listing?product=${product.id}`}>Listing Studio</Link><Link className="text-core underline" href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></div>
   </div>;
   const ctx = await getUserContext(user.id);
@@ -108,6 +111,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </div>
       </div>
 
+      <VaultSync id={product.id} />
       {!detail.isLatest ? (
         <Alert variant="info">
           <History />

@@ -138,6 +138,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
         ) : null}
       </header>
 
+      {a.knowledge ? <Section title="USER KNOWLEDGE"><div data-testid="analyst-user-knowledge"><p className="text-xs text-muted-foreground">{a.knowledge.message}</p>{a.knowledge.notes.length === 0 && <p className="mt-2 text-sm">{a.knowledge.status === "OFFLINE" ? "OFFLINE" : "No relevant personal notes found."}</p>}{a.knowledge.notes.map(n => <details key={n.path} open className="mt-2 min-w-0"><summary className="break-all text-xs">{n.path}</summary><p className="mt-2 whitespace-pre-wrap break-words text-sm">{n.content}</p><a className="inline-flex min-h-11 items-center text-xs text-core underline" href={n.uri}>Open in Obsidian</a></details>)}</div></Section> : null}
       {a.verdict ? (
         <Section title={SECTION_LABELS.verdict} tone={a.verdict.code === "STRONG_SELL" || a.verdict.code === "SELL" ? "good" : a.verdict.code === "AVOID" || a.verdict.code === "STRONG_AVOID" ? "bad" : undefined}>
           <p className="text-sm">

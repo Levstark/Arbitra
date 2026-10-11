@@ -1,3 +1,5 @@
+import { VaultSettings } from "@/components/obsidian/vault-controls";
+import { vaultStatus } from "@/lib/obsidian/service";
 import { requireUser } from "@/lib/auth/session";
 import { getSettingsPageData } from "@/lib/services/settings-service";
 import { getExternalStatus } from "@/lib/services/external/status-service";
@@ -23,6 +25,7 @@ export default async function SettingsPage() {
           {[
             ["#data-sources", "Data sources"],
             ["#external", "External intelligence"],
+            ["#knowledge-vault", "Knowledge vault"],
             ["#research", "Research filters"],
             ["#scoring", "Scoring"],
             ["#fees", "Fees & VAT"],
@@ -39,6 +42,7 @@ export default async function SettingsPage() {
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
       <ExternalIntelligenceSettings initial={external} nowIso={new Date().toISOString()} />
       <OpenAIReasoning initial={await openAIStatus(user.id)} />
+      <VaultSettings initial={await vaultStatus(user.id)} />
       <ResearchSettingsForm initial={data.settings} />
       <CsvImport />
     </div>
