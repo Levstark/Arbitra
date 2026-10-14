@@ -1,5 +1,5 @@
 import type { DossierEvidenceIds, ProductDossier } from "./dossier";
-import { money, pct } from "./provenance";
+import { money, num, pct } from "./provenance";
 import type { Contradiction, CrossFinding, CrossStance } from "./types";
 
 /**
@@ -96,7 +96,7 @@ export function crossAnalyseProduct(d: ProductDossier, e: DossierEvidenceIds, op
   // 4. Demand × Review sentiment
   if (reviews && reviews.averageRating !== null) {
     if (reviews.averageRating < T.poorRating) f("demand_reviews", ["Demand", "Review sentiment"], "warns", "Buyers are dissatisfied", `Average rating ${reviews.averageRating.toFixed(1)}★ on ${reviews.sourceDomain} — expect complaints and returns even if it sells.`, ids(e.reviewRating, e.reviewCount, e.reviewProblems, e.demand));
-    else if (reviews.averageRating >= 4.3 && (reviews.reviewCount ?? 0) >= 100) f("demand_reviews", ["Demand", "Review sentiment"], "supports", "Well-reviewed product", `${reviews.averageRating.toFixed(1)}★ from ${reviews.reviewCount} reviews on ${reviews.sourceDomain} — buyers are generally satisfied (a review count is not a sales figure).`, ids(e.reviewRating, e.reviewCount));
+    else if (reviews.averageRating >= 4.3 && (reviews.reviewCount ?? 0) >= 100) f("demand_reviews", ["Demand", "Review sentiment"], "supports", "Well-reviewed product", `${reviews.averageRating.toFixed(1)}★ from ${num(reviews.reviewCount)} reviews on ${reviews.sourceDomain} — buyers are generally satisfied (a review count is not a sales figure).`, ids(e.reviewRating, e.reviewCount));
   }
 
   // 5. Competition × Seller strength

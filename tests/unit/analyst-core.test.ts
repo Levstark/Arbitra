@@ -282,6 +282,22 @@ describe("grounded composition", () => {
     const a = composeAnswer(plan("What can you do?", []), data([]));
     expect(a.why.map((s) => s.text).join(" ")).toMatch(/OWN STORE VERIFIED DATA/);
   });
+  it("speaks one decision vocabulary: no second classification verdict, whole-% estimates, UK dates", () => {
+    // postage unset → the decision is WATCH even though the scores alone support SELL
+    const d = [dossier({ profit: { ...dossier().profit, ownPostage: null, marginPct: 34.27 } })];
+    const why = composeAnswer(plan("Why is the quiet pet fountain marked this way?", d), data(d));
+    expect(why.verdict?.code).toBe("WATCH");
+    expect(why.headline).toMatch(/is WATCH/);
+    expect(why.headline).not.toMatch(/strong candidate|INVESTIGATE|Classified/);
+    const all = [why.headline, ...why.why, ...why.risks, ...why.opportunity, ...why.next].map((s) => (typeof s === "string" ? s : s.text)).join(" ");
+    expect(all).not.toMatch(/Classified (SELL|INVESTIGATE|INSUFFICIENT)/);
+    expect(all).not.toMatch(/34\.3%/);
+    const research = composeAnswer(plan("Which products deserve more research?", d), data(d));
+    expect(research.headline).toMatch(/1 product needs more research before you decide/);
+    expect(research.items[0].verdict).toBe("WATCH");
+    const xmas = composeAnswer(plan("What should I prepare for Christmas?", d), data(d));
+    expect([...xmas.next, ...xmas.opportunity].map((s) => s.text).join(" ")).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
 });
 
 describe("language provider gate (optional, never required)", () => {

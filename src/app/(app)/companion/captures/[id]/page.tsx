@@ -46,7 +46,7 @@ export default async function CaptureDetailPage({ params }: { params: Promise<{ 
         <CaptureComparison capture={capture} earlier={earlier} />
       </Panel>
       <Panel label="Field provenance" title="Captured fields">
-        <p className="mb-3 text-sm text-muted-foreground">Missing fields were not shown on the page — Arbitra never fills them in.</p>
+        <p className="mb-3 text-sm text-muted-foreground">Missing fields weren’t on the page or couldn’t be read reliably — Arbitra never fills them in.</p>
         <CaptureDetail capture={capture} />
       </Panel>
     </div>

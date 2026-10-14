@@ -22,11 +22,14 @@ function Block({ title, icon: Icon, children, testId }: { title: string; icon: t
 /**
  * The product page's first screen: one decision (SELL / WATCH / AVOID / RESEARCH REQUIRED) with
  * its evidence strength, then WHAT ARBITRA KNOWS / THINKS / WHAT IS MISSING / WHAT TO DO NEXT,
- * a ten-question checklist and the profit line by line with KNOWN / USER ASSUMPTION / ESTIMATE /
+ * a ten-question checklist (collapsed) and the profit line by line with KNOWN / USER ASSUMPTION / ESTIMATE /
  * UNKNOWN on every input. Detail sections live further down the page.
  */
 export function DecisionBrief({ brief, currency }: { brief: ProductBrief; currency: string }) {
   const m = (n: number | null) => (n === null ? "—" : n < 0 ? `−${formatMoney(-n, currency)}` : formatMoney(n, currency));
+  const answered = brief.questions.filter((q) => q.status === "answered").length;
+  const partial = brief.questions.filter((q) => q.status === "partial").length;
+  const unknown = brief.questions.length - answered - partial;
   return (
     <div className="space-y-3" data-testid="decision-brief">
       <section aria-label="Decision" className={cn("surface-panel hud-corners relative overflow-hidden rounded-lg px-4 py-4 sm:px-5", "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px", brief.decision === "SELL" ? "before:bg-good" : brief.decision === "AVOID" ? "before:bg-bad" : brief.decision === "WATCH" ? "before:bg-info" : "before:bg-warn")}>
@@ -147,24 +150,7 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
         </Block>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <Block title="Ten questions before you buy stock" icon={ListChecks} testId="brief-questions">
-          <ol className="divide-y divide-border/60 text-sm">
-            {brief.questions.map((q, i) => (
-              <li key={q.id} className="flex gap-2.5 py-2 first:pt-0 last:pb-0">
-                {q.status === "answered" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" aria-label="Answered" /> : q.status === "partial" ? <CircleDashed className="mt-0.5 size-4 shrink-0 text-warn" aria-label="Partly answered" /> : <CircleHelp className="mt-0.5 size-4 shrink-0 text-subtle" aria-label="Unknown" />}
-                <div className="min-w-0">
-                  <p className="text-[12px] font-medium text-muted-foreground">
-                    {i + 1}. {q.question}
-                  </p>
-                  <p className="break-words leading-snug">{q.answer}</p>
-                  {q.detail ? <p className="mt-0.5 text-xs leading-snug text-warn">{q.detail}</p> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Block>
-
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <Block title="Profit, line by line" icon={Scale} testId="brief-profit">
           <table className="w-full text-sm">
             <caption className="sr-only">Profit per sale with how certain each input is</caption>
@@ -194,6 +180,33 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
           </div>
           <p className={cn("mt-1 text-xs leading-snug", brief.profit.excludesPostage || brief.profit.net === null ? "text-warn" : "text-muted-foreground")}>{brief.profit.note}</p>
         </Block>
+        <Block title="Ten questions before you buy stock" icon={ListChecks} testId="brief-questions">
+          {/* collapsed by default — the four boxes above already carry the decision; this is the full checklist */}
+          <details className="group">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
+              <span className="font-medium">
+                {answered} answered{partial ? ` · ${partial} partly` : ""}{unknown ? ` · ${unknown} unknown` : ""}
+              </span>
+              <span className="ml-auto text-xs text-core group-open:hidden">Show all 10</span>
+              <span className="ml-auto hidden text-xs text-core group-open:inline">Hide</span>
+            </summary>
+          <ol className="mt-2 divide-y divide-border/60 text-sm">
+            {brief.questions.map((q, i) => (
+              <li key={q.id} className="flex gap-2.5 py-2 first:pt-0 last:pb-0">
+                {q.status === "answered" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" aria-label="Answered" /> : q.status === "partial" ? <CircleDashed className="mt-0.5 size-4 shrink-0 text-warn" aria-label="Partly answered" /> : <CircleHelp className="mt-0.5 size-4 shrink-0 text-subtle" aria-label="Unknown" />}
+                <div className="min-w-0">
+                  <p className="text-[12px] font-medium text-muted-foreground">
+                    {i + 1}. {q.question}
+                  </p>
+                  <p className="break-words leading-snug">{q.answer}</p>
+                  {q.detail ? <p className="mt-0.5 text-xs leading-snug text-warn">{q.detail}</p> : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+          </details>
+        </Block>
+
       </div>
     </div>
   );

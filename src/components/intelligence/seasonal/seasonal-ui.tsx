@@ -2,6 +2,10 @@ import Link from "next/link";
 import { DAY_MS, clamp } from "@/lib/intelligence/core";
 import {
   LATE_ENTRY_RISK_LABELS,
+  LISTING_LEAD_DAYS,
+  TIMING_CALL_LABELS,
+  timingCall,
+  type TimingCall,
   SEASONAL_PHASE_LABELS,
   SEASONAL_VIEWS,
   SEASONAL_VIEW_LABELS,
@@ -174,8 +178,15 @@ function KeyStat({ w }: { w: SeasonalWindow }) {
   );
 }
 
+const CALL_VARIANT: Record<TimingCall, "outline" | "info" | "good" | "warn" | "bad"> = { TOO_EARLY: "outline", RESEARCH_NOW: "info", LIST_NOW: "good", LATE_ENTRY: "warn", TOO_LATE: "bad" };
+
+export function TimingCallBadge({ call }: { call: TimingCall }) {
+  return <Badge variant={CALL_VARIANT[call]} className="font-semibold tracking-wide">{TIMING_CALL_LABELS[call]}</Badge>;
+}
+
 export function SeasonalWindowCard({ w, currentYear, productCount = 0, productsAnchor }: { w: SeasonalWindow; currentYear: number; productCount?: number; productsAnchor?: string }) {
   const researchEnd = isoOf(dayNum(w.sellingStart) - 1);
+  const timing = timingCall(w);
   return (
     <Card className="gap-3 px-5 py-4">
       <div className="flex items-start justify-between gap-3">
@@ -184,6 +195,14 @@ export function SeasonalWindowCard({ w, currentYear, productCount = 0, productsA
           <p className="text-[11px] text-muted-foreground">{w.kind === "event" ? "Event" : "Season"}</p>
         </div>
         <PhaseBadge phase={w.phase} />
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <TimingCallBadge call={timing.call} />
+          <span className="text-[11px] text-muted-foreground">{w.kind === "event" ? "Seasonal event" : "Seasonal period"} — timing, not demand</span>
+        </div>
+        <p className="text-xs"><span className="label-caps mr-1">Why now</span>{timing.whyNow}</p>
       </div>
 
       <KeyStat w={w} />
@@ -195,9 +214,11 @@ export function SeasonalWindowCard({ w, currentYear, productCount = 0, productsA
           {dateRange(w.researchStart, researchEnd, currentYear)}
           <span className="text-muted-foreground"> · {w.daysUntilResearch > 0 ? `opens ${relativeDays(w.daysUntilResearch)}` : `opened ${relativeDays(w.daysUntilResearch)}`}</span>
         </dd>
+        <dt className="text-muted-foreground">Lead time</dt>
+        <dd>~{LISTING_LEAD_DAYS} days to source and list{timing.call === "TOO_EARLY" || timing.call === "RESEARCH_NOW" ? <span className="text-muted-foreground"> · list by {formatSeasonalDate(w.sellingStart, currentYear)}</span> : null}</dd>
         <dt className="text-muted-foreground">Likely selling</dt>
         <dd>{dateRange(w.sellingStart, w.sellingEnd, currentYear)}</dd>
-        <dt className="text-muted-foreground">Peak</dt>
+        <dt className="text-muted-foreground">Peak window</dt>
         <dd>
           {formatSeasonalDate(w.peak, currentYear, true)}
           <span className="text-muted-foreground"> · {w.daysUntilPeak >= 0 ? relativeDays(w.daysUntilPeak) : `passed ${days(-w.daysUntilPeak)} ago`}</span>
@@ -259,8 +280,8 @@ export function SeasonalProductsCard({ w, hits, id }: { w: SeasonalWindow; hits:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{w.name}</h3>
         <div className="flex flex-wrap items-center gap-1.5">
+          <TimingCallBadge call={timingCall(w).call} />
           <PhaseBadge phase={w.phase} />
-          <RiskBadge risk={w.lateEntryRisk} />
         </div>
       </div>
       <ul className="divide-y">

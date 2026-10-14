@@ -9,6 +9,8 @@ export async function GET() {
     await db.execute(sql`select 1`);
     return NextResponse.json({ ok: true, database: dbKind() });
   } catch (err) {
-    return NextResponse.json({ ok: false, error: err instanceof Error ? err.message : "Database unavailable" }, { status: 503 });
+    // the driver's message can name hosts or users — log it, never return it
+    console.error(JSON.stringify({ event: "health-db-failed", error: err instanceof Error ? err.name : "unknown" }));
+    return NextResponse.json({ ok: false, error: "Database unavailable" }, { status: 503 });
   }
 }

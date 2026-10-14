@@ -2,7 +2,7 @@ import "server-only";
 import { getDb, type Db } from "@/lib/db/client";
 import { buildCase } from "@/lib/analyst/case";
 import { EvidencePool } from "@/lib/analyst/provenance";
-import { ANALYST_VERDICTS, type AnalystVerdict, type ProvenanceClass } from "@/lib/analyst/types";
+import { ANALYST_VERDICTS, reasonSubstance, type AnalystVerdict, type ProvenanceClass } from "@/lib/analyst/types";
 import type { ConfidenceLevel } from "@/lib/intelligence/core";
 import { buildMarketPulse, PULSE_SECTION_META, PULSE_SECTIONS, type PulseSection } from "@/lib/intelligence/market-pulse";
 import type { SignalSeverity } from "@/lib/intelligence/observations";
@@ -36,6 +36,8 @@ export interface RadarPoint {
   isDemo: boolean;
   marginPct: number | null;
   soldData: boolean;
+  /** Where demand comes from, in plain words (search-level research is not exact-product sales). */
+  demandBasis: string;
   contradictions: number;
 }
 
@@ -103,6 +105,7 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
     isDemo: c.d.isDemo,
     marginPct: c.d.profit.marginPct,
     soldData: !c.d.historicalSalesUnavailable,
+    demandBasis: c.d.historicalSalesUnavailable ? "no sold data" : c.d.salesEvidence === "own_sales" ? "your own sales" : c.d.salesEvidence === "research" ? "search-level sold data" : c.d.salesEvidence === "estimated" ? "estimate only" : (c.d.market.competitorCount ?? 0) > 0 ? "sold data (matched)" : "sold data (similar items)",
     contradictions: c.contradictions.length,
   }));
   const verdictCounts = Object.fromEntries(ANALYST_VERDICTS.map((v) => [v, 0])) as Record<AnalystVerdict, number>;
@@ -138,7 +141,7 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
   const flagged = cases
     .filter((c) => c.verdict.code === "AVOID" || c.verdict.code === "STRONG_AVOID" || c.d.classification?.code === "HIGH_RISK" || c.d.productRisks.some((r) => r.severity === 3))
     .slice(0, 6)
-    .map((c) => ({ productId: c.d.productId, title: c.d.title, verdict: c.verdict.code, reason: (c.verdict.reasons[0]?.text ?? c.d.classification?.summary ?? "").replace(/^Classified [A-Z_ ]+:\s*/, "").slice(0, 140) }));
+    .map((c) => ({ productId: c.d.productId, title: c.d.title, verdict: c.verdict.code, reason: reasonSubstance(c.verdict.reasons[0]?.text ?? c.d.classification?.summary ?? "").slice(0, 140) }));
 
   // ---- data freshness (latest of each evidence source) ----
   const latestImport = (pred: (k: string) => boolean) => maxIso(imports.filter((i) => pred(i.kind)).map((i) => i.importedAt));

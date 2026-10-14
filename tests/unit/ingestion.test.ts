@@ -31,6 +31,11 @@ describe("value parsing", () => {
     expect(parseNumber("(3.50)")).toBe(-3.5);
     expect(parseNumber("-")).toBeNull();
     expect(parseNumber("")).toBeNull();
+    // abbreviated counts are never read 1,000× too small
+    expect(parseNumber("2.3K")).toBe(2300);
+    expect(parseNumber("1.2M")).toBe(1_200_000);
+    expect(parseNumber("5 km")).toBe(5);
+    expect(extractResearchText("Average sold price: £8.49\nTotal sold: 2.3K\nSellers: 120")).toMatchObject({ avgSoldPrice: "£8.49", totalSold: "2.3K", sellerCount: "120" });
     expect(parseDate("05-Sep-26")?.slice(0, 10)).toBe("2026-09-05");
     expect(parseDate("05/09/2026")?.slice(0, 10)).toBe("2026-09-05"); // UK day-first
     expect(parseDate("Sep-05-26 10:15:07 PDT")?.slice(0, 10)).toBe("2026-09-05");

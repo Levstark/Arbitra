@@ -348,7 +348,7 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
   // ---- seasonal timing (calendar + keyword relevance) ----
   if (d.seasonal?.best) {
     const b = d.seasonal.best;
-    ids.seasonal = pool.add({ ...base, id: p("seasonal"), kind: "calendar", provenance: "INFERRED", source: "UK seasonal calendar + product keyword relevance (timing, not demand)", field: `Seasonal fit — ${b.name}`, value: `${b.phase}, late-entry risk ${b.lateEntryRisk}`, display: `${b.name}: ${b.phase} phase, selling ${b.sellingStart} → ${b.sellingEnd}, late-entry risk ${b.lateEntryRisk}`, observedAt: null, timeless: true, href: "/seasonal" });
+    ids.seasonal = pool.add({ ...base, id: p("seasonal"), kind: "calendar", provenance: "INFERRED", source: "UK seasonal calendar + product keyword relevance (timing, not demand)", field: `Seasonal fit — ${b.name}`, value: `${b.phase}, late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")}`, display: `${b.name}: ${b.phase} phase, selling ${day(b.sellingStart)} → ${day(b.sellingEnd)}, late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")}`, observedAt: null, timeless: true, href: "/seasonal" });
   }
   // ---- product checks + classification concerns ----
   d.productRisks.forEach((r) => {

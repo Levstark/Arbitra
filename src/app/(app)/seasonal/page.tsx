@@ -42,6 +42,8 @@ export default async function SeasonalPage({ searchParams }: { searchParams: Pro
   const windowsWithProducts = windows.filter((w) => (hitsByWindow.get(windowKey(w))?.length ?? 0) > 0);
   const matchedProductIds = new Set([...hitsByWindow.values()].flat().map((h) => h.productId));
   const anyDemo = [...hitsByWindow.values()].flat().some((h) => h.isDemo);
+  // EVERGREEN vs SEASONAL: a product no UK event in the next year matches isn't timing-driven
+  const evergreen = products.filter((p) => productSeasonality({ title: p.title, category: p.category }, now, 366).length === 0);
 
   const count = (pred: (w: SeasonalWindow) => boolean) => windows.filter(pred).length;
   const summary = [
@@ -149,6 +151,19 @@ export default async function SeasonalPage({ searchParams }: { searchParams: Pro
             </div>
           </>
         )}
+        {evergreen.length ? (
+          <p className="text-xs text-muted-foreground" data-testid="seasonal-evergreen">
+            <Badge variant="outline" className="mr-1.5 align-middle">EVERGREEN</Badge>
+            {evergreen.length} of your researched product{evergreen.length === 1 ? "" : "s"} match{evergreen.length === 1 ? "es" : ""} no UK seasonal event in the next year, so timing isn&apos;t a factor:{" "}
+            {evergreen.slice(0, 6).map((p, i) => (
+              <span key={p.productId}>
+                {i ? ", " : ""}
+                <Link href={`/products/${p.productId}`} className="underline-offset-2 hover:underline">{p.title}</Link>
+              </span>
+            ))}
+            {evergreen.length > 6 ? ` + ${evergreen.length - 6} more` : ""}.
+          </p>
+        ) : null}
       </section>
     </div>
   );

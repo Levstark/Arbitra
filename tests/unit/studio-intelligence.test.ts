@@ -62,6 +62,12 @@ describe("data confidence levels", () => {
 describe("Listing Studio", () => {
   const out = generateListing(facts(), market());
 
+  it("keeps the supplier's leading material/modifier in front of the product type", () => {
+    const plain = { brand: null, model: null, mpn: null, gtin: null, category: null, colour: null, size: null, material: null, specs: {}, features: [], source: "user" as const };
+    expect(generateListing({ ...plain, title: "Steel Desktop Pen Holder" }, null).titles.balanced.text).toBe("Steel Desktop Pen Holder");
+    expect(generateListing({ ...plain, title: "Bamboo Bath Mat Non Slip 60x40cm", material: "Bamboo", size: "60x40cm" }, null).titles.balanced.text).toMatch(/^Bamboo Bath Mat/);
+  });
+
   it("keeps every title within 80 characters and never repeats a word", () => {
     for (const t of [out.titles.balanced, out.titles.searchFocused, out.titles.conversionFocused, ...out.titles.alternates]) {
       expect(t.text.length).toBeLessThanOrEqual(EBAY_TITLE_LIMIT);

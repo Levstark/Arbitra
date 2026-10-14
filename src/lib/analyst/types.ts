@@ -417,3 +417,9 @@ export const SECTION_LABELS: Record<AnswerSectionKey | "evidence" | "confidence"
   missing: "MISSING DATA",
   next: "NEXT BEST ACTION",
 };
+
+/** Prefixes the verdict's first reason starts with — stripped where only the substance is shown. */
+const REASON_PREFIX = /^(Classified [A-Z_ ]+:|The scores support selling:|The scores need a closer look:|Serious risk found:)\s*/;
+export function reasonSubstance(text: string): string {
+  return text.replace(REASON_PREFIX, "").trim();
+}

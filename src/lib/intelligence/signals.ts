@@ -768,7 +768,7 @@ function seasonalSignals(prev: ProductObservation | null, curr: ProductObservati
           change: null,
           changePct: null,
           fromObservedAt: null,
-          evidence: [`${e.name} selling window ends ${e.sellingEnd}`, `${plural(left, "day")} left on ${formatSignalDate(ctx.now.toISOString())}`, `Product relevance ${Math.round(e.relevance)}/100`],
+          evidence: [`${e.name} selling window ends ${formatSignalDate(e.sellingEnd)}`, `${plural(left, "day")} left on ${formatSignalDate(ctx.now.toISOString())}`, `Product relevance ${Math.round(e.relevance)}/100`],
           confidence: confidence("Selling window end date from the UK retail calendar"),
           eventId: e.eventId,
         }),

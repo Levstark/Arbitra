@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { activeFilterCount, parsePulseFilters, seasonOptions } from "@/lib/intelligence/market-pulse";
 import { getMarketPulse } from "@/lib/services/intelligence/intelligence-service";
 import { getUserContext } from "@/lib/services/settings-service";
+import { getProductDecisions } from "@/lib/services/analyst/product-case-service";
 import { PageHeader } from "@/components/common/page-header";
 import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,9 @@ export default async function MarketPulsePage({ searchParams }: { searchParams: 
   const user = await requireUser();
   const filters = parsePulseFilters(await searchParams);
   const [{ pulse, anyDemo }, ctx] = await Promise.all([getMarketPulse(user.id, filters), getUserContext(user.id)]);
+  // every entry shows the product's current decision — the same one its product page shows
+  const ids = Object.values(pulse.sections).flatMap((entries) => entries.map((e) => e.item.productId));
+  const decisions = Object.fromEntries([...(await getProductDecisions(user.id, ids).catch(() => new Map()))].map(([id, d]) => [id, { decision: d.decision, strength: d.strength }]));
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Intelligence · Market pulse"
@@ -45,7 +49,7 @@ export default async function MarketPulsePage({ searchParams }: { searchParams: 
             Showing {pulse.shown} of {pulse.total} researched product{pulse.total === 1 ? "" : "s"}
             {activeFilterCount(filters) ? ` (${activeFilterCount(filters)} filter${activeFilterCount(filters) === 1 ? "" : "s"} applied)` : ""}.
           </p>
-          <MarketPulseView pulse={pulse} currency={ctx.settings.currency} />
+          <MarketPulseView pulse={pulse} currency={ctx.settings.currency} decisions={decisions} />
         </>
       )}
     </div>

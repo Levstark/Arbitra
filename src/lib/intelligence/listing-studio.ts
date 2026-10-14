@@ -693,10 +693,38 @@ function pickOrder(units: Unit[], kinds: UnitKind[], popularFirst = false): Unit
     });
 }
 
+/**
+ * The plain word(s) the supplier title puts directly in front of the product type ("Steel" in
+ * "Steel Desktop Pen Holder", "Stainless Steel" in "Stainless Steel Cat Water Fountain"). Kept in
+ * front so a title reads like English ("Steel Desktop Pen Holder", not "Desktop Pen Holder Steel").
+ * At most two words, never across a comma, never a brand, model, number, stopword or banned word.
+ */
+function leadingModifier(title: string, fa: FactAnalysis): string[] {
+  if (!fa.productType) return [];
+  const typeKeys = displayTokens(fa.productType.text).map(termKey);
+  if (!typeKeys.length) return [];
+  const blocked = new Set([...keysOf(fa.brand), ...keysOf(fa.model)]);
+  for (const segment of clean(title).split(/\s*[,;|]\s*|\s+[-–—]\s+/)) {
+    const toks = displayTokens(segment);
+    for (let i = 1; i + typeKeys.length <= toks.length; i++) {
+      if (!typeKeys.every((k, j) => termKey(toks[i + j]) === k)) continue;
+      const out: string[] = [];
+      for (let b = i - 1; b >= 0 && out.length < 2; b--) {
+        const t = toks[b];
+        const k = termKey(t);
+        if (!/^[a-z][a-z'-]*$/i.test(t) || isStop(t) || blocked.has(k) || GENERATION_BANNED.has(k) || FILLER_WORDS.has(k)) break;
+        out.unshift(t);
+      }
+      return out;
+    }
+  }
+  return [];
+}
+
 function buildTitle(style: Style, fa: FactAnalysis, facts: ProductFacts): string {
   const fixedBrand: Unit[] = fa.brand ? [{ kind: "brand", tokens: displayTokens(fa.brand), atomic: true, popularity: 1, order: -3 }] : [];
   const modelUnit: Unit[] = fa.model && fa.model.length <= 25 ? [{ kind: "model", tokens: displayTokens(fa.model), atomic: true, popularity: 0, order: -2 }] : [];
-  let typeUnit: Unit[] = fa.productType ? [{ kind: "productType", tokens: displayTokens(fa.productType.text), atomic: false, popularity: 1, order: -1 }] : [];
+  let typeUnit: Unit[] = fa.productType ? [{ kind: "productType", tokens: [...leadingModifier(facts.title, fa), ...displayTokens(fa.productType.text)], atomic: false, popularity: 1, order: -1 }] : [];
   if (!typeUnit.length) {
     // No recognisable product type: fall back to the lead phrase of the product's own title.
     const lead = displayTokens(leadPhrase(facts.title, fa.brand)).filter((t) => !GENERATION_BANNED.has(termKey(t)));

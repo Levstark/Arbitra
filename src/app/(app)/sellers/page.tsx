@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getUserContext, providersFor } from "@/lib/services/settings-service";
 import { DEMO_SELLERS } from "@/lib/providers/demo/catalog";
 import { PageHeader } from "@/components/common/page-header";
+import { Note } from "@/components/intelligence/shared";
 import { SellerResearch } from "@/components/sellers/seller-research";
 import { KnownSellersCard } from "@/components/intelligence/sellers/known-sellers";
 import { listKnownSellers, type KnownSeller } from "@/lib/services/intelligence/intelligence-service";
@@ -14,8 +15,11 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
   const { seller } = await searchParams;
   const ctx = await getUserContext(user.id);
   let demo = false;
+  let marketplaceLive = false;
   try {
-    demo = providersFor(ctx).mode === "demo";
+    const providers = providersFor(ctx);
+    demo = providers.mode === "demo";
+    marketplaceLive = providers.marketplace.info.configured;
   } catch {
     // layout banner explains
   }
@@ -31,6 +35,11 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
         title="Seller Intelligence"
         description="Research a seller's listings, then open their SELLER DOSSIER or compare sellers. Sold figures come only from sources that legitimately provide them, labelled on every row; activity over time comes only from Arbitra's own observations."
       />
+      {!demo && !marketplaceLive ? (
+        <Note>
+          A seller lookup reads that seller&apos;s live eBay listings, and eBay&apos;s official API isn&apos;t connected — so a lookup will finish with nothing fetched. Sellers still appear below from what you add yourself: Product Research imports, competitor pages captured with the Browser Companion, and products you analyse.
+        </Note>
+      ) : null}
       <SellerResearch
         initialSeller={seller}
         defaults={{ minSales: ctx.settings.minSales, minPrice: ctx.settings.minSellingPrice, period: ctx.settings.salesPeriodDays }}

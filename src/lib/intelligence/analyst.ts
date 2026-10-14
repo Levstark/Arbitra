@@ -1,4 +1,5 @@
 import { atLeast, CONFIDENCE_ORDER, computeConfidence, daysBetween, insufficient, type Confidence, type ConfidenceLevel } from "./core";
+import { formatDay } from "@/lib/domain/format";
 import type { PulseItem } from "./market-pulse";
 import type { ProductObservation, Signal } from "./observations";
 import { seasonalWindows, type SeasonalWindow } from "./seasonal";
@@ -141,7 +142,7 @@ export function researchThisMonth(items: PulseItem[], now: Date): AnalystResult<
     tool: "researchThisMonth",
     generatedAt: now.toISOString(),
     data: { windows: out, topOpportunities: top },
-    evidence: [...out.map((w) => ({ kind: "calendar" as const, ref: w.eventId, observedAt: null, note: `${w.name}: research from ${w.researchStart}, selling ${w.sellingStart} → ${w.sellingEnd}` })), ...top.map((t) => ({ kind: "analysis" as const, ref: t.productId, observedAt: items.find((i) => i.productId === t.productId)?.observedAt ?? null, note: `Opportunity ${t.opportunity}` }))],
+    evidence: [...out.map((w) => ({ kind: "calendar" as const, ref: w.eventId, observedAt: null, note: `${w.name}: research from ${formatDay(w.researchStart)}, selling ${formatDay(w.sellingStart)} → ${formatDay(w.sellingEnd)}` })), ...top.map((t) => ({ kind: "analysis" as const, ref: t.productId, observedAt: items.find((i) => i.productId === t.productId)?.observedAt ?? null, note: `Opportunity ${t.opportunity}` }))],
     confidence: computeConfidence({ freshnessHours: 0, supportingPoints: out.length + top.length, providerReliability: items.length && items.every((i) => i.isDemo) ? 0.3 : 0.85 }),
     notes,
   };

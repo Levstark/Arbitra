@@ -1,10 +1,12 @@
 import { emptyDraft, keyFacts, st, type Draft, type ProductCase } from "@/lib/analyst/case";
+import { formatDay } from "@/lib/domain/format";
 import { analystConfidence } from "@/lib/analyst/confidence";
 import { listingAnswer } from "@/lib/analyst/compose-listing";
 import { portfolioAnswer } from "@/lib/analyst/compose-portfolio";
 import { productAnswer } from "@/lib/analyst/compose-product";
 import { compareSellersAnswer, ownBusinessAnswer, sellerAnswer, sellerEvidence, sellerVsMeAnswer } from "@/lib/analyst/compose-seller";
 import { CROSS_THRESHOLDS } from "@/lib/analyst/cross";
+import { DECISION_LABELS, decisionFromClassification, evidenceStrength, STRENGTH_CONFIDENCE_CAP } from "@/lib/analyst/decision";
 import type { AnalystData } from "@/lib/analyst/data";
 import { SALE_BASIS_LABEL, salesEvidenceText, type ProductDossier } from "@/lib/analyst/dossier";
 import type { AnalystIntent, AnswerTable, Contradiction, EvidenceRef, Statement } from "@/lib/analyst/types";
@@ -76,7 +78,9 @@ function productSubject(
   const cited = [...new Set(evidenceIds)].filter((id) => ctx.pool.has(id));
   const ev = ctx.pool.cited(cited);
   const conf = analystConfidence({ evidence: ev, contradictions: opts.contradictions ?? 0, missingCritical: opts.missing ?? [], now: ctx.now, isDemo: d.isDemo });
-  return { kind: "product", id: d.productId, title: d.title, verdict, stance, confidence: conf.score, note, evidenceIds: cited, inferredShare: inferredShareOf(ev), ...(opts.blocking ? { blocking: true } : {}) };
+  // the same evidence-scope cap as the product's own decision — no specialist is surer than the evidence allows
+  const cap = STRENGTH_CONFIDENCE_CAP[evidenceStrength(d, ctx.now).strength];
+  return { kind: "product", id: d.productId, title: d.title, verdict, stance, confidence: Math.min(conf.score, cap), note, evidenceIds: cited, inferredShare: inferredShareOf(ev), ...(opts.blocking ? { blocking: true } : {}) };
 }
 
 /** One overall verdict/stance/headline from per-subject judgements. */
@@ -151,7 +155,7 @@ function hunterJudge(ctx: AgentContext, d: ProductDossier): { subject: AgentSubj
   else if (cls === "INVESTIGATE") verdict = "WATCH";
   else if (cls === "AVOID" || cls === "HIGH_RISK") verdict = "AVOID";
   else verdict = "RESEARCH MORE";
-  let note = `opportunity ${score(opp)}, classified ${d.classification?.label ?? "unclassified"}, demand from ${d.historicalSalesUnavailable ? "no sold data (HISTORICAL SALES DATA UNAVAILABLE)" : salesEvidenceText(d.salesEvidence)}`;
+  let note = `opportunity ${score(opp)}, scores point to ${d.classification ? DECISION_LABELS[decisionFromClassification(d.classification.code)] : "no decision yet"}, demand from ${d.historicalSalesUnavailable ? "no sold data (HISTORICAL SALES DATA UNAVAILABLE)" : salesEvidenceText(d.salesEvidence)}`;
   if (d.isDemo && (verdict === "SELL" || verdict === "STRONG SELL")) {
     verdict = "WATCH";
     note += " — DEMO data, so never a real SELL";
@@ -169,7 +173,7 @@ function hunterJudge(ctx: AgentContext, d: ProductDossier): { subject: AgentSubj
     if (c.ids.indicators[n]) claims.push({ kind: "indicator", text: `Page showed “${i.text}” (text only — not a sales figure).`, value: i.text, evidenceIds: [c.ids.indicators[n]], subjectId: d.productId });
   });
   const facts = keyFacts(c).filter((s) => /^(Demand|eBay Product Research|Your own store|Visible on the page)/.test(s.text));
-  const findings = [st(`Opportunity ${score(opp)}${d.opportunity.summary ? ` — ${d.opportunity.summary}` : ""}`, [c.ids.opportunity]), ...(d.classification ? [st(`Classified ${d.classification.label}: ${d.classification.summary}`, [c.ids.classification])] : []), ...facts];
+  const findings = [st(`Opportunity ${score(opp)}`, [c.ids.opportunity]), ...(d.classification ? [st(`What the scores say: ${d.classification.summary}`, [c.ids.classification])] : []), ...facts];
   return {
     subject: productSubject(ctx, d, verdict, stance, note, ev, { missing, contradictions: 0 }),
     claims,
@@ -515,20 +519,20 @@ function seasonalJudge(ctx: AgentContext, d: ProductDossier) {
   } else if ((b.phase === "research" || b.phase === "upcoming") && b.lateEntryRisk === "LOW") {
     verdict = "GOOD TIMING";
     stance = "positive";
-    note = `${b.name}: ${b.phase} phase, selling ${b.sellingStart} → ${b.sellingEnd} — enough lead time`;
+    note = `${b.name}: ${b.phase} phase, selling ${formatDay(b.sellingStart)} → ${formatDay(b.sellingEnd)} — enough lead time`;
   } else if (b.lateEntryRisk === "HIGH" || b.lateEntryRisk === "TOO_LATE" || b.phase === "closing" || b.phase === "closed") {
     verdict = "LATE";
     stance = "caution";
-    note = `${b.name} is ${b.phase} (late-entry risk ${b.lateEntryRisk}) — stock may arrive after the peak`;
+    note = `${b.name} is ${b.phase} (late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")}) — stock may arrive after the peak`;
   } else {
     verdict = "IN SEASON";
     stance = "info";
-    note = `${b.name}: ${b.phase} phase until ${b.sellingEnd} (late-entry risk ${b.lateEntryRisk})`;
+    note = `${b.name}: ${b.phase} phase until ${formatDay(b.sellingEnd)} (late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")})`;
   }
   const findings: Statement[] = [];
   if (s?.summary) findings.push(st(s.summary, [c.ids.seasonal]));
   for (const f of c.cross.filter((x) => x.key === "demand_season" || x.key === "momentum_season")) findings.push({ text: `${f.title}: ${f.text}`, evidenceIds: f.evidenceIds, tone: f.stance === "supports" ? "positive" : f.stance === "warns" ? "warning" : "neutral" });
-  const claims: Claim[] = b && c.ids.seasonal ? [{ kind: "timing", text: `${b.name}: ${b.phase}, late-entry risk ${b.lateEntryRisk}.`, value: `${b.phase}, late-entry risk ${b.lateEntryRisk}`, evidenceIds: [c.ids.seasonal], subjectId: d.productId }] : [];
+  const claims: Claim[] = b && c.ids.seasonal ? [{ kind: "timing", text: `${b.name}: ${b.phase}, late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")}.`, value: `${b.phase}, late-entry risk ${b.lateEntryRisk.replace(/_/g, " ")}`, evidenceIds: [c.ids.seasonal], subjectId: d.productId }] : [];
   return { subject: productSubject(ctx, d, verdict, stance, note, ids(c.ids.seasonal)), findings, claims };
 }
 

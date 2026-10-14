@@ -1,9 +1,10 @@
-import { formatMoney } from "@/lib/domain/format";
+import { formatDay, formatMoney } from "@/lib/domain/format";
 import { calculateFees } from "@/lib/domain/profit";
 import type { FeeSettings } from "@/lib/domain/settings";
 import type { SourceProduct } from "@/lib/domain/types";
 import { ageDays, researchSold30 } from "@/lib/intelligence/evidence";
 import type { ProductCase } from "./case";
+import { reasonSubstance } from "./types";
 import { DECISION_LABELS, DECISION_MEANING, decisionFromVerdict, STRENGTH_LABELS, type Decision, type EvidenceGap, type EvidenceStrength } from "./decision";
 
 /**
@@ -137,7 +138,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
 
   // ---------------- what Arbitra thinks ----------------
   const thinks: string[] = [];
-  const clean = (t: string) => t.replace(/^Classified [A-Z_ ]+:\s*/, "").trim();
+  const clean = (t: string) => reasonSubstance(t);
   // supporting signals (score-based), never the classification's own "do your final checks" wording
   for (const sup of (d.classification?.supports ?? []).slice(0, 2)) thinks.push(sup);
   if (!thinks.length && decision === "AVOID") for (const r of c.verdict.reasons.slice(0, 1)) thinks.push(clean(r.text));
@@ -202,7 +203,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
     { id: "competition", question: "How crowded is it?", status: has(sellers !== null, !d.market.source), answer: sellers !== null ? `${sellers} competing seller${sellers === 1 ? "" : "s"}${d.market.source ? "" : " for the research search (may include similar items)"}${d.scores.competition.score !== null ? ` · competition ${d.scores.competition.score}/100 (lower is better)` : ""}` : "UNKNOWN — import Product Research to see the seller count." },
     { id: "profit", question: "What's my profit after eBay fees?", status: has(p.netProfit !== null, excludesPostage), answer: p.netProfit !== null && p.marginPct !== null ? `${m(p.netProfit)} per sale, ${Math.round(p.marginPct)}% margin (ESTIMATE${excludesPostage ? ", excludes your postage" : ""})` : profitNote },
     { id: "risk", question: "What could go wrong?", status: risks.length || compliance.length ? "answered" : factsKnown ? "partial" : "unknown", answer: risks.length ? risks.slice(0, 3).join(" · ") : factsKnown ? "No specific product risks found in the captured facts — still check the listing rules for the category." : "Unknown until the product facts are captured.", detail: compliance.join(" ") || undefined },
-    { id: "timing", question: "Is the timing right?", status: d.seasonal ? "answered" : "unknown", answer: !d.seasonal ? "Unknown — no product facts to match against the UK calendar." : d.seasonal.evergreen ? "EVERGREEN — no UK seasonal event drives it, so timing isn't a factor." : best ? `SEASONAL — ${best.name}: ${best.phase === "closed" ? "window closed (too late)" : best.phase === "closing" ? `only ${best.daysRemaining} days left (late entry)` : best.phase === "selling" ? `selling now, ${best.daysRemaining} days left` : `selling starts ${best.sellingStart}`}.` : d.seasonal.summary },
+    { id: "timing", question: "Is the timing right?", status: d.seasonal ? "answered" : "unknown", answer: !d.seasonal ? "Unknown — no product facts to match against the UK calendar." : d.seasonal.evergreen ? "EVERGREEN — no UK seasonal event drives it, so timing isn't a factor." : best ? `SEASONAL — ${best.name}: ${best.phase === "closed" ? "window closed (too late)" : best.phase === "closing" ? `only ${best.daysRemaining} days left (late entry)` : best.phase === "selling" ? `selling now, ${best.daysRemaining} days left` : `selling starts ${formatDay(best.sellingStart)}`}.` : d.seasonal.summary },
     { id: "trust", question: "How much can I trust this?", status: s.strength === "RESEARCH_REQUIRED" ? "unknown" : s.strength === "STRONG" ? "answered" : "partial", answer: `${STRENGTH_LABELS[s.strength]} — ${s.reasons[0] ?? ""}`.trim() },
     { id: "next", question: "What should I do next?", status: next.length ? "answered" : "partial", answer: next[0]?.label ?? "Nothing pressing — keep it on your watchlist." },
   ];

@@ -1,3 +1,4 @@
+import { STRENGTH_LABELS } from "./decision";
 import type { AnalystPlan } from "./planner";
 import type { AnalystData } from "./data";
 import { analystConfidence } from "./confidence";
@@ -5,7 +6,7 @@ import { buildCase, keyFacts, nextActions, reasoningFromCase, st, type Draft, ty
 import { SALE_BASIS_LABEL, salesEvidenceText } from "./dossier";
 import { EvidencePool, day, money, num, pct, score } from "./provenance";
 import type { AnswerTable, AnalystVerdict, Statement } from "./types";
-import { VERDICT_LABELS } from "./types";
+import { reasonSubstance, VERDICT_LABELS } from "./types";
 import { currencyMismatch, externalStatements, itemsFor } from "@/lib/external/evidence";
 
 /** Single-product and product-comparison answers (pure). */
@@ -68,7 +69,7 @@ export function productAnswer(plan: AnalystPlan, data: AnalystData, pool: Eviden
     case "EXPLAIN_VERDICT": {
       const cls = d.classification;
       draft.verdict = v;
-      draft.headline = cls ? `Why “${d.title}” is ${cls.label}${cls.code === "SELL" && v.code !== "SELL" && v.code !== "STRONG_SELL" ? ` — and why the analyst says ${v.label}` : ` (analyst verdict: ${v.label})`}` : `“${d.title}” has no classification yet — ${v.label}`;
+      draft.headline = cls ? `Why “${d.title}” is ${v.label}${cls.code === "SELL" && v.code !== "SELL" && v.code !== "STRONG_SELL" ? " — the scores alone would support SELL, but something below holds it back" : ""}` : `“${d.title}” hasn't been scored yet — ${v.label}`;
       draft.why = [...c.verdict.reasons, ...(cls?.supports ?? []).map((s) => st(`Supports: ${s}`, [c.ids.classification, c.ids.opportunity], "positive")), ...keyFacts(c)];
       draft.risks = [...concernStatements(c), ...crossStatements(c, ["warns", "contradiction"]), ...c.verdict.blockers];
       draft.opportunity = crossStatements(c, ["supports"]);
@@ -237,8 +238,8 @@ export function compareProductsAnswer(plan: AnalystPlan, data: AnalystData, pool
     title: "Side by side",
     columns: cases.map((c) => c.d.title),
     rows: [
-      row("Analyst verdict", cases.map((c) => ({ display: c.verdict.label, evidenceId: c.ids.classification })), cases.map((c) => VERDICT_RANK[c.verdict.code]), "highest"),
-      row("Classification", cases.map((c) => ({ display: c.d.classification?.label ?? "none", evidenceId: c.ids.classification, inferred: true }))),
+      row("Decision", cases.map((c) => ({ display: c.verdict.label, evidenceId: c.ids.classification })), cases.map((c) => VERDICT_RANK[c.verdict.code]), "highest"),
+      row("Evidence strength", cases.map((c) => ({ display: STRENGTH_LABELS[c.strength.strength], evidenceId: null }))),
       row("Opportunity", cases.map((c) => ({ display: score(c.d.opportunity.score), evidenceId: c.ids.opportunity, inferred: true })), cases.map((c) => c.d.opportunity.score), "highest"),
       row("Analyst confidence", cases.map((c) => ({ display: `${c.confidence.score}/100`, evidenceId: null })), cases.map((c) => c.confidence.score), "highest"),
       row("Demand evidence", cases.map((c) => ({ display: c.d.historicalSalesUnavailable ? "UNAVAILABLE" : salesEvidenceText(c.d.salesEvidence), evidenceId: c.ids.salesAvailability }))),
@@ -279,7 +280,7 @@ function evidenceChecklist(c: ProductCase): { table: AnswerTable; missing: Array
     { label: "Supplier capture", have: Boolean(ev?.supplier), detail: ev?.supplier ? `${ev.supplier.supplier}, ${day(ev.supplier.observedAt)}` : "none", id: ids.supplierStock, how: "Capture the supplier page with the Browser Companion." },
     { label: "Supplier price", have: d.profit.supplierPrice !== null, detail: money(d.profit.supplierPrice, d.currency), id: ids.supplierPrice, how: "Capture the supplier page, or enter it on the product page." },
     { label: "Selling price", have: d.profit.salePrice !== null, detail: d.profit.salePrice !== null ? `${money(d.profit.salePrice, d.currency)} (${d.profit.salePriceBasis.replace(/_/g, " ")})` : "none", id: ids.salePrice, how: "Import Product Research (sold prices) or capture competitor listings." },
-    { label: "Competition", have: d.market.uniqueSellers !== null || ev?.research?.sellerCount != null, detail: d.market.uniqueSellers !== null ? `${d.market.uniqueSellers} matched sellers` : ev?.research?.sellerCount != null ? `${ev.research.sellerCount} sellers (research)` : "unknown", id: ids.uniqueSellers ?? ids.researchSellers, how: "Product Research seller count, or competitor listings." },
+    { label: "Competition", have: d.market.uniqueSellers !== null || ev?.research?.sellerCount != null, detail: d.market.uniqueSellers !== null && (d.market.competitorCount ?? 0) > 0 ? `${d.market.uniqueSellers} sellers on matched listings` : ev?.research?.sellerCount != null ? `${ev.research.sellerCount} sellers (Product Research search)` : d.market.uniqueSellers !== null ? `${d.market.uniqueSellers} sellers` : "unknown", id: ids.uniqueSellers ?? ids.researchSellers, how: "Product Research seller count, or competitor listings." },
     { label: "Reviews", have: Boolean(ev?.reviews), detail: ev?.reviews ? `${ev.reviews.sourceDomain}, ${day(ev.reviews.observedAt)}` : "not captured", id: ids.reviewRating, how: "Capture the product page (with review excerpts) using the Browser Companion." },
     { label: "Google Trends", have: Boolean(ev?.trend), detail: ev?.trend ? `“${ev.trend.keyword}”` : "not imported", id: ids.trend, how: "Export the term from Google Trends and import the CSV (search interest only)." },
     { label: "Your own sales / listing", have: Boolean(ev?.ownSales || d.ownListing), detail: ev?.ownSales ? `${ev.ownSales.unitsTotal} units` : d.ownListing ? "listing report" : "none linked", id: ids.ownUnits ?? ids.ownConversion, how: "Import Seller Hub orders / listings reports (custom label = the product's ASIN or id links them)." },
@@ -300,7 +301,7 @@ function fmt(v: number | null, kind: "score" | "money" | "pct" | "count", curren
 }
 
 function trimSentence(s: string): string {
-  const t = s.replace(/^Classified [A-Z_ ]+:\s*/, "");
+  const t = reasonSubstance(s);
   return t.length > 140 ? `${t.slice(0, 137)}…` : t;
 }
 

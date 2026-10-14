@@ -7,7 +7,7 @@ import type { AnalystPlan } from "@/lib/analyst/planner";
 import { acceptGroundedText, DETERMINISTIC_PROVIDER, type AnalystLanguageProvider } from "@/lib/analyst/provider";
 import { EvidencePool, day, isInferredOnly, money, num } from "@/lib/analyst/provenance";
 import type { AnalystConfidence, AnalystVerdict, ConfidenceFactor, Statement } from "@/lib/analyst/types";
-import { INTENT_LABELS, VERDICT_LABELS } from "@/lib/analyst/types";
+import { INTENT_LABELS, reasonSubstance, VERDICT_LABELS } from "@/lib/analyst/types";
 import { confidenceLevelForScore } from "@/lib/intelligence/core";
 import { auditFix, issuesFor, penaltyFor } from "./auditor";
 import { AgentContext, deepFreeze } from "./context";
@@ -235,7 +235,7 @@ export function resolveSubject(c: ProductCase, results: AgentResult[], audit: Au
   let v = baseline;
   let decisive: PolicyStep | null = null;
   let decisiveShort: string | null = null;
-  const policy: PolicyStep[] = [{ rule: "Baseline", effect: "keep", detail: `Phase 6 analyst verdict ${VERDICT_LABELS[baseline]} — ${trim(c.verdict.reasons[0]?.text.replace(/^Classified [A-Z_ ]+:\s*/, "") ?? c.d.opportunity.summary)}`, cap: null }];
+  const policy: PolicyStep[] = [{ rule: "Baseline", effect: "keep", detail: `Phase 6 analyst verdict ${VERDICT_LABELS[baseline]} — ${trim((c.verdict.reasons[0] ? reasonSubstance(c.verdict.reasons[0].text) : null) ?? c.d.opportunity.summary)}`, cap: null }];
   const cap = (to: AnalystVerdict, rule: string, detail: string, effect: PolicyStep["effect"] = "cap", short?: string) => {
     if (rank(v) > rank(to)) {
       v = to;
@@ -391,7 +391,10 @@ function synthesise(i: SynthInput): CoreVerdict {
       const agree = primary.positions.length && primary.positions.every((p) => p.stance === primary.positions[0].stance);
       const dis = primary.disagreement;
       const dissenters = dis ? dis.positions.filter((p) => p.stance !== "positive").map((p) => `${AGENT_LABELS[p.role]} ${p.verdict}`) : [];
-      headline = `“${primary.c.d.title}”: ${VERDICT_LABELS[primary.verdict]} — ${d ? trim(primary.decisiveShort ?? d.detail, 170) : agree ? `the specialists agree (${primary.positions.map((p) => p.verdict).join(", ")})` : dis ? `the specialists disagree; ${dissenters.slice(0, 2).join(" and ")} ${dis.outcome === "cautious_side_prevails" ? "carry enough evidence weight to keep it cautious" : "are outweighed by stronger evidence"}` : trim(primary.c.verdict.reasons[0]?.text.replace(/^Classified [A-Z_ ]+:\s*/, "") ?? "on the stored evidence", 150)}`;
+      // the reason that actually decided it: a policy cap, else what held the analyst's own verdict back, else agreement/disagreement
+      const held = primary.verdict === primary.c.verdict.code && rank(primary.verdict) < rank("SELL") ? primary.c.verdict.blockers[0]?.text : undefined;
+      const few = dissenters.slice(0, 2);
+      headline = `“${primary.c.d.title}”: ${VERDICT_LABELS[primary.verdict]} — ${d ? trim(primary.decisiveShort ?? d.detail, 170) : held ? trim(held, 170) : agree ? `the specialists agree (${primary.positions.map((p) => p.verdict).join(", ")})` : dis ? `the specialists disagree; ${few.join(" and ")} ${dis.outcome === "cautious_side_prevails" ? `${few.length === 1 ? "carries" : "carry"} enough evidence weight to keep it cautious` : `${few.length === 1 ? "is" : "are"} outweighed by stronger evidence`}` : trim((primary.c.verdict.reasons[0] ? reasonSubstance(primary.c.verdict.reasons[0].text) : null) ?? "on the stored evidence", 150)}`;
       if (plan.intent === "UNAVAILABLE_FACT" && unavailable.length) headline = `Part of that isn't something Arbitra can know (see UNAVAILABLE) — on the evidence it has: ${headline}`;
     } else if (route.kind === "compare") {
       headline = rank(best.verdict) >= rank("WATCH") ? `“${best.c.d.title}” is the strongest after review (${VERDICT_LABELS[best.verdict]}, confidence ${best.confidence.score}/100)` : `None is ready — “${best.c.d.title}” is closest (${VERDICT_LABELS[best.verdict]})`;

@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/domain/format";
 import type { DataSource } from "@/lib/domain/types";
 import { SOURCE_LABELS } from "@/lib/domain/types";
 import type { EvidenceKind, EvidenceRef, Freshness, ProvenanceClass } from "./types";
@@ -97,7 +98,8 @@ export function money(n: number | null | undefined, currency = "GBP"): string {
   return `${n < 0 ? "−" : ""}${sym}${Math.abs(n).toFixed(2)}`;
 }
 
-export function pct(n: number | null | undefined, dp = 1): string {
+/** Percentages default to whole numbers — estimates don't deserve a decimal place. */
+export function pct(n: number | null | undefined, dp = 0): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return UNAVAILABLE_TEXT;
   const f = Math.round(n * 10 ** dp) / 10 ** dp;
   return `${f}%`;
@@ -117,7 +119,8 @@ export function score(n: number | null | undefined): string {
 export function day(iso: string | null | undefined): string {
   if (!iso) return "date unknown";
   const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : "date unknown";
+  // UK style ("15 Oct 2026"), in UTC so the server and the browser agree
+  return Number.isFinite(t) ? formatDay(iso) : "date unknown";
 }
 
 // ---------------------------------------------------------------------------

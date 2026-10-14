@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Loader2, OctagonX, Radar } from "lucide-react";
 import { toast } from "sonner";
 import { Panel } from "@/components/system/panel";
@@ -71,6 +72,7 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
   }
 
   const s = data.scan;
+  const noMarketplace = (s.type === "seller" || s.type === "discover") && data.results.length === 0 && (s.warnings ?? []).some((w) => /marketplace data is not configured/i.test(w));
   const tone = s.status === "completed" ? "good" : s.status === "failed" ? "bad" : active ? "live" : "idle";
   return (
     <div className="space-y-4">
@@ -110,7 +112,7 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
           </div>
           <Progress value={s.progress} aria-label="Scan progress" />
           <div className="grid grid-cols-3 gap-4">
-            <Metric label="Processed" value={`${s.processed} / ${s.total || "…"}`} size="sm" />
+            <Metric label="Processed" value={s.total ? `${s.processed} / ${s.total}` : active ? `${s.processed} / …` : String(s.processed)} size="sm" />
             <Metric label={s.type === "asin_list" ? "Products with eBay matches" : "Supplier matches found"} value={s.matchesFound} size="sm" />
             <Metric label="Strong opportunities" value={s.strongFound} tone={s.strongFound ? "good" : "muted"} size="sm" />
           </div>
@@ -155,8 +157,23 @@ export function ScanView({ initial, currency }: { initial: ScanData; currency: s
             <ScanResultCard key={r.id} data={r.data} currency={currency} />
           ))}
         </div>
+      ) : active ? (
+        <EmptyState icon={Radar} title="Results will appear here as they're found" />
+      ) : noMarketplace ? (
+        // nothing was fetched — say so instead of blaming the filters
+        <EmptyState
+          icon={Radar}
+          title="Nothing to scan — eBay marketplace data isn't connected"
+          description={`${s.type === "seller" ? "Seller" : "Discovery"} scans read live eBay listings, and eBay's official API isn't available to Arbitra, so no listings were fetched. This isn't a filter problem. To research ${s.type === "seller" ? "this seller" : "these products"} now: open the listings on eBay and capture them with the Browser Companion, or import eBay Product Research in the Data Inbox.`}
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button asChild variant="outline" size="sm"><Link href="/companion">Browser Companion</Link></Button>
+              <Button asChild size="sm"><Link href="/data">Import Product Research</Link></Button>
+            </div>
+          }
+        />
       ) : (
-        <EmptyState icon={Radar} title={active ? "Results will appear here as they're found" : "No results matched your filters"} description={active ? undefined : "Try a lower minimum sold quantity, a wider price range, or a different seller/keyword."} />
+        <EmptyState icon={Radar} title="No results matched your filters" description="Try a lower minimum sold quantity, a wider price range, or a different seller/keyword." />
       )}
     </div>
   );

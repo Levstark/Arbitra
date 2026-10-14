@@ -146,7 +146,7 @@ function AuditPanel({ audit, index, prefix }: { audit: AuditReport | null; index
               <span>
                 <Badge variant={i.severity === "block" ? "bad" : "warn"} className="mr-1 text-[10px] uppercase">{i.severity}</Badge>
                 <span className="font-mono text-[11px]">{i.code}</span> — {i.text}
-                {i.evidenceIds.map((id) => (index.get(id) ? <a key={id} href={`#ev-${prefix}-${index.get(id)}`} className="ml-1 rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">{index.get(id)}</a> : null))}
+                {i.evidenceIds.map((id) => (index.get(id) ? <a key={id} href={`#ev-${prefix}-${index.get(id)}`} className="ml-1 inline-flex items-center justify-center rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground pointer-coarse:min-h-6 pointer-coarse:min-w-6" aria-label={`Evidence ${index.get(id)}`}>{index.get(id)}</a> : null))}
               </span>
             </li>
           ))}
@@ -384,7 +384,7 @@ function ExternalContext({ run, index, prefix }: { run: MultiAgentRunResult; ind
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="label-caps">{k?.label ?? e.kind}</span>
                   {n ? (
-                    <a href={`#ev-${prefix}-${n}`} className="font-mono text-[10px] text-core hover:underline">
+                    <a href={`#ev-${prefix}-${n}`} className="inline-flex items-center font-mono text-[10px] text-core hover:underline pointer-coarse:min-h-6 pointer-coarse:min-w-6">
                       #{n}
                     </a>
                   ) : null}

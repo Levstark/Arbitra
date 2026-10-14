@@ -103,7 +103,7 @@ export const PULSE_SECTION_META: Record<PulseSection, { title: string; descripti
   },
   HIGH_OPPORTUNITY: {
     title: "High opportunity",
-    description: `Opportunity ${PULSE_RULES.highOpportunityMin}+ with at least ${CONFIDENCE_LABELS[PULSE_RULES.highOpportunityMinConfidence]} confidence, excluding AVOID and HIGH RISK classifications.`,
+    description: `Opportunity ${PULSE_RULES.highOpportunityMin}+ with at least ${CONFIDENCE_LABELS[PULSE_RULES.highOpportunityMinConfidence]} confidence, excluding products whose scores show serious concerns.`,
     empty: `A product appears here when it scores ${PULSE_RULES.highOpportunityMin}+ opportunity with at least ${CONFIDENCE_LABELS[PULSE_RULES.highOpportunityMinConfidence]} confidence.`,
   },
   MOMENTUM: {
@@ -123,13 +123,13 @@ export const PULSE_SECTION_META: Record<PulseSection, { title: string; descripti
   },
   WATCH: {
     title: "Watch",
-    description: "Products you watch, products classified INVESTIGATE, and products whose seasonal research window has just opened.",
-    empty: "Watch a product, or analyse one classified INVESTIGATE, and it will appear here.",
+    description: "Products on your watchlist, products whose scores flag something to check, and products whose seasonal research window has just opened.",
+    empty: "Add a product to your watchlist and it will appear here.",
   },
   THREAT: {
     title: "Threats",
-    description: `Adverse signals in the last ${PULSE_RULES.recentSignalDays} days (competition spike, margin compression, price anomaly, match confidence drop, seasonal window closing) or an AVOID / HIGH RISK classification.`,
-    empty: `No adverse signals in the last ${PULSE_RULES.recentSignalDays} days and no AVOID or HIGH RISK products — nothing needs attention.`,
+    description: `Adverse signals in the last ${PULSE_RULES.recentSignalDays} days (competition spike, margin compression, price anomaly, match confidence drop, seasonal window closing) or scores that show serious concerns.`,
+    empty: `No adverse signals in the last ${PULSE_RULES.recentSignalDays} days and no products with serious concerns — nothing needs attention.`,
   },
 };
 
@@ -355,8 +355,7 @@ function highOpportunityReason(e: Evaluated): string | null {
   if (opp === null || opp < PULSE_RULES.highOpportunityMin) return null;
   if (!atLeast(e.item.confidenceLevel ?? "INSUFFICIENT_DATA", PULSE_RULES.highOpportunityMinConfidence)) return null;
   if (e.item.classification && BAD_CLASSIFICATIONS.has(e.item.classification)) return null;
-  const cls = e.item.classification ? `; classified ${classificationLabel(e.item.classification)}` : "";
-  return `Opportunity ${Math.round(opp)}/100 with ${CONFIDENCE_LABELS[e.item.confidenceLevel]} confidence${cls}`;
+  return `Opportunity ${Math.round(opp)}/100 with ${CONFIDENCE_LABELS[e.item.confidenceLevel]} confidence`;
 }
 
 function momentumReason(e: Evaluated): string | null {
@@ -374,7 +373,7 @@ function signalReason(e: Evaluated, types: SignalType[]): string | null {
 function watchReason(e: Evaluated): string | null {
   const parts: string[] = [];
   if (e.item.watched) parts.push("On your watch list");
-  if (e.item.classification === "INVESTIGATE") parts.push("Classified INVESTIGATE — worth a closer look");
+  if (e.item.classification === "INVESTIGATE") parts.push("The scores flag something to check");
   const opening = e.recent.filter((s) => s.type === "SEASONAL_WINDOW_OPENING");
   if (opening.length) parts.push(summariseSignals(opening));
   return parts.length ? parts.join("; ") : null;
@@ -384,7 +383,7 @@ function threatReason(e: Evaluated): string | null {
   const parts: string[] = [];
   const hits = e.recent.filter((s) => THREAT_TYPES.includes(s.type));
   if (hits.length) parts.push(summariseSignals(hits));
-  if (e.item.classification && BAD_CLASSIFICATIONS.has(e.item.classification)) parts.push(`Classified ${classificationLabel(e.item.classification)}`);
+  if (e.item.classification && BAD_CLASSIFICATIONS.has(e.item.classification)) parts.push(e.item.classification === "HIGH_RISK" ? "Serious risk in the product checks" : "Concerns in two or more areas");
   return parts.length ? parts.join("; ") : null;
 }
 

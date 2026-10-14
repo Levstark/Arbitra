@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  timingCall,
   CLOSING_SOON_DAYS,
   LISTING_LEAD_DAYS,
   SEASONAL_EVENT_IDS,
@@ -547,5 +548,22 @@ describe("robustness", () => {
   it("is deterministic and treats the date as a UTC calendar day", () => {
     expect(seasonalWindows(new Date("2026-10-04T00:00:00Z"), "NEXT_90")).toEqual(seasonalWindows(new Date("2026-10-04T23:59:59Z"), "NEXT_90"));
     expect(seasonalRelevance({ title: "Pumpkin carving kit" }, at("2026-10-04"))).toEqual(seasonalRelevance({ title: "Pumpkin carving kit" }, at("2026-10-04")));
+  });
+});
+
+describe("timing call (WHY NOW, never demand)", () => {
+  const base = { name: "Christmas", daysUntilResearch: 0, daysUntilSellingStart: 20, daysRemaining: 60, daysUntilPeak: 50 };
+  it("gives one plain call per phase and risk", () => {
+    expect(timingCall({ ...base, phase: "upcoming", lateEntryRisk: "LOW", daysUntilResearch: 30 }).call).toBe("TOO_EARLY");
+    expect(timingCall({ ...base, phase: "research", lateEntryRisk: "LOW" }).call).toBe("RESEARCH_NOW");
+    expect(timingCall({ ...base, phase: "selling", lateEntryRisk: "LOW" }).call).toBe("LIST_NOW");
+    expect(timingCall({ ...base, phase: "closing", lateEntryRisk: "HIGH", daysRemaining: 14 }).call).toBe("LATE_ENTRY");
+    expect(timingCall({ ...base, phase: "closing", lateEntryRisk: "TOO_LATE", daysRemaining: 5 }).call).toBe("TOO_LATE");
+    expect(timingCall({ ...base, phase: "closed", lateEntryRisk: "TOO_LATE", daysRemaining: 0 }).call).toBe("TOO_LATE");
+  });
+  it("explains why now in calendar terms only", () => {
+    const r = timingCall({ ...base, phase: "research", lateEntryRisk: "LOW", daysUntilSellingStart: 8 });
+    expect(r.whyNow).toMatch(/inside the ~12-day lead time/);
+    expect(r.whyNow).not.toMatch(/demand|sales|sell-through/i);
   });
 });

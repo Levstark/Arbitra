@@ -12,6 +12,11 @@ import { Label } from "@/components/ui/label";
 import { ConfidenceBadge } from "@/components/intelligence/shared";
 import { EvidenceBadges } from "@/components/intelligence/evidence-badge";
 import { ClassificationBadge } from "@/components/intelligence/opportunity/opportunity-card";
+import { VerdictChip } from "@/components/system/verdict";
+import { DECISION_LABELS, DECISION_TONE, STRENGTH_LABELS, type Decision, type EvidenceStrength } from "@/lib/analyst/decision";
+
+/** The product's current decision (same as its product page), keyed by product id. */
+export type PulseDecisions = Record<string, { decision: Decision; strength: EvidenceStrength }>;
 
 const SECTION_ORDER: PulseSection[] = ["HIGH_OPPORTUNITY", "EMERGING", "MOMENTUM", "COMPETITION_COOLING", "MARGIN_EXPANSION", "WATCH", "THREAT"];
 
@@ -93,7 +98,7 @@ export function PulseFiltersForm({ filters, categories, marketplaces, seasons }:
   );
 }
 
-export function MarketPulseView({ pulse, currency }: { pulse: MarketPulse; currency: string }) {
+export function MarketPulseView({ pulse, currency, decisions = {} }: { pulse: MarketPulse; currency: string; decisions?: PulseDecisions }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {SECTION_ORDER.filter((s) => PULSE_SECTIONS.includes(s)).map((section) => {
@@ -123,11 +128,20 @@ export function MarketPulseView({ pulse, currency }: { pulse: MarketPulse; curre
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">{reason}</p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                        <ClassificationBadge code={item.classification} className="text-[10px]" />
-                        <ConfidenceBadge level={item.confidenceLevel} prefix={null} />
+                        {decisions[item.productId] ? (
+                          <>
+                            <VerdictChip verdict={DECISION_LABELS[decisions[item.productId].decision]} tone={DECISION_TONE[decisions[item.productId].decision]} />
+                            <span>{STRENGTH_LABELS[decisions[item.productId].strength]}</span>
+                          </>
+                        ) : (
+                          <>
+                            <ClassificationBadge code={item.classification} className="text-[10px]" />
+                            <ConfidenceBadge level={item.confidenceLevel} prefix={null} />
+                          </>
+                        )}
                         {item.isDemo ? <Badge variant="excellent" className="text-[10px]">DEMO</Badge> : null}
                         <EvidenceBadges badges={(item.evidenceBadges ?? []).filter((b) => b !== "DEMO_DATA")} />
-                        <span>Margin {item.marginPct === null ? "—" : `${item.marginPct.toFixed(1)}%`}</span>
+                        <span>Margin {item.marginPct === null ? "—" : `${Math.round(item.marginPct)}%`}</span>
                         <span>· Sellers {item.uniqueSellers ?? "—"}</span>
                         <span>· Supplier {item.supplierPrice === null ? "—" : formatMoney(item.supplierPrice, currency)}</span>
                         {item.sellThroughPct !== null && item.sellThroughPct !== undefined ? <span>· Sell-through {item.sellThroughPct}%</span> : null}

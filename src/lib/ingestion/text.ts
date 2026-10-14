@@ -100,6 +100,12 @@ export function parseNumber(v: string | number | null | undefined): number | nul
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (v === null || v === undefined || isBlank(v)) return null;
   let s = String(v).trim();
+  // eBay and spreadsheets abbreviate counts: "2.3K" = 2,300, "1.2M" = 1,200,000 (never read as 2.3)
+  const abbreviated = s.match(/^([£$€]?\s*[\d.,]+)\s*([kKmM])\+?$/);
+  if (abbreviated) {
+    const base = parseNumber(abbreviated[1]);
+    return base === null ? null : Math.round(base * (/[kK]/.test(abbreviated[2]) ? 1_000 : 1_000_000));
+  }
   const negative = /^\(.*\)$/.test(s) || /^[^\d]*-/.test(s) || /\d\s*-\s*$/.test(s);
   s = s.replace(/[()]/g, "").replace(/[^\d.,\-]/g, "").replace(/^-+|-+$/g, "");
   if (!s || !/\d/.test(s)) return null;

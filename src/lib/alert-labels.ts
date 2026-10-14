@@ -13,5 +13,6 @@ export function alertLabel(type: string, threshold: number | null) {
   const o = ALERT_OPTIONS.find((a) => a.type === type);
   if (!o) return type;
   if (!o.needsThreshold) return o.label;
-  return `${o.label} ${o.unit === "£" ? `£${threshold}` : `${threshold}${o.unit}`}`;
+  if (threshold === null || !Number.isFinite(threshold)) return `${o.label} (no threshold set)`;
+  return `${o.label} ${o.unit === "£" ? `£${threshold.toFixed(2)}` : `${threshold}${o.unit}`}`;
 }

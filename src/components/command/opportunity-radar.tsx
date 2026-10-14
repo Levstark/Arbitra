@@ -182,7 +182,7 @@ export function OpportunityRadar({ points }: { points: RadarPoint[] }) {
                   <dt className="text-muted-foreground">Margin</dt>
                   <dd className="text-right font-medium">{sel.marginPct === null ? "—" : `${Math.round(sel.marginPct)}%`}</dd>
                   <dt className="text-muted-foreground">Demand</dt>
-                  <dd className={cn("text-right font-medium", sel.soldData ? "text-good" : "text-warn")}>{sel.soldData ? "sold data" : "no sold data"}</dd>
+                  <dd className={cn("text-right font-medium", sel.soldData ? "text-good" : "text-warn")}>{sel.demandBasis ?? (sel.soldData ? "sold data" : "no sold data")}</dd>
                 </dl>
                 {sel.contradictions ? <p className="text-warn">{sel.contradictions} contradiction{sel.contradictions === 1 ? "" : "s"} in the evidence</p> : null}
                 {sel.isDemo ? <p className="text-excellent">DEMO data — not real</p> : null}

@@ -1,4 +1,5 @@
 import "server-only";
+import { getProductDecisions } from "./analyst/product-case-service";
 import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db/client";
@@ -335,9 +336,20 @@ export async function getScan(userId: string, scanId: string, sort: "opportunity
   const { workItems, covered, ...params } = scan.params as ScanParams;
   void workItems;
   void covered;
+  // product results show each product's CURRENT decision — the same one its product page shows
+  const running = scan.status === "running" || scan.status === "queued";
+  const productIds = running ? [] : results.map((r) => (r.data as { productId?: unknown }).productId).filter((id): id is string => typeof id === "string");
+  const decisions = productIds.length ? await getProductDecisions(userId, productIds).catch(() => new Map()) : new Map();
+  const withDecisions = decisions.size
+    ? results.map((r) => {
+        const id = (r.data as { productId?: unknown }).productId;
+        const d = typeof id === "string" ? decisions.get(id) : undefined;
+        return d ? { ...r, data: { ...(r.data as object), decision: d.decision, strength: d.strength } } : r;
+      })
+    : results;
   return {
     scan: { ...scan, params, progress: scan.total ? Math.round((scan.processed / scan.total) * 100) : scan.status === "completed" ? 100 : 0 },
-    results,
+    results: withDecisions,
   };
 }
 

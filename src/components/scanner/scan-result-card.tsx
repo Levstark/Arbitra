@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { VerdictBadge } from "@/components/metrics/verdict-badge";
+import { VerdictChip } from "@/components/system/verdict";
+import { DECISION_LABELS, DECISION_TONE, STRENGTH_LABELS, type Decision, type EvidenceStrength } from "@/lib/analyst/decision";
 import { ScoreNumber } from "@/components/metrics/score";
 import { MatchBadge } from "@/components/metrics/match-badge";
 import { SourceBadge } from "@/components/metrics/source-badge";
@@ -55,6 +57,9 @@ export interface ProductCardData {
   opportunity: number | null;
   verdict: string;
   isDemo: boolean;
+  /** The product's current decision (added when the scan is read, once it has finished). */
+  decision?: Decision;
+  strength?: EvidenceStrength;
 }
 
 function SalesStrip({ windows, source, label }: { windows: Windows; source: string; label: string }) {
@@ -175,7 +180,14 @@ function ProductResult({ d, currency }: { d: ProductCardData; currency: string }
             {d.title}
           </Link>
           <div className="flex flex-wrap items-center gap-1.5">
-            <VerdictBadge code={d.verdict} />
+            {d.decision ? (
+              <>
+                <VerdictChip verdict={DECISION_LABELS[d.decision]} tone={DECISION_TONE[d.decision]} />
+                {d.strength ? <span className="text-[11px] text-muted-foreground">{STRENGTH_LABELS[d.strength]}</span> : null}
+              </>
+            ) : (
+              <span className="text-[11px] text-muted-foreground">Decision on the product page</span>
+            )}
             {d.asin ? <Badge variant="outline" className="font-mono">{d.asin}</Badge> : null}
             {d.isDemo ? <SourceBadge source="demo" /> : null}
           </div>

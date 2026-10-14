@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowRight, Ban, CheckCircle2, CircleHelp, ExternalLink, Scale, Wrench } from "lucide-react";
 import Link from "next/link";
+import { formatDay } from "@/lib/domain/format";
 import { CONFIDENCE_LABELS } from "@/lib/intelligence/core";
-import { FRESHNESS_LABELS, INTENT_LABELS, PROVENANCE_HELP, PROVENANCE_LABELS, SECTION_LABELS, VERDICT_TONE, ANALYST_MODE_LABELS, type AnalystAnswer, type EvidenceRef, type ProvenanceClass, type Statement } from "@/lib/analyst/types";
+import { FRESHNESS_LABELS, INTENT_LABELS, PROVENANCE_HELP, PROVENANCE_LABELS, SECTION_LABELS, ANALYST_MODE_LABELS, type AnalystAnswer, type EvidenceRef, type ProvenanceClass, type Statement } from "@/lib/analyst/types";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfidenceMeter } from "@/components/system/meter";
@@ -51,7 +52,7 @@ export function Cites({ ids, index, prefix }: { ids: string[]; index: Map<string
         const n = index.get(id);
         if (!n) return null;
         return (
-          <a key={id} href={`#ev-${prefix}-${n}`} className="rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground hover:text-foreground" aria-label={`Evidence ${n}`}>
+          <a key={id} href={`#ev-${prefix}-${n}`} className="inline-flex items-center justify-center rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground hover:text-foreground pointer-coarse:min-h-6 pointer-coarse:min-w-6" aria-label={`Evidence ${n}`}>
             {n}
           </a>
         );
@@ -99,12 +100,12 @@ export function EvidenceCard({ e, n, prefix }: { e: EvidenceRef; n: number; pref
       {e.subject ? <p className="truncate text-muted-foreground">{e.subject}</p> : null}
       <p className="text-muted-foreground">{e.source}</p>
       <p className="text-muted-foreground">
-        {e.freshness === "TIMELESS" ? FRESHNESS_LABELS.TIMELESS : `${e.observedAt ? e.observedAt.slice(0, 10) : "date unknown"} · ${FRESHNESS_LABELS[e.freshness]}`}
+        {e.freshness === "TIMELESS" ? FRESHNESS_LABELS.TIMELESS : `${e.observedAt ? formatDay(e.observedAt) : "date unknown"} · ${FRESHNESS_LABELS[e.freshness]}`}
         {e.confidence !== null ? ` · record confidence ${Math.round(e.confidence * 100)}%` : ""}
       </p>
       {e.note ? <p className="text-[11px] text-muted-foreground italic">{e.note}</p> : null}
       {e.href ? (
-        <Link href={e.href} className="inline-flex items-center gap-1 text-primary underline">
+        <Link href={e.href} className="inline-flex items-center gap-1 text-primary underline pointer-coarse:min-h-6">
           Inspect <ExternalLink className="size-3" />
         </Link>
       ) : null}
@@ -144,7 +145,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
           <p className="text-sm">
             <span className="font-semibold">{a.verdict.label}</span>
             {a.verdict.subject ? <> for {a.verdict.productId ? <Link className="underline" href={`/products/${a.verdict.productId}`}>{a.verdict.subject}</Link> : a.verdict.subject}</> : null}
-            {a.verdict.basedOn.classification ? <span className="text-muted-foreground"> · classification {a.verdict.basedOn.classification.replace(/_/g, " ")}, never a single metric</span> : null}
+            {a.verdict.basedOn.classification ? <span className="text-muted-foreground"> · from the scores, evidence strength and what is missing — never a single metric</span> : null}
           </p>
           <StatementList items={a.verdict.reasons} index={index} prefix={prefix} icon={<CheckCircle2 className="size-3.5" />} />
           {a.verdict.blockers.length ? (
@@ -174,7 +175,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
                 ) : (
                   <span className="text-sm font-medium">{it.title}</span>
                 )}
-                {it.verdict ? <Badge variant={VERDICT_TONE[it.verdict]} className="text-[10px]">{it.verdict.replace(/_/g, " ")}</Badge> : null}
+                {it.verdict ? <DecisionChip verdict={it.verdict} /> : null}
                 {it.badges.map((b) => (
                   <Badge key={b} variant="muted" className="text-[9px] uppercase">{b}</Badge>
                 ))}

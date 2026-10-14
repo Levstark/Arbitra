@@ -1,4 +1,5 @@
 import { DAY_MS, clamp, clamp01, computeConfidence, round2, weakestLevel, type Confidence, type ConfidenceLevel, type Reason } from "./core";
+import { formatDay } from "@/lib/domain/format";
 
 /**
  * Seasonal Market Intelligence — a deterministic UK retail calendar.
@@ -77,7 +78,7 @@ export interface SeasonalRelevance {
 // Constants
 // ---------------------------------------------------------------------------
 
-/** Realistic dropshipping sourcing + listing lead time (10–14 days). */
+/** Realistic sourcing + listing lead time (10–14 days). */
 export const LISTING_LEAD_DAYS = 12;
 /** A selling window ending within this many days is "closing". */
 export const CLOSING_SOON_DAYS = 14;
@@ -92,6 +93,27 @@ export const SEASONAL_VIEW_LABELS: Record<SeasonalView, string> = {
   NEXT_90: "Next 90 days",
 };
 export const SEASONAL_VIEW_HORIZON_DAYS: Record<SeasonalView, number> = { NOW: 0, NEXT_30: 30, NEXT_60: 60, NEXT_90: 90 };
+
+export type TimingCall = "TOO_EARLY" | "RESEARCH_NOW" | "LIST_NOW" | "LATE_ENTRY" | "TOO_LATE";
+export const TIMING_CALL_LABELS: Record<TimingCall, string> = { TOO_EARLY: "TOO EARLY", RESEARCH_NOW: "RESEARCH NOW", LIST_NOW: "LIST NOW", LATE_ENTRY: "LATE ENTRY", TOO_LATE: "TOO LATE" };
+
+/**
+ * One plain timing call for a window, plus WHY NOW — calendar timing only, never demand.
+ * TOO EARLY → research hasn't opened; RESEARCH NOW → source and list before selling starts;
+ * LIST NOW → buyers are shopping and there's time after the lead time; LATE ENTRY → only a
+ * small part of the window is left; TOO LATE → less than the lead time remains, or it closed.
+ */
+export function timingCall(w: Pick<SeasonalWindow, "name" | "phase" | "lateEntryRisk" | "daysUntilResearch" | "daysUntilSellingStart" | "daysRemaining" | "daysUntilPeak">): { call: TimingCall; whyNow: string } {
+  const d = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+  if (w.phase === "closed" || w.lateEntryRisk === "TOO_LATE")
+    return { call: "TOO_LATE", whyNow: w.phase === "closed" ? `The ${w.name} selling window has closed — note it for next year.` : `Only ${d(w.daysRemaining)} left — less than the ~${LISTING_LEAD_DAYS}-day sourcing and listing lead time.` };
+  if (w.phase === "upcoming") return { call: "TOO_EARLY", whyNow: `Research opens in ${d(w.daysUntilResearch)}; buyers aren't looking yet.` };
+  // a high late-entry risk outranks the phase: starting now, most of the window is gone by the time you're listed
+  if (w.lateEntryRisk === "HIGH") return { call: "LATE_ENTRY", whyNow: `${d(w.daysRemaining)} of selling left — after a ~${LISTING_LEAD_DAYS}-day sourcing and listing lead time, only a small part remains.` };
+  if (w.phase === "research")
+    return { call: "RESEARCH_NOW", whyNow: w.daysUntilSellingStart <= LISTING_LEAD_DAYS ? `Buyers start in ${d(w.daysUntilSellingStart)} — that's inside the ~${LISTING_LEAD_DAYS}-day lead time, so source and list now.` : `Buyers start in ${d(w.daysUntilSellingStart)}; allow ~${LISTING_LEAD_DAYS} days to source and list.` };
+  return { call: "LIST_NOW", whyNow: w.daysUntilPeak > 0 ? `Buyers are shopping now; the peak is in ${d(w.daysUntilPeak)}.` : `Buyers are shopping now; ${d(w.daysRemaining)} of selling left.` };
+}
 
 export const SEASONAL_PHASE_LABELS: Record<SeasonalPhase, string> = {
   upcoming: "Upcoming",
@@ -821,13 +843,13 @@ function timingReason(m: ProductSeasonalMatch): Reason {
     case "upcoming":
       return { label, detail: `${m.name} research window opens ${inDays(m.daysUntilResearch)} (${m.researchStart}).`, impact: m.daysUntilResearch <= OPENING_SOON_DAYS ? "positive" : "neutral" };
     case "research":
-      return { label, detail: `${m.name} research window is open; selling starts ${inDays(m.daysUntilSellingStart)} (${m.sellingStart}) — a good time to source and list.`, impact: "positive" };
+      return { label, detail: `${m.name} research window is open; selling starts ${inDays(m.daysUntilSellingStart)} (${formatDay(m.sellingStart)}) — a good time to source and list.`, impact: "positive" };
     case "closed":
-      return { label, detail: `${m.name} selling window closed on ${m.sellingEnd}.`, impact: "negative" };
+      return { label, detail: `${m.name} selling window closed on ${formatDay(m.sellingEnd)}.`, impact: "negative" };
     default: {
       const impact = m.lateEntryRisk === "LOW" ? "positive" : m.lateEntryRisk === "MEDIUM" ? "neutral" : "negative";
       const tail = m.lateEntryRisk === "TOO_LATE" ? ` — less than the ~${LISTING_LEAD_DAYS}-day sourcing and listing lead time` : "";
-      return { label, detail: `${m.name} selling window ends ${inDays(m.daysRemaining)} (${m.sellingEnd})${tail}; late-entry risk ${LATE_ENTRY_RISK_LABELS[m.lateEntryRisk]}.`, impact };
+      return { label, detail: `${m.name} selling window ends ${inDays(m.daysRemaining)} (${formatDay(m.sellingEnd)})${tail}; late-entry risk ${LATE_ENTRY_RISK_LABELS[m.lateEntryRisk]}.`, impact };
     }
   }
 }

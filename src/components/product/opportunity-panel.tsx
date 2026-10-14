@@ -2,7 +2,6 @@ import { CheckCircle2, CircleAlert, ShieldCheck, ShieldAlert } from "lucide-reac
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScoreMeter, ScoreRing } from "@/components/metrics/score";
-import { VerdictBadge } from "@/components/metrics/verdict-badge";
 import { MatchBadge } from "@/components/metrics/match-badge";
 import { cn } from "@/lib/utils";
 
@@ -18,8 +17,9 @@ export function OpportunityPanel({ result }: { result: AnalysisResult }) {
         <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
           <ScoreRing score={opportunity} />
           <div className="flex-1 space-y-3">
-            <VerdictBadge code={verdict.code} size="lg" />
+            <p className="label-caps">From matched eBay listings</p>
             <p className="text-sm text-muted-foreground">{verdict.reason}</p>
+            <p className="text-xs text-muted-foreground">One input to the decision — the decision itself also weighs evidence strength and what&apos;s missing.</p>
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">

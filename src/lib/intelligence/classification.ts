@@ -1,4 +1,5 @@
 import type { AnalysisResult } from "@/lib/domain/analysis";
+import { formatDay } from "@/lib/domain/format";
 import type { ResearchSettings } from "@/lib/domain/settings";
 import { atLeast, type Confidence, type ExplainedScore } from "./core";
 import type { ImportedEvidence } from "./evidence";
@@ -202,7 +203,7 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
         severity: 3,
         title: "No profit at the market price",
         detail: `Estimated ${money(profit.profit, cur)} per sale at ${profitPrice === null ? "the target price" : money(profitPrice, cur)}.`,
-        evidence: [`net profit ${money(profit.profit, cur)}`, `margin ${profit.marginPct.toFixed(1)}%`],
+        evidence: [`net profit ${money(profit.profit, cur)}`, `margin ${Math.round(profit.marginPct)}%`],
         evidenceId: "profit",
       });
     } else if (profit.profit < s.minProfit || profit.marginPct < s.minMarginPct) {
@@ -211,8 +212,8 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
         dimension: "profit",
         severity: 2,
         title: "Margin below your minimums",
-        detail: `Estimated ${money(profit.profit, cur)} profit and ${profit.marginPct.toFixed(1)}% margin (your minimums: ${money(s.minProfit, cur)} / ${s.minMarginPct}%).`,
-        evidence: [`net profit ${money(profit.profit, cur)}`, `margin ${profit.marginPct.toFixed(1)}%`],
+        detail: `Estimated ${money(profit.profit, cur)} profit and ${Math.round(profit.marginPct)}% margin (your minimums: ${money(s.minProfit, cur)} / ${s.minMarginPct}%).`,
+        evidence: [`net profit ${money(profit.profit, cur)}`, `margin ${Math.round(profit.marginPct)}%`],
         evidenceId: "profit",
       });
     }
@@ -271,7 +272,7 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
       dimension: "timing",
       severity: best.lateEntryRisk === "TOO_LATE" ? 3 : 2,
       title: `${best.name} window ending`,
-      detail: best.lateEntryRisk === "TOO_LATE" ? `Too late to source and list for ${best.name} (selling window ends ${best.sellingEnd}).` : `Only ${best.daysRemaining} days left in the ${best.name} selling window.`,
+      detail: best.lateEntryRisk === "TOO_LATE" ? `Too late to source and list for ${best.name} (selling window ends ${formatDay(best.sellingEnd)}).` : `Only ${best.daysRemaining} days left in the ${best.name} selling window.`,
       evidence: [`late-entry risk ${best.lateEntryRisk}`, `relevance ${best.relevance}/100`],
       evidenceId: `season:${best.eventId}`,
     });

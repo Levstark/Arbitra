@@ -1,7 +1,7 @@
 import { buildCase, caseItem, st, type Draft, type ProductCase } from "./case";
 import type { AnalystData } from "./data";
 import type { AnalystPlan } from "./planner";
-import { EvidencePool, day, pct } from "./provenance";
+import { EvidencePool, day, num, pct } from "./provenance";
 import type { AnswerItem, AnalystVerdict, Statement } from "./types";
 import { VERDICT_RANK } from "./compose-product";
 
@@ -136,10 +136,15 @@ export function portfolioAnswer(plan: AnalystPlan, data: AnalystData, pool: Evid
       reviewAnswer(data, pool, draft, cases);
       break;
     case "NEEDS_RESEARCH": {
-      const hits = cases.filter((c) => (c.verdict.code === "RESEARCH_MORE" || c.verdict.code === "WATCH") && (c.missingCritical.length || c.contradictions.length)).sort((a, b) => (b.d.opportunity.score ?? 0) - (a.d.opportunity.score ?? 0)).slice(0, 8);
-      draft.items = hits.map((c) => caseItem(c, st(`Missing: ${[...c.missingCritical, ...c.contradictions.map((x) => `resolve ${x.key.replace(/_/g, " ")}`)].join("; ")}`, [c.ids.salesAvailability, c.ids.opportunity], "warning")));
-      draft.headline = hits.length ? `${hits.length} product${hits.length === 1 ? "" : "s"} deserve more research — promising but not proven` : "No product is stuck waiting on missing evidence.";
-      draft.assumptions.push("Ordered by opportunity score: the most promising unproven products first.");
+      // undecided products (WATCH / RESEARCH REQUIRED) with a gap, a contradiction or only search-level evidence
+      const gapsOf = (c: ProductCase) => [...c.strength.gaps.map((g) => g.label), ...c.contradictions.map((x) => `resolve ${x.key.replace(/_/g, " ")}`)];
+      const hits = cases.filter((c) => (c.verdict.code === "RESEARCH_MORE" || c.verdict.code === "WATCH") && (gapsOf(c).length || c.strength.strength !== "STRONG")).sort((a, b) => (b.d.opportunity.score ?? -1) - (a.d.opportunity.score ?? -1)).slice(0, 8);
+      draft.items = hits.map((c) => {
+        const gaps = gapsOf(c);
+        return caseItem(c, st(gaps.length ? `Missing: ${gaps.join("; ")}` : (c.strength.reasons[0] ?? "Only search-level evidence so far."), [c.ids.salesAvailability, c.ids.opportunity], "warning"));
+      });
+      draft.headline = hits.length ? `${hits.length} product${hits.length === 1 ? " needs" : "s need"} more research before you decide` : "No product is waiting on missing evidence.";
+      draft.assumptions.push("Ordered by opportunity score: products closest to a decision first.");
       finishList(draft, data, pool, cases, hits);
       draft.followUps = ["What evidence am I missing before making this decision?", "Find my strongest current opportunities."];
       break;
@@ -166,7 +171,7 @@ function calendarRef(pool: EvidencePool, w: { eventId: string; name: string; pha
 function seasonalHints(draft: Draft, data: AnalystData, cases: ProductCase[], pool: EvidencePool) {
   for (const w of (data.seasonal?.windows ?? []).filter((x) => x.phase === "research" || x.phase === "selling").slice(0, 3)) {
     const fit = cases.filter((c) => c.d.seasonal?.eventIds.includes(w.eventId));
-    draft.opportunity.push(st(`${w.name} is in its ${w.phase} phase (selling ${w.sellingStart} → ${w.sellingEnd}); ${fit.length ? `${fit.length} of your products fit it` : "none of your analysed products fit it yet"}.`, [calendarRef(pool, w), ...fit.slice(0, 3).map((c) => c.ids.seasonal)]));
+    draft.opportunity.push(st(`${w.name} is in its ${w.phase} phase (selling ${day(w.sellingStart)} → ${day(w.sellingEnd)}); ${fit.length ? `${fit.length} of your products fit it` : "none of your analysed products fit it yet"}.`, [calendarRef(pool, w), ...fit.slice(0, 3).map((c) => c.ids.seasonal)]));
   }
 }
 
@@ -200,7 +205,7 @@ function seasonalAnswer(plan: AnalystPlan, data: AnalystData, pool: EvidencePool
   if (!fitting.length) draft.unavailable.push(st(`None of your analysed products' titles or categories match ${asked.length ? first.name : "these windows"}. Arbitra doesn't invent candidate products — research some for this event, analyse them, then ask again.`, [calendarRef(pool, first)]));
   for (const w of windows) {
     if (w.lateEntryRisk === "HIGH" || w.lateEntryRisk === "TOO_LATE") draft.risks.push(st(`${w.name}: late-entry risk ${w.lateEntryRisk} — stock bought now may arrive after demand peaks.`, [calendarRef(pool, w)], "warning"));
-    else if (w.phase === "research" || w.phase === "upcoming") draft.next.push(st(`${w.name}: research now, list by ${w.sellingStart}.`, [calendarRef(pool, w)]));
+    else if (w.phase === "research" || w.phase === "upcoming") draft.next.push(st(`${w.name}: research now, list by ${day(w.sellingStart)}.`, [calendarRef(pool, w)]));
   }
   draft.assumptions.push("Seasonal fit = keyword relevance of your product's own title and category to the event. It is timing guidance, never a demand figure.");
   finishList(draft, data, pool, cases, fitting.slice(0, 10));
@@ -240,7 +245,7 @@ function reviewAnswer(data: AnalystData, pool: EvidencePool, draft: Draft, cases
   }
   draft.items = withReviews.map((c) => {
     const r = c.d.evidence!.reviews!;
-    return caseItem(c, st(`${r.averageRating !== null ? `${r.averageRating.toFixed(1)}★` : "rating not captured"}${r.reviewCount !== null ? ` (${r.reviewCount} reviews)` : ""}${r.recurringProblems.length ? ` — recurring: ${r.recurringProblems.slice(0, 2).join("; ")}` : ""}`, [c.ids.reviewRating, c.ids.reviewCount, c.ids.reviewProblems]));
+    return caseItem(c, st(`${r.averageRating !== null ? `${r.averageRating.toFixed(1)}★` : "rating not captured"}${r.reviewCount !== null ? ` (${num(r.reviewCount)} reviews)` : ""}${r.recurringProblems.length ? ` — recurring: ${r.recurringProblems.slice(0, 2).join("; ")}` : ""}`, [c.ids.reviewRating, c.ids.reviewCount, c.ids.reviewProblems]));
   });
   draft.headline = sorted.length ? `“${sorted[0][0]}” is the most common pain point across ${withReviews.length} product${withReviews.length === 1 ? "" : "s"} with captured reviews` : `${withReviews.length} product${withReviews.length === 1 ? " has" : "s have"} captured reviews, with no recurring complaints`;
   for (const [t, e] of sorted.slice(0, 3)) draft.next.push(st(`Answer “${t}” up front in your listing (description, photos) for ${e.products[0].d.title}.`, [e.products[0].ids.reviewProblems ?? e.products[0].ids.reviewComplaints]));

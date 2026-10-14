@@ -37,7 +37,7 @@ function Arc({ radius, value, colour, width = 9, glow = false, offset = 0 }: { r
 function Reading({ label, value, detail, colour, href }: { label: string; value: string | number | null; detail: string; colour: string; href?: string }) {
   const body = <>
     <dt className="flex items-center gap-1.5 font-mono text-[9px] tracking-[0.13em] text-subtle uppercase">
-      <span className="h-0.5 w-2.5 shrink-0 rounded-full" style={{ background: colour, boxShadow: `0 0 6px ${colour}` }} aria-hidden />{href ? <Link href={href} className="rounded-sm hover:text-core">{label}</Link> : label}
+      <span className="h-0.5 w-2.5 shrink-0 rounded-full" style={{ background: colour, boxShadow: `0 0 6px ${colour}` }} aria-hidden />{href ? <Link href={href} className="inline-flex items-center rounded-sm hover:text-core pointer-coarse:min-h-6">{label}</Link> : label}
     </dt>
     <dd className="mt-1 font-mono text-xl leading-none tracking-tight tabular" style={{ color: value === null ? "var(--subtle)" : colour === "var(--core)" || colour === "var(--bad)" ? colour : undefined }}>{value ?? "—"}</dd>
     <dd className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">{detail}</dd>
@@ -94,7 +94,7 @@ export function IntelligenceCore({ cc, now }: { cc: CommandCenter; now: Date }) 
 
       <dl className="mt-2 grid grid-cols-2 gap-x-5 gap-y-5 px-2 pb-3" aria-label="Key readings">
         <Reading label="Opportunity" value={r.opportunity} detail={r.scored ? `avg · top ${r.best} · ${r.scored} scored` : "no scored products"} colour="var(--info)" href="/pulse" />
-        <Reading label="Confidence" value={cc.confidence.average} detail="analyst, not the score" colour="var(--core)" />
+        <Reading label="Confidence" value={cc.confidence.average} detail="average across products — not the score" colour="var(--core)" />
         <Reading label="Evidence" value={cc.evidence.independentShare === null ? null : `${cc.evidence.independentShare}%`} detail={`independent · ${cc.evidence.total} items${cc.evidence.counts.DEMO ? " · includes demo" : ""}`} colour="var(--prov-imported)" href="/data" />
         <Reading label="Freshness" value={r.latest ? relativeAge(r.latest, now) : null} detail={`${r.fresh}/${cc.freshness.length} sources fresh`} colour="var(--good)" href="#freshness" />
         <Reading label="Signals · 7d" value={r.signals} detail={`${cc.risk.warnings7} warning${cc.risk.warnings7 === 1 ? "" : "s"}`} colour="var(--warn)" href="/signals" />

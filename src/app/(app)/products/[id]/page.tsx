@@ -24,7 +24,6 @@ import { PriceHistoryCard } from "@/components/product/price-history-card";
 import { ExplainPanel } from "@/components/product/explain-panel";
 import { AlertsDialog, RefreshButton, WatchButton } from "@/components/product/product-actions";
 import { SourceBadge } from "@/components/metrics/source-badge";
-import { VerdictBadge } from "@/components/metrics/verdict-badge";
 import { getProductIntelligence, type ProductIntelligence } from "@/lib/services/intelligence/intelligence-service";
 import { OpportunityIntelligenceCard } from "@/components/intelligence/opportunity/opportunity-card";
 import { ObservationHistoryCard } from "@/components/intelligence/opportunity/observation-history-card";
@@ -114,7 +113,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
                 <Chip tone={STRENGTH_TONE[brief.strength]} className="font-mono text-[10.5px] tracking-[0.04em] uppercase">{brief.strengthLabel}</Chip>
               </>
             ) : (
-              <VerdictBadge code={result.verdict.code} />
+              // an earlier snapshot: its decision isn't re-derived — the latest analysis carries the current one
+              <VerdictChip verdict="EARLIER SNAPSHOT" tone="muted" data-testid="header-snapshot" />
             )}
             {result.isDemo ? <VerdictChip verdict="DEMO DATA" tone="warn" /> : null}
             <Freshness at={result.calculatedAt} now={new Date()} label="analysed" />
@@ -319,8 +319,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
                   <Link key={h.id} href={`/products/${product.id}?analysis=${h.id}`} className="flex items-center justify-between gap-2 rounded px-1 py-0.5 text-xs hover:bg-muted">
                     <span className="text-muted-foreground">{new Date(h.calculatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>
                     <span className="flex items-center gap-2">
+                      <span className="text-muted-foreground">opportunity</span>
                       <span className="tabular">{h.opportunityScore ?? "—"}</span>
-                      <VerdictBadge code={h.verdict} />
                     </span>
                   </Link>
                 ))}

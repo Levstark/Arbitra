@@ -138,7 +138,7 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
                 return (
                   <tr key={path} className="border-t">
                     <td className={`${td} text-muted-foreground`}>{EXTRA[path] ?? FIELD_LABELS[path] ?? path}</td>
-                    <td className={`${td} max-w-96`}>{v || <span className="text-muted-foreground">not shown on the page</span>}</td>
+                    <td className={`${td} max-w-96`}>{v || <span className="text-muted-foreground">not captured</span>}</td>
                     <td className={td}>{v ? <OriginChip origin={capture.fieldOrigins[path]} /> : <Badge variant="muted" className="text-[10px] uppercase">missing</Badge>}</td>
                   </tr>
                 );

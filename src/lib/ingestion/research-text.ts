@@ -19,12 +19,12 @@ export interface ResearchTextValues {
 }
 
 const LABELS: Array<[keyof ResearchTextValues, RegExp]> = [
-  ["avgSoldPrice", /avg\.?\s*(?:erage)?\s*sold\s*price/i],
+  ["avgSoldPrice", /(?:avg\.?|average)\s*sold\s*price/i],
   ["soldPriceRange", /sold\s*price\s*range/i],
   ["sellThrough", /sell[\s-]*through(?:\s*rate)?/i],
   ["totalSold", /total\s*(?:items\s*)?sold/i],
-  ["sellerCount", /total\s*sellers|seller\s*count/i],
-  ["avgShipping", /avg\.?\s*(?:erage)?\s*(?:shipping|postage)/i],
+  ["sellerCount", /total\s*sellers|seller\s*count|^sellers\b/i],
+  ["avgShipping", /(?:avg\.?|average)\s*(?:shipping|postage)/i],
   ["freeShipping", /free\s*(?:shipping|postage)/i],
   ["trend", /(?:sales\s*)?trend/i],
 ];

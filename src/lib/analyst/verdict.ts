@@ -3,6 +3,7 @@ import type { DossierEvidenceIds, ProductDossier } from "./dossier";
 import type { AnalystConfidence, AnalystVerdict, Contradiction, CrossFinding, Statement, VerdictResult } from "./types";
 import { VERDICT_LABELS } from "./types";
 
+
 /**
  * Analyst verdict (pure): STRONG SELL / SELL / WATCH / RESEARCH MORE / AVOID / STRONG AVOID.
  *
@@ -45,15 +46,15 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
   if (cls === "HIGH_RISK") {
     const severeCompliance = d.classification!.concerns.some((c) => c.severity === 3 && c.dimension === "compliance");
     v = severeCompliance ? "STRONG_AVOID" : "AVOID";
-    reasons.push({ text: `Classified HIGH RISK: ${d.classification!.summary}`, evidenceIds: [...clsRef, ...e.concerns, ...e.risks], tone: "negative" });
+    reasons.push({ text: `Serious risk found: ${d.classification!.summary}`, evidenceIds: [...clsRef, ...e.concerns, ...e.risks], tone: "negative" });
   } else if (cls === "AVOID") {
     const concerns = d.classification!.concerns;
     const dims = new Set(concerns.map((c) => c.dimension));
     v = concerns.length >= 3 && dims.size >= 2 && concerns.some((c) => c.severity === 3) ? "STRONG_AVOID" : "AVOID";
-    reasons.push({ text: `Classified AVOID on ${concerns.length} independent concern${concerns.length === 1 ? "" : "s"} across ${dims.size} dimension${dims.size === 1 ? "" : "s"}: ${concerns.slice(0, 3).map((c) => c.title).join("; ")}.`, evidenceIds: [...clsRef, ...e.concerns], tone: "negative" });
+    reasons.push({ text: `${concerns.length} independent concern${concerns.length === 1 ? "" : "s"} across ${dims.size} dimension${dims.size === 1 ? "" : "s"}: ${concerns.slice(0, 3).map((c) => c.title).join("; ")}.`, evidenceIds: [...clsRef, ...e.concerns], tone: "negative" });
   } else if (cls === "SELL") {
     v = "SELL";
-    reasons.push({ text: `Classified SELL: ${d.classification!.summary}`, evidenceIds: [...clsRef, e.opportunity, e.demand], tone: "positive" });
+    reasons.push({ text: `The scores support selling: ${d.classification!.summary}`, evidenceIds: [...clsRef, e.opportunity, e.demand], tone: "positive" });
     const strong = opp !== null && opp >= R.strongSellOpportunity && conf.score >= R.strongSellConfidence && soldDemand && independentSources >= 2 && contradictions.length === 0 && keyWarnings.length === 0;
     if (strong) {
       v = "STRONG_SELL";
@@ -67,11 +68,11 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
     }
   } else if (cls === "INVESTIGATE") {
     v = conf.score >= R.watchConfidence ? "WATCH" : "RESEARCH_MORE";
-    reasons.push({ text: `Classified INVESTIGATE: ${d.classification!.summary}`, evidenceIds: [...clsRef, e.opportunity], tone: "neutral" });
+    reasons.push({ text: `The scores need a closer look: ${d.classification!.summary}`, evidenceIds: [...clsRef, e.opportunity], tone: "neutral" });
     if (v === "RESEARCH_MORE") reasons.push({ text: `Analyst confidence is only ${conf.score}/100 — more evidence is needed before watching it as a candidate.`, evidenceIds: [], tone: "warning" });
   } else {
     v = "RESEARCH_MORE";
-    reasons.push({ text: cls === "INSUFFICIENT_DATA" ? `Classified INSUFFICIENT DATA: ${d.classification!.summary}` : "Not enough analysed data to classify this product.", evidenceIds: [...clsRef, e.salesAvailability], tone: "neutral" });
+    reasons.push({ text: cls === "INSUFFICIENT_DATA" ? d.classification!.summary : "Not enough analysed data to score this product yet.", evidenceIds: [...clsRef, e.salesAvailability], tone: "neutral" });
   }
 
   // contradictions and weak confidence pull SELL down — never silently resolved
