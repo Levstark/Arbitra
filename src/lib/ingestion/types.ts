@@ -225,6 +225,7 @@ export type NormalizedRecord = OwnSaleRecord | OwnListingRecord | AdStatRecord |
 
 export type IssueCode =
   | "MALFORMED"
+  | "COLUMN_MISMATCH"
   | "MISSING_REQUIRED"
   | "INVALID_DATE"
   | "FUTURE_DATE"

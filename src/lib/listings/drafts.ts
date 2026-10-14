@@ -92,11 +92,17 @@ export function assessDraft(source: DraftSource, edit: DraftEdit, fees: FeeSetti
   const costsKnown = [edit.salePrice, edit.supplierPrice, edit.supplierShipping, edit.shippingCost, edit.postageCharged, edit.otherCosts].every((x) => x !== null);
   const profit = costsKnown ? calculateProfit({ salePrice: edit.salePrice!, supplierPrice: edit.supplierPrice!, supplierShipping: edit.supplierShipping!, shippingCost: edit.shippingCost!, postageCharged: edit.postageCharged!, otherCosts: edit.otherCosts!, fees }) : null;
   if (!costsKnown) warnings.push("Profit is UNAVAILABLE until all cost assumptions are entered (enter 0 only when genuinely zero).");
+  // The same estimate the product page shows: known prices and fees, with any cost you haven't
+  // entered left out and NAMED — shown as an estimate, never exported as a confirmed profit.
+  const estimateInputs = edit.salePrice !== null && edit.supplierPrice !== null && edit.supplierShipping !== null;
+  const excluded = [edit.shippingCost === null ? "your postage" : null, edit.otherCosts === null ? "other costs" : null, edit.postageCharged === null ? "postage charged (assumed free)" : null].filter((x): x is string => Boolean(x));
+  const estimate = !costsKnown && estimateInputs ? { ...calculateProfit({ salePrice: edit.salePrice!, supplierPrice: edit.supplierPrice!, supplierShipping: edit.supplierShipping!, shippingCost: edit.shippingCost ?? 0, postageCharged: edit.postageCharged ?? 0, otherCosts: edit.otherCosts ?? 0, fees }), excludes: excluded } : null;
   if (profit && profit.profit <= 0) warnings.push("Estimated profit is zero or negative.");
   const required = [edit.title.trim() && edit.title.length <= 80, edit.description.trim(), edit.category.trim(), edit.condition.trim(), edit.salePrice !== null && edit.salePrice > 0, source.provenance !== "unavailable"];
-  const feeEstimate = edit.salePrice !== null && edit.postageCharged !== null ? calculateFees(edit.salePrice + edit.postageCharged, fees) : null;
+  // fees are on the total the buyer pays; with postage charged not yet entered they assume free postage (labelled in the UI)
+  const feeEstimate = edit.salePrice !== null ? calculateFees(edit.salePrice + (edit.postageCharged ?? 0), fees) : null;
   const missing = sourceGaps(source);
-  return { readiness: missing.length ? "RESEARCH REQUIRED" : blocks.length ? "NEEDS REVIEW" : "READY", missing, feeEstimate, blocks: [...new Set(blocks)], warnings: [...new Set(warnings)], profit, titleScore: title, completeness: Math.round(required.filter(Boolean).length / required.length * 100) };
+  return { readiness: missing.length ? "RESEARCH REQUIRED" : blocks.length ? "NEEDS REVIEW" : "READY", missing, feeEstimate, feeAssumesFreePostage: edit.postageCharged === null, estimate, blocks: [...new Set(blocks)], warnings: [...new Set(warnings)], profit, titleScore: title, completeness: Math.round(required.filter(Boolean).length / required.length * 100) };
 }
 
 /** CSV is a portable draft worksheet, not an undocumented marketplace-upload template. */

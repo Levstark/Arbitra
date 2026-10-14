@@ -143,7 +143,7 @@ function finalise(kind: ImportKind, opts: ProcessOptions, now: Date, records: No
   if (ownStore && rowsImported) confidence.reasons.unshift("Your own Seller Hub data — verified for your store, historical (not live)");
   if (stale) confidence.reasons.push("Contains stale observations");
 
-  const warnings = [...new Set(issues.filter((i) => i.severity === "warning" || i.row === null).map((i) => (i.row === null ? i.message : i.code === "DUPLICATE_ROW" ? "Duplicate rows were skipped" : i.code === "NOT_A_SALE" ? "Non-sale lines (refunds, payouts, other fees) were skipped" : i.code === "MALFORMED" ? "Summary/footer lines were skipped" : i.message)))].slice(0, 20);
+  const warnings = [...new Set(issues.filter((i) => i.severity === "warning" || i.row === null).map((i) => (i.row === null ? i.message : i.code === "DUPLICATE_ROW" ? "Duplicate rows were skipped" : i.code === "NOT_A_SALE" ? "Non-sale lines (refunds, payouts, other fees) were skipped" : i.code === "MALFORMED" ? "Summary/footer lines were skipped" : i.code === "COLUMN_MISMATCH" ? "Rows with more values than the header were skipped (check for unquoted commas)" : i.message)))].slice(0, 20);
   if (extra.piiColumnsRemoved.length) warnings.unshift(`Removed ${extra.piiColumnsRemoved.length} column${extra.piiColumnsRemoved.length === 1 ? "" : "s"} of buyer personal data before import`);
 
   const summary: ImportSummary = {
@@ -202,8 +202,16 @@ export function processTable(rowsIn: string[][], opts: ProcessOptions): ProcessR
   const records: NormalizedRecord[] = [];
   const issues: RowIssue[] = [];
   if (data.length > MAX_ROWS) issues.push({ row: null, severity: "warning", code: "MALFORMED", message: `Only the first ${MAX_ROWS.toLocaleString("en-GB")} rows were read` });
+  const width = header.length;
   privacy.rows.slice(0, MAX_ROWS).forEach((row, i) => {
     const rowNo = detection.headerRow + 2 + i;
+    // more filled cells than the header has columns: values would be read from the wrong columns
+    // (typically an unquoted thousands separator such as 1,234.50) — skip and say so, never import shifted values
+    const raw = data[i];
+    if (raw && raw.length > width && raw.slice(width).some((c) => c.trim() !== "")) {
+      issues.push({ row: rowNo, severity: "error", code: "COLUMN_MISMATCH", message: `Row ${rowNo} has ${raw.length} values but the header has ${width} columns, so its values would land in the wrong columns (often an unquoted comma such as 1,234.50). Row skipped — quote that value or remove the thousands separator.` });
+      return;
+    }
     const res = normalize(row, rowNo, map, ctx);
     issues.push(...res.issues);
     if (res.record) records.push(res.record);

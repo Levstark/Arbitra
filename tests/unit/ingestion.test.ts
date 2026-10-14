@@ -59,6 +59,28 @@ describe("supplier delivery days", () => {
   });
 });
 
+describe("malformed rows are reported, never imported shifted", () => {
+  it("skips a row with more values than the header (unquoted 1,234.50) and counts it", () => {
+    const r = processText("supplier,title,price,postage\nAcme,Fan A,12.99,0\nAcme,Fan B,£1,234.50,2.50\n", { sourceType: "csv", fileName: "s.csv", now: new Date("2026-10-14T12:00:00Z") });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.result.summary.rowsTotal).toBe(2);
+    expect(r.result.summary.rowsImported).toBe(1);
+    expect(r.result.summary.rowsSkipped).toBe(1);
+    expect(r.result.summary.issues.find((i) => i.code === "COLUMN_MISMATCH")?.row).toBe(3);
+    expect(r.result.records.map((x) => (x as SupplierRecord).price)).toEqual([12.99]);
+  });
+  it("reads semicolon files with decimal commas, TSV and quoted commas", () => {
+    const opts = { sourceType: "csv" as const, fileName: "s", now: new Date("2026-10-14T12:00:00Z") };
+    const eu = processText("supplier;title;price;postage\nAcme;Fan A;12,99;0\nAcme;Fan B;1.234,50;2,50\n", opts);
+    const tsv = processText("supplier\ttitle\tprice\tpostage\nAcme\tFan A\t12.99\t0\n", opts);
+    const quoted = processText('supplier,title,price,postage\nAcme,"Fan, white","1,234.50",0\n', opts);
+    for (const r of [eu, tsv, quoted]) if (!r.ok) throw new Error(r.error);
+    expect(eu.ok && eu.result.records.map((x) => (x as SupplierRecord).price)).toEqual([12.99, 1234.5]);
+    expect(tsv.ok && tsv.result.records.map((x) => (x as SupplierRecord).price)).toEqual([12.99]);
+    expect(quoted.ok && quoted.result.records.map((x) => [(x as SupplierRecord).title, (x as SupplierRecord).price])).toEqual([["Fan, white", 1234.5]]);
+  });
+});
+
 describe("privacy stripping", () => {
   it("recognises buyer personal-data columns and drops their values entirely", () => {
     for (const h of ["Buyer name", "Buyer email", "Buyer address 1", "Post to phone", "Post to postcode", "Tracking number", "Buyer note", "Buyer username", "Ship to country"]) expect(isPiiHeader(h), h).toBe(true);

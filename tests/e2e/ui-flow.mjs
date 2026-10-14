@@ -222,9 +222,12 @@ await step("competitors filtered by product + similar toggle", async () => {
 
 await step("history opens a past analysis", async () => {
   await page.goto(`${BASE}/history`);
+  // the newest analysis of each product opens the product page (current decision); earlier ones are snapshots
+  const current = page.locator("main a[href^='/products/']:not([href*='?analysis='])");
   const links = page.locator("main a[href*='?analysis=']");
-  if ((await links.count()) < 2) throw new Error("expected at least 2 history entries after a refresh");
-  await links.nth(1).click();
+  if ((await current.count()) < 1) throw new Error("expected the latest analysis to link to the product page");
+  if ((await links.count()) < 1) throw new Error("expected an earlier snapshot after a refresh");
+  await links.first().click();
   await page.waitForURL(/\?analysis=/, { timeout: 20000 });
   await page.getByText("Competitor listings", { exact: true }).first().waitFor({ timeout: 20000 });
   await assertCleanText("past analysis");

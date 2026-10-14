@@ -29,8 +29,15 @@ export function NavLinks({ unreadAlerts = 0, onNavigate }: { unreadAlerts?: numb
   const pathname = usePathname();
   const navRef = useRef<HTMLElement>(null);
   // keep the current page visible in a long, scrolling sidebar (e.g. Data Inbox on a 900px screen)
+  // (scrollTop on the scroll container, not scrollIntoView — that would move the browser's
+  // sequential-focus starting point past the skip link)
   useEffect(() => {
-    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+    const nav = navRef.current;
+    const box = nav?.parentElement;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !active || box.scrollHeight <= box.clientHeight) return;
+    const top = active.offsetTop - box.offsetTop;
+    if (top < box.scrollTop || top + active.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 2);
   }, [pathname]);
   const item = (n: NavItem) => {
     const on = isActive(pathname, n.href);
