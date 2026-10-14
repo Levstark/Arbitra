@@ -1,5 +1,5 @@
 import type { DataSource } from "@/lib/domain/types";
-import { clamp01, computeConfidence, logScale, providerReliability, round1, type Confidence, type Reason } from "./core";
+import { capConfidence, clamp01, computeConfidence, logScale, providerReliability, round1, SCOPE_CAP_MEDIUM, type Confidence, type Reason } from "./core";
 
 /**
  * Imported evidence (Real Data Ingestion) as seen by the intelligence engines, plus the
@@ -230,12 +230,16 @@ export function researchDemand(r: ResearchEvidence, strongSales30: number, now: 
   const total = parts.reduce((t, p) => t + p.w, 0);
   const score = total ? Math.round(Math.min(85, (100 * parts.reduce((t, p) => t + p.w * p.v, 0)) / total)) : null;
   if (score !== null && score === 85) reasons.push({ label: "Cap", detail: "Query-level research can't score above 85 on its own", impact: "neutral" });
-  const confidence = computeConfidence({
-    freshnessHours: ageDays(r.observedAt, now) * 24,
-    supportingPoints: parts.length + (r.sellerCount !== null ? 1 : 0),
-    pointsForFullSupport: 3,
-    providerReliability: providerReliability(src) * (stale ? 0.7 : 1),
-  });
+  const confidence = capConfidence(
+    computeConfidence({
+      freshnessHours: ageDays(r.observedAt, now) * 24,
+      supportingPoints: parts.length + (r.sellerCount !== null ? 1 : 0),
+      pointsForFullSupport: 3,
+      providerReliability: providerReliability(src) * (stale ? 0.7 : 1),
+    }),
+    SCOPE_CAP_MEDIUM,
+    "Capped at MEDIUM: Product Research covers a search, which may include similar items",
+  );
   return { score, reasons, confidence, sold30 };
 }
 

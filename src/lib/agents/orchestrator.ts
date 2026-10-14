@@ -284,8 +284,8 @@ export function resolveSubject(c: ProductCase, results: AgentResult[], audit: Au
       const label = AGENT_LABELS[d.role];
       if (d.stance === "negative") {
         if (prevails) cap("WATCH", "Negative specialist prevails", `${label} ${d.verdict} (evidence weight ${d.weight.toFixed(2)} vs positive average ${avgPos.toFixed(2)})`, "cap", `${label} ${d.verdict} carries the stronger evidence`);
-        else cap("SELL", "Negative specialist outweighed", `${label} ${d.verdict} is outweighed (weight ${d.weight.toFixed(2)} vs ${avgPos.toFixed(2)}) but still rules out STRONG SELL`);
-      } else if (prevails) cap("SELL", "Cautious specialist prevails", `${label} ${d.verdict} (weight ${d.weight.toFixed(2)} vs ${avgPos.toFixed(2)}) rules out STRONG SELL`);
+        else cap("SELL", "Negative specialist outweighed", `${label} ${d.verdict} is outweighed (weight ${d.weight.toFixed(2)} vs ${avgPos.toFixed(2)}) but still rules out a strong-evidence SELL`);
+      } else if (prevails) cap("SELL", "Cautious specialist prevails", `${label} ${d.verdict} (weight ${d.weight.toFixed(2)} vs ${avgPos.toFixed(2)}) rules out a strong-evidence SELL`);
       cautiousWon ||= prevails;
       lines.push(`${label} ${d.verdict ?? d.stance} ${prevails ? "prevails" : "is outweighed"} (weight ${d.weight.toFixed(2)} vs positive average ${avgPos.toFixed(2)})`);
     }
@@ -299,7 +299,7 @@ export function resolveSubject(c: ProductCase, results: AgentResult[], audit: Au
     };
     disagreement.outcome = cautiousWon ? "cautious_side_prevails" : "positive_side_prevails";
   }
-  if (blocks.length === 0 && issues.length) cap("SELL", "Evidence Auditor caution", `EVIDENCE AUDITOR: ${issues.length} caution${issues.length === 1 ? "" : "s"} (${[...new Set(issues.map((i) => i.code.replace(/_/g, " ").toLowerCase()))].slice(0, 3).join(", ")}) — no STRONG SELL`);
+  if (blocks.length === 0 && issues.length) cap("SELL", "Evidence Auditor caution", `EVIDENCE AUDITOR: ${issues.length} caution${issues.length === 1 ? "" : "s"} (${[...new Set(issues.map((i) => i.code.replace(/_/g, " ").toLowerCase()))].slice(0, 3).join(", ")}) — no strong-evidence SELL`);
   if (pos.length && rank(baseline) <= rank("RESEARCH_MORE")) policy.push({ rule: "Never above baseline", effect: "note", detail: `${pos.map((p) => AGENT_LABELS[p.role]).join(", ")} ${pos.length === 1 ? "is" : "are"} positive, but ARBITRA CORE never raises a verdict above the evidence-based baseline (${VERDICT_LABELS[baseline]}).`, cap: baseline });
   if (disagreement) disagreement.outcome = rank(v) <= rank("AVOID") ? "negative_side_prevails" : v === "RESEARCH_MORE" ? "research_more" : disagreement.outcome;
 

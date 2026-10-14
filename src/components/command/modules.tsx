@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarDays, Database, FileInput, MousePointerClick, Sc
 import type { CommandCenter, StreamEvent } from "@/lib/services/command/command-center-service";
 import { PROVENANCE_LABELS, type ProvenanceClass } from "@/lib/analyst/types";
 import { Freshness, StatusDot, relativeAge } from "@/components/system/status";
-import { Chip, VerdictChip } from "@/components/system/verdict";
+import { Chip, DecisionChip, VerdictChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
 const money = (n: number | null, cur: string) => (n === null ? "—" : `${cur === "GBP" ? "£" : cur === "EUR" ? "€" : cur === "USD" ? "$" : `${cur} `}${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
@@ -152,7 +152,7 @@ export function AgentActivity({ agents, now }: { agents: CommandCenter["agents"]
         <li key={r.id}>
           <Link href={`/agents?run=${r.id}`} className="block rounded-md border border-border/60 bg-surface-2/40 px-2.5 py-2 hover:border-core/40">
             <span className="flex items-center gap-2">
-              <VerdictChip verdict={r.verdictLabel ?? r.status} />
+              <DecisionChip verdict={r.verdictLabel ?? r.status} />
               {r.auditStatus ? <VerdictChip verdict={r.auditStatus} /> : null}
               <span className="ml-auto font-mono text-[10px] text-subtle">{relativeAge(r.createdAt, now)}</span>
             </span>
@@ -286,7 +286,7 @@ export function RiskModule({ risk }: { risk: CommandCenter["risk"] }) {
                 <span className="block truncate font-medium">{f.title}</span>
                 <span className="block truncate text-muted-foreground">{f.reason}</span>
               </Link>
-              <VerdictChip verdict={f.verdict} />
+              <DecisionChip verdict={f.verdict} />
             </li>
           ))}
         </ul>

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { getUserContext } from "@/lib/services/settings-service";
 import { getProductContext } from "@/lib/services/intelligence/product-context";
+import { getProductCase } from "@/lib/services/analyst/product-case-service";
+import { productBrief } from "@/lib/analyst/brief";
 import { PageHeader } from "@/components/common/page-header";
 import { DemoNotice } from "@/components/intelligence/shared";
 import { ProfitIntelligence } from "@/components/intelligence/profit/profit-intelligence";
@@ -15,6 +17,9 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
   const [ctx, productCtx] = await Promise.all([getUserContext(user.id), product ? getProductContext(user.id, product) : Promise.resolve(null)]);
   const r = productCtx?.result;
   const ov = productCtx?.overrides ?? {};
+  // Start from the same numbers the product page shows (imported research, captures, your settings).
+  const pc = productCtx && !productCtx.isDemo ? await getProductCase(user.id, productCtx.productId).catch(() => null) : null;
+  const inputs = pc ? productBrief(pc.case, pc.result.product, pc.settings.fees, new Date()).profit.inputs : null;
   return (
     <div className="mx-auto max-w-6xl space-y-4">
       <PageHeader
@@ -30,7 +35,7 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
               </Link>
             </span>
           ) : (
-            <span className="text-[11px] text-muted-foreground">Blank calculator — open it from a product page to prefill its costs and price.</span>
+            <span className="text-[11px] text-muted-foreground">Blank calculator — enter your own numbers, or open it from a product page to prefill its costs and price.</span>
           )
         }
       />
@@ -44,13 +49,15 @@ export default async function CalculatorPage({ searchParams }: { searchParams: P
         initial={
           r
             ? {
-                supplierPrice: ov.supplierPrice ?? r.profit.supplierPrice.value,
-                supplierShipping: r.profit.supplierShipping.value,
-                salePrice: ov.targetSalePrice ?? r.profit.targetSalePrice.value,
-                shippingCost: ov.shippingCost ?? 0,
+                supplierPrice: ov.supplierPrice ?? inputs?.supplierPrice ?? r.profit.supplierPrice.value,
+                supplierShipping: inputs?.supplierShipping ?? r.profit.supplierShipping.value,
+                salePrice: ov.targetSalePrice ?? inputs?.salePrice ?? r.profit.targetSalePrice.value,
+                shippingCost: ov.shippingCost ?? ctx.settings.fees.postageCostPerOrder ?? null,
                 otherCosts: ov.otherCosts ?? ctx.settings.fees.otherCostsPerOrder,
+                salePriceNote: ov.targetSalePrice != null ? "Your saved target (USER ASSUMPTION)" : inputs?.salePriceNote,
               }
-            : { supplierPrice: 10, supplierShipping: 0, salePrice: 22.99, shippingCost: 0, otherCosts: 0.5 }
+            : // a blank calculator starts empty — no invented example prices
+              { supplierPrice: null, supplierShipping: 0, salePrice: null, shippingCost: ctx.settings.fees.postageCostPerOrder ?? null, otherCosts: ctx.settings.fees.otherCostsPerOrder }
         }
       />
     </div>

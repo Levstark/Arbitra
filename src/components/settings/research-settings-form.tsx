@@ -136,6 +136,12 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
             <N s={s} setS={setS} path="fees.vatRatePct" label="VAT rate %" step="0.5" />
             <N s={s} setS={setS} path="fees.otherCostsPerOrder" label="Other costs / order" step="0.01" />
           </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Opt s={s} setS={setS} path="fees.postageCostPerOrder" label="Your postage cost / order (£)" step="0.01" hint="What you pay to post one order. Leave blank if you don't know yet — profit is then shown EXCLUDING postage. Enter 0 only if a wholesale supplier ships to your buyer." />
+            <p className="self-end rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground" data-testid="dropship-policy">
+              <strong className="text-warn">eBay drop-shipping rule:</strong> eBay allows drop-shipping from a wholesale supplier, but not listing an item and then buying it from another retailer or marketplace (such as Amazon) to ship directly to your buyer. When you source from a retailer, buy the stock first and post it yourself.
+            </p>
+          </div>
           <div className="grid gap-3 md:grid-cols-3">
             <B s={s} setS={setS} path="fees.vatRegistered" label="I'm VAT registered" hint="Output VAT is deducted from sales; VAT on fees is reclaimable." />
             <B s={s} setS={setS} path="fees.applyVatToFees" label="Add VAT to eBay fees" hint="Applies when not VAT registered." />
@@ -183,6 +189,31 @@ function N({ s, setS, path, label, hint, step = "1" }: FieldProps & { step?: str
         onChange={(e) => {
           const v = e.target.value === "" ? 0 : Number(e.target.value);
           setS((prev) => setPath(prev, path, v));
+        }}
+      />
+      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** A number that may be left blank (= not set / unknown). */
+function Opt({ s, setS, path, label, hint, step = "1" }: FieldProps & { step?: string }) {
+  const v = getPath(s, path);
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={path} className="text-[11px] text-muted-foreground">{label}</Label>
+      <Input
+        id={path}
+        type="number"
+        inputMode="decimal"
+        className="font-mono"
+        step={step}
+        min="0"
+        placeholder="not set"
+        value={v === null || v === undefined ? "" : String(v)}
+        onChange={(e) => {
+          const next = e.target.value === "" ? null : Number(e.target.value);
+          setS((prev) => setPath(prev, path, next));
         }}
       />
       {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}

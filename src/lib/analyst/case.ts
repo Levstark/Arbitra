@@ -1,4 +1,6 @@
+import { confidenceLevelForScore } from "@/lib/intelligence/core";
 import { analystConfidence } from "./confidence";
+import { evidenceStrength, STRENGTH_CONFIDENCE_CAP, STRENGTH_LABELS, type StrengthAssessment } from "./decision";
 import { crossAnalyseProduct } from "./cross";
 import type { AnalystData } from "./data";
 import { dossierEvidence, salesEvidenceText, type DossierEvidenceIds, type ProductDossier } from "./dossier";
@@ -31,6 +33,8 @@ export interface ProductCase {
   verdict: VerdictResult;
   missingCritical: string[];
   independentSources: number;
+  /** Evidence strength (scope, completeness, freshness) — caps confidence and gates SELL. */
+  strength: StrengthAssessment;
 }
 
 export function missingCriticalFor(d: ProductDossier): string[] {
@@ -47,10 +51,26 @@ export function buildCase(d: ProductDossier, pool: EvidencePool, data: Pick<Anal
   const { findings, contradictions } = crossAnalyseProduct(d, ids, { minMarginPct: data.minMarginPct });
   const evidence = pool.all().filter((e) => e.productId === d.productId);
   const missingCritical = missingCriticalFor(d);
-  const confidence = analystConfidence({ evidence, contradictions: contradictions.length, missingCritical, now: data.now, isDemo: d.isDemo });
+  const raw = analystConfidence({ evidence, contradictions: contradictions.length, missingCritical, now: data.now, isDemo: d.isDemo });
+  const strength = evidenceStrength(d, data.now, { contradictions: contradictions.length });
+  const confidence = capByStrength(raw, strength);
   const independentSources = independentSourceCount(evidence);
-  const verdict = productVerdict(d, ids, confidence, findings, contradictions, independentSources);
-  return { d, ids, cross: findings, contradictions, confidence, verdict, missingCritical, independentSources };
+  const verdict = productVerdict(d, ids, confidence, findings, contradictions, independentSources, strength);
+  return { d, ids, cross: findings, contradictions, confidence, verdict, missingCritical, independentSources, strength };
+}
+
+/** Confidence can't exceed what the evidence scope supports (e.g. query-level research → MEDIUM at most). */
+export function capByStrength(conf: AnalystConfidence, s: StrengthAssessment): AnalystConfidence {
+  const cap = STRENGTH_CONFIDENCE_CAP[s.strength];
+  if (conf.score <= cap) return conf;
+  const level = confidenceLevelForScore(cap);
+  return {
+    ...conf,
+    score: cap,
+    level,
+    factors: [...conf.factors, { key: "scope", label: "Evidence scope cap", effect: cap - conf.score, detail: `${STRENGTH_LABELS[s.strength]}: ${s.reasons[0] ?? ""} Confidence is capped at ${cap}.`.trim() }],
+    summary: `${level.replace(/_/g, " ")} (${cap}/100) — capped by evidence scope (${STRENGTH_LABELS[s.strength].toLowerCase()}).`,
+  };
 }
 
 // ---------------------------------------------------------------------------

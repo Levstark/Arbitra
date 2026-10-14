@@ -42,7 +42,10 @@ export function ProfitCalculator({
   minProfit,
   minMarginPct,
   compact = false,
+  salePriceNote,
 }: {
+  /** Where the prefilled sale price came from, with its certainty. */
+  salePriceNote?: string;
   productId?: string;
   currency: string;
   fees: FeeSettings;
@@ -58,7 +61,7 @@ export function ProfitCalculator({
     supplierShipping: (initial.supplierShipping ?? 0).toFixed(2),
     salePrice: initial.salePrice?.toFixed(2) ?? "",
     postageCharged: "0.00",
-    shippingCost: (initial.shippingCost ?? 0).toFixed(2),
+    shippingCost: initial.shippingCost === null || initial.shippingCost === undefined ? "" : initial.shippingCost.toFixed(2),
     otherCosts: (initial.otherCosts ?? fees.otherCostsPerOrder).toFixed(2),
     feeOverride: "",
     desiredProfit: minProfit.toFixed(2),
@@ -129,9 +132,9 @@ export function ProfitCalculator({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {field("supplierPrice", `Supplier price (${currency})`)}
             {field("supplierShipping", "Supplier delivery")}
-            {field("salePrice", "Target sale price", "What the buyer pays for the item")}
+            {field("salePrice", "Target sale price", salePriceNote ?? "What the buyer pays for the item")}
             {field("postageCharged", "Postage charged", "0 = free postage")}
-            {field("shippingCost", "Your shipping cost", "Usually 0 when dropshipping")}
+            {field("shippingCost", "Your postage cost", f.shippingCost.trim() === "" ? "Not set — profit excludes it" : "What you pay to post one order")}
             {field("otherCosts", "Other costs", "Packaging, returns allowance…")}
             {field("feeOverride", "Fees (override)", "Leave blank to estimate")}
           </div>

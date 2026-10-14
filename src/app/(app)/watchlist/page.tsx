@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { VerdictBadge } from "@/components/metrics/verdict-badge";
+import { DecisionChip } from "@/components/system/verdict";
 import { SourceBadge } from "@/components/metrics/source-badge";
 import { ProductImage } from "@/components/product/source-product-card";
 import { AlertsDialog } from "@/components/product/product-actions";
@@ -83,7 +83,7 @@ export default async function WatchlistPage() {
                     <div className="min-w-0 space-y-1">
                       <div className="line-clamp-2 text-sm font-medium">{it.product.title}</div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {c.verdict ? <VerdictBadge code={c.verdict} /> : null}
+                        {c.verdict ? <DecisionChip verdict={c.verdict} /> : null}
                         <Badge variant={st.variant}>
                           <StatusDot tone={st.tone} label="" />
                           {st.label}
@@ -94,9 +94,9 @@ export default async function WatchlistPage() {
                   </Link>
                   <div className="grid flex-[1.4] grid-cols-2 gap-1.5 sm:grid-cols-5">
                     <Change label="Supplier price" from={b.supplierPrice} to={c.supplierPrice} fmt={m} lowerIsBetter />
-                    <Change label="Competitors" from={b.competitors} to={c.competitors} fmt={n} lowerIsBetter />
+                    <Change label="Sellers" from={b.competitors} to={c.competitors} fmt={n} lowerIsBetter />
                     <Change label="Sold / 30 days" from={b.sales30} to={c.sales30} fmt={n} />
-                    <Change label="Margin" from={b.margin} to={c.margin} fmt={(v) => (v === null ? "—" : `${v.toFixed(1)}%`)} />
+                    <Change label="Margin" from={b.margin} to={c.margin} fmt={(v) => (v === null ? "—" : `${Math.round(v)}%`)} />
                     <Change label="Opportunity" from={b.opportunity} to={c.opportunity} fmt={n} />
                   </div>
                   <div className="flex items-center gap-1">

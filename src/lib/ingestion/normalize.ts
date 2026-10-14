@@ -372,14 +372,21 @@ export function parseStock(v: string | null): StockStatus {
   return "unknown";
 }
 
+/** Delivery estimates beyond this are not believable for a supplier page — kept as text, days unknown. */
+const MAX_DELIVERY_DAYS = 60;
+
 export function parseDeliveryDays(v: string | null): { min: number | null; max: number | null } {
   if (!v) return { min: null, max: null };
   const s = v.toLowerCase();
-  if (/next day|tomorrow|1 day/.test(s)) return { min: 1, max: 1 };
+  if (/next day|tomorrow|(?<!\d)1 (?:working |business )?day\b/.test(s)) return { min: 1, max: 1 };
   const m = s.match(/(\d+)\s*(?:-|–|to)\s*(\d+)\s*(?:working |business )?days?/);
-  if (m) return { min: Number(m[1]), max: Number(m[2]) };
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    return b >= a && b <= MAX_DELIVERY_DAYS ? { min: a, max: b } : { min: null, max: null };
+  }
   const one = s.match(/(\d+)\s*(?:working |business )?days?/);
-  if (one) return { min: Number(one[1]), max: Number(one[1]) };
+  if (one && Number(one[1]) <= MAX_DELIVERY_DAYS) return { min: Number(one[1]), max: Number(one[1]) };
   return { min: null, max: null };
 }
 

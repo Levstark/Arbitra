@@ -2,7 +2,9 @@ import Link from "next/link";
 import { Stethoscope } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import type { AutopsySeasonalContext, AutopsyTrend } from "@/lib/intelligence/autopsy";
+import type { AutopsyResearch, AutopsySeasonalContext, AutopsyTrend } from "@/lib/intelligence/autopsy";
+import { researchSold30 } from "@/lib/intelligence/evidence";
+import { loadEvidenceByProduct } from "@/lib/services/ingestion/evidence-service";
 import { seasonalRelevance } from "@/lib/intelligence/seasonal";
 import { loadProductObservations } from "@/lib/services/intelligence/observation-service";
 import { getProductContext, listResearchedProducts } from "@/lib/services/intelligence/product-context";
@@ -25,7 +27,16 @@ export default async function AutopsyPage({ searchParams }: { searchParams: Prom
 
   let seasonal: AutopsySeasonalContext | null = null;
   let trend: AutopsyTrend | null = null;
+  let research: AutopsyResearch | null = null;
   if (ctx) {
+    if (!ctx.isDemo) {
+      try {
+        const r = (await loadEvidenceByProduct(await getDb(), user.id, [ctx.productId], new Date())).get(ctx.productId)?.research ?? null;
+        if (r) research = { query: r.query, sold30: researchSold30(r), sellThroughPct: r.sellThroughPct, sellerCount: r.sellerCount, observedAt: r.observedAt };
+      } catch {
+        research = null;
+      }
+    }
     const s = seasonalRelevance({ title: ctx.facts.title, category: ctx.facts.category, features: ctx.facts.features }, new Date());
     seasonal = s.best ? { name: s.best.name, phase: s.best.phase, daysRemaining: s.best.daysRemaining } : null;
     // trend only from Arbitra's own stored observations (first vs latest, same data kind)
@@ -70,7 +81,7 @@ export default async function AutopsyPage({ searchParams }: { searchParams: Prom
             <>
               <DemoNotice show={ctx.isDemo} />
               <Panel label="Diagnosis" title={ctx.title} icon={Stethoscope} meta={<span className="font-mono">{trend ? "trend from your stored observations" : "no observation trend yet"}</span>}>
-                <AutopsyPanel key={ctx.productId} analysis={ctx.result} seasonal={seasonal} trend={trend} currency={ctx.settings.currency} />
+                <AutopsyPanel key={ctx.productId} analysis={ctx.result} research={research} seasonal={seasonal} trend={trend} currency={ctx.settings.currency} />
               </Panel>
             </>
           ) : (

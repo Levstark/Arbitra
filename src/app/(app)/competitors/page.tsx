@@ -25,12 +25,27 @@ export default async function CompetitorsPage({ searchParams }: { searchParams: 
       {rows.length === 0 && !product ? (
         <EmptyState
           icon={Users}
-          title="No competitor data yet"
-          description="Analyse a product first — its matched eBay listings appear here."
+          title="No competitor listings yet"
+          description={
+            products.length
+              ? "Your products are analysed, but no eBay listings were returned — the official eBay API isn't connected, and Arbitra never scrapes eBay. Competitor listings you view can be captured with the Browser Companion; seller counts come from eBay Product Research you import."
+              : "Analyse a product first — matched eBay listings appear here when a marketplace source returns them."
+          }
           action={
-            <Button asChild>
-              <Link href="/analyse">Analyse a product</Link>
-            </Button>
+            products.length ? (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button asChild>
+                  <Link href="/data?tab=research">Import Product Research</Link>
+                </Button>
+                <Button asChild variant="outline">
+                  <Link href="/companion">Browser Companion</Link>
+                </Button>
+              </div>
+            ) : (
+              <Button asChild>
+                <Link href="/analyse">Analyse a product</Link>
+              </Button>
+            )
           }
         />
       ) : (

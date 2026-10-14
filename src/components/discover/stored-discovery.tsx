@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { DecisionChip } from "@/components/system/verdict";
+import { STRENGTH_LABELS } from "@/lib/analyst/decision";
 import { filterDiscovery, type DiscoveryFilters, type DiscoveryItem } from "@/lib/intelligence/discovery";
 import { Panel } from "@/components/system/panel";
 import { Input } from "@/components/ui/input";
@@ -31,11 +33,11 @@ export function StoredDiscovery({ items }: { items: DiscoveryItem[] }) {
       </details>
       {Object.values(filters).some((v) => v !== undefined && v !== "") ? <Button variant="ghost" onClick={() => setFilters({})}>Clear filters</Button> : null}
     </Panel>
-    <p role="status" className="font-mono text-xs text-muted-foreground">{shown.length} of {items.length} items · ranked estimates first, research leads next</p>
+    <p role="status" className="font-mono text-xs text-muted-foreground">{shown.length} of {items.length} items · stronger evidence first, then decision and opportunity</p>
     <div className="grid gap-3 xl:grid-cols-2">{shown.map((i) => <article key={i.id} className="surface-panel min-w-0 rounded-lg p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><h2 className="min-w-0 flex-1 break-words text-sm font-semibold"><Link className="text-core hover:underline" href={i.href}>{i.title}</Link></h2><Badge variant={i.opportunity === null ? "warn" : "info"}>{i.opportunity === null ? "RESEARCH REQUIRED" : `Opportunity ${i.opportunity}/100 · estimated`}</Badge></div>
-      <div className="mt-3 flex flex-wrap gap-2"><ConfidenceBadge level={i.confidence} />{i.risk ? <Badge variant="bad">Risk flagged</Badge> : null}{i.provenance.map((p) => <Badge key={p} variant="secondary">{p.replaceAll("_", " ")}</Badge>)}</div>
-      <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">{[["Supplier price", money(i.price, i.currency)], ["Est. margin", i.margin === null ? "UNAVAILABLE" : `${i.margin}%`], ["Observed sellers", i.sellers ?? "UNAVAILABLE"], ["Observed sold / day", i.soldPerDay === null ? "UNAVAILABLE" : i.soldPerDay.toFixed(2)], ["Supplier stock", i.stock?.replaceAll("_", " ") ?? "UNAVAILABLE"], ["Latest observation", i.observedAt ? new Date(i.observedAt).toLocaleDateString("en-GB") : "NO DATA YET"]].map(([k,v]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="mt-1 break-words font-mono">{v}</dd></div>)}</dl>
+      <div className="flex flex-wrap items-start justify-between gap-2"><h2 className="min-w-0 flex-1 break-words text-sm font-semibold"><Link className="text-core hover:underline" href={i.href}>{i.title}</Link></h2><span className="flex flex-wrap items-center gap-1.5">{i.decision ? <DecisionChip verdict={i.decision} /> : <Badge variant="warn">RESEARCH REQUIRED</Badge>}{i.opportunity !== null ? <Badge variant="info">Opportunity {i.opportunity}/100</Badge> : null}</span></div>
+      <div className="mt-3 flex flex-wrap gap-2">{i.strength ? <Badge variant={i.strength === "STRONG" ? "good" : i.strength === "MODERATE" ? "info" : "warn"}>{STRENGTH_LABELS[i.strength]}</Badge> : <ConfidenceBadge level={i.confidence} />}{i.risk ? <Badge variant="bad">Risk flagged</Badge> : null}{i.provenance.map((p) => <Badge key={p} variant="secondary">{p.replaceAll("_", " ")}</Badge>)}</div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">{[["Supplier price", money(i.price, i.currency)], ["Est. margin", i.margin === null ? "UNAVAILABLE" : `${Math.round(i.margin)}%`], ["Sellers", i.sellers ?? "UNAVAILABLE"], [i.velocitySearchLevel ? "≈ Sold / 30 days (search)" : "≈ Sold / 30 days", i.soldPerDay === null ? "UNAVAILABLE" : String(Math.round(i.soldPerDay * 30))], ["Supplier stock", i.stock?.replaceAll("_", " ") ?? "UNAVAILABLE"], ["Latest observation", i.observedAt ? new Date(i.observedAt).toLocaleDateString("en-GB") : "NO DATA YET"]].map(([k,v]) => <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="mt-1 break-words font-mono">{v}</dd></div>)}</dl>
       {i.velocityBasis ? <p className="mt-3 text-xs text-muted-foreground">Velocity basis: {i.velocityBasis}.</p> : null}<p className="mt-3 text-xs leading-relaxed text-muted-foreground">{i.note}</p>
       <Link href={i.href} className="mt-3 inline-flex min-h-11 items-center text-sm text-core underline">Inspect evidence</Link>
     </article>)}</div>

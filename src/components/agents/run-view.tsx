@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { EvidenceCard, Section, StatementList } from "@/components/analyst/answer-view";
 import { ConfidenceMeter } from "@/components/system/meter";
 import { Panel } from "@/components/system/panel";
-import { VerdictChip } from "@/components/system/verdict";
+import { DecisionChip, VerdictChip, decisionWord } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 import { AgentPipeline, ExecutionTimeline, type PipelineAgent } from "./pipeline";
 import { isExternalEvidence } from "@/lib/external/evidence";
@@ -30,7 +30,7 @@ function AgentCard({ r, wave, index, prefix }: { r: AgentResult; wave: number; i
         {failed ? <XCircle className="size-4 text-bad" aria-hidden /> : <CheckCircle2 className="size-4 text-good" aria-hidden />}
         <span className="font-mono text-[11px] font-semibold tracking-[0.1em]">{r.label}</span>
         <Badge variant={failed ? "bad" : "muted"} className="text-[10px] uppercase">{failed ? "failed" : "ran"}</Badge>
-        {r.verdict ? <VerdictChip verdict={r.verdict} tone={STANCE_TONE[r.stance] === "info" ? "info" : STANCE_TONE[r.stance]} data-testid="agent-verdict" /> : null}
+        {r.verdict ? <VerdictChip verdict={decisionWord(r.verdict)} tone={STANCE_TONE[r.stance] === "info" ? "info" : STANCE_TONE[r.stance]} data-testid="agent-verdict" /> : null}
         {!failed ? <span className="text-xs text-muted-foreground">{STANCE_LABELS[r.stance]} · confidence {r.confidence.score}/100</span> : null}
         <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
           <Clock className="size-3" aria-hidden /> {r.durationMs} ms
@@ -178,7 +178,7 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
               {run.status !== "completed" ? <Badge variant={run.status === "failed" ? "bad" : "warn"}>{run.status}</Badge> : null}
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              {c.label ? <VerdictChip verdict={c.verdict ?? c.label} size="lg" /> : <span className="text-sm text-muted-foreground">No buying verdict for this objective</span>}
+              {c.label ? <DecisionChip verdict={c.verdict ?? c.label} size="lg" /> : <span className="text-sm text-muted-foreground">No buying verdict for this objective</span>}
               {c.baseline && c.verdict && c.baseline !== c.verdict ? (
                 <span className="text-xs text-muted-foreground">
                   baseline <span className="font-mono">{c.baseline.replace(/_/g, " ")}</span> → capped
@@ -282,8 +282,8 @@ export function RunView({ run, prefix = "r" }: { run: MultiAgentRunResult; prefi
                 <Link href={`/products/${r.id}`} className="min-w-0 flex-1 truncate font-medium underline-offset-2 hover:underline">
                   {r.title}
                 </Link>
-                <VerdictChip verdict={r.verdict} />
-                {r.baseline !== r.verdict ? <span className="text-xs text-muted-foreground">(baseline {r.baseline.replace(/_/g, " ")})</span> : null}
+                <DecisionChip verdict={r.verdict} />
+                {decisionWord(r.baseline) !== decisionWord(r.verdict) ? <span className="text-xs text-muted-foreground">(baseline {decisionWord(r.baseline)})</span> : null}
                 <span className="font-mono text-xs text-muted-foreground tabular">conf {r.confidence}</span>
               </li>
             ))}

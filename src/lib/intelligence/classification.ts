@@ -381,7 +381,7 @@ export function classifyOpportunity(input: ClassificationInput): Classification 
   const supportDims = new Set(supports.map((x) => x.dimension));
   const hasSevere = indep.some((c) => c.severity === 3);
   if (input.opportunity >= 70 && atLeast(input.confidence.level, "MEDIUM") && s.demand.score !== null && !hasSevere && supports.length >= 3 && supportDims.size >= 2) {
-    return make("SELL", `Opportunity ${input.opportunity}/100 with ${supports.length} supporting signals across ${supportDims.size} dimensions. Do your final checks before buying stock.`);
+    return make("SELL", `Opportunity ${input.opportunity}/100 with ${supports.length} supporting signals across ${supportDims.size} dimensions.`);
   }
 
   // 5. Everything else needs investigation.

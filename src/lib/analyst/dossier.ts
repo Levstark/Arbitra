@@ -89,6 +89,8 @@ export interface ProductDossier {
     missing: string[];
     warnings: string[];
     assumptions: string[];
+    /** Your postage cost per order from Settings (null = not set → profit EXCLUDES postage). Optional for older callers. */
+    ownPostage?: number | null;
   };
   evidence: ImportedEvidence | null;
   /** Whether imported evidence was combined into the scores (never for demo products). */

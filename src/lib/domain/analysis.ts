@@ -218,7 +218,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
     const base = {
       supplierPrice: supplierPrice.value,
       supplierShipping: supplierShipping.value ?? 0,
-      shippingCost: ov.shippingCost ?? 0,
+      shippingCost: ov.shippingCost ?? settings.fees.postageCostPerOrder ?? 0,
       otherCosts: ov.otherCosts ?? settings.fees.otherCostsPerOrder,
       postageCharged: 0,
       fees: settings.fees,
@@ -235,7 +235,7 @@ export function runAnalysis(input: AnalysisInput): AnalysisResult {
       supplierPrice: supplierPrice.value,
       supplierShipping: supplierShipping.value ?? 0,
       salePrice: l.price + (l.shipping ?? 0),
-      shippingCost: ov.shippingCost ?? 0,
+      shippingCost: ov.shippingCost ?? settings.fees.postageCostPerOrder ?? 0,
       otherCosts: ov.otherCosts ?? settings.fees.otherCostsPerOrder,
       fees: settings.fees,
     });

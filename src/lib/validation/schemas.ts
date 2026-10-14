@@ -189,6 +189,7 @@ export const settingsSchema = z.object({
     applyVatToFees: z.boolean(),
     supplierVatReclaimable: z.boolean(),
     otherCostsPerOrder: z.coerce.number().min(0).max(1000),
+    postageCostPerOrder: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number().min(0).max(1000).nullable()).default(null),
   }),
 });
 

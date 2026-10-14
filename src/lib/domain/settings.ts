@@ -26,6 +26,12 @@ export interface FeeSettings {
   supplierVatReclaimable: boolean;
   /** Fixed extra cost per order (packaging, returns allowance, software…). */
   otherCostsPerOrder: number;
+  /**
+   * What you pay to post one order to the buyer. `null` = not set — profit is then shown as an
+   * estimate that EXCLUDES postage, never silently as if postage were free. Enter 0 only when a
+   * wholesale supplier ships directly to your buyer.
+   */
+  postageCostPerOrder: number | null;
 }
 
 export interface ScoringWeights {
@@ -83,6 +89,7 @@ export const DEFAULT_FEES: FeeSettings = {
   applyVatToFees: true,
   supplierVatReclaimable: false,
   otherCostsPerOrder: 0,
+  postageCostPerOrder: null,
 };
 
 export const PRIVATE_SELLER_FEES: Partial<FeeSettings> = {

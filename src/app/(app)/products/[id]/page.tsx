@@ -1,6 +1,10 @@
 import { VaultSync } from "@/components/obsidian/vault-controls";
 import Link from "next/link";
 import { ResearchActions } from "@/components/product/research-actions";
+import { DecisionBrief } from "@/components/product/decision-brief";
+import { productBrief, type ProductBrief } from "@/lib/analyst/brief";
+import { DECISION_TONE, STRENGTH_TONE } from "@/lib/analyst/decision";
+import { getProductCase } from "@/lib/services/analyst/product-case-service";
 import { notFound } from "next/navigation";
 import { ArrowLeft, History, Sparkles, Workflow } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,10 +29,8 @@ import { getProductIntelligence, type ProductIntelligence } from "@/lib/services
 import { OpportunityIntelligenceCard } from "@/components/intelligence/opportunity/opportunity-card";
 import { ObservationHistoryCard } from "@/components/intelligence/opportunity/observation-history-card";
 import { ImportedEvidenceCard } from "@/components/intelligence/opportunity/imported-evidence-card";
-import { Metric } from "@/components/system/metric";
-import { ConfidenceMeter } from "@/components/system/meter";
 import { Freshness } from "@/components/system/status";
-import { VerdictChip } from "@/components/system/verdict";
+import { Chip, VerdictChip } from "@/components/system/verdict";
 import { ProductExternalPanel } from "@/components/external/product-external-panel";
 import { getProductExternalView, type ProductExternalView } from "@/lib/services/external/view-service";
 
@@ -55,7 +57,16 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     <h1 className="text-xl font-semibold">PRODUCT DETAILS NOT CAPTURED YET</h1>
     <p className="font-mono">{result.product.asin ? `ASIN: ${result.product.asin}` : result.product.sourceProductId}</p>
     <p className="text-muted-foreground">The URL identifies this product; it does not provide its title, price or features. Capture the public product page or add the facts below. This research record is saved, but analysis is not complete.</p>
-    <div className="surface-panel space-y-3 rounded-lg p-4"><p className="font-medium">RESEARCH REQUIRED</p><ResearchActions url={result.product.url} productId={product.id} /><a className="inline-flex min-h-11 items-center text-core underline" href={result.product.url} target="_blank" rel="noopener noreferrer">Open Amazon / source page to capture</a><p className="text-sm text-muted-foreground">Use Browser Companion on that page, review the captured fields, save, then refresh this record. Matching ASINs link automatically.</p></div>
+    <div className="surface-panel space-y-3 rounded-lg p-4" data-testid="url-only-steps">
+      <p className="flex flex-wrap items-center gap-2"><VerdictChip verdict="RESEARCH REQUIRED" tone="warn" size="md" /><span className="text-sm text-muted-foreground">Nothing about its price, demand or competition is known yet — nothing is guessed.</span></p>
+      <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+        <li><a className="text-core underline" href={result.product.url} target="_blank" rel="noopener noreferrer">Open the product page</a> in Chrome.</li>
+        <li>Click the Arbitra Companion and save the capture (price, delivery, stock, reviews are read only when you press it).</li>
+        <li>Come back here and press <strong>Refresh data</strong> — the same ASIN links automatically.</li>
+      </ol>
+      <p className="text-xs text-muted-foreground">No companion? Use one of these instead:</p>
+      <ResearchActions url={result.product.url} productId={product.id} onProductPage />
+    </div>
     <RefreshButton productId={product.id} />
     <VaultSync id={product.id} />
     <div className="flex flex-wrap gap-4"><Link className="text-core underline" href={`/studio/listing?product=${product.id}`}>Listing Studio</Link><Link className="text-core underline" href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></div>
@@ -69,6 +80,16 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   } catch (err) {
     // Intelligence is additive — the classic analysis still renders if it fails.
     console.warn(JSON.stringify({ event: "product-intelligence-failed", error: err instanceof Error ? err.message : String(err) }));
+  }
+  // The decision comes from the same analyst case the Command Center, AI Analyst and agents use.
+  let brief: ProductBrief | null = null;
+  if (detail.isLatest) {
+    try {
+      const pc = await getProductCase(user.id, product.id, new Date());
+      if (pc) brief = productBrief(pc.case, pc.result.product, pc.settings.fees, new Date());
+    } catch (err) {
+      console.warn(JSON.stringify({ event: "product-brief-failed", error: err instanceof Error ? err.message : String(err) }));
+    }
   }
   let external: ProductExternalView | null = null;
   try {
@@ -87,7 +108,14 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           </Link>
           <h1 className="line-clamp-2 text-lg font-semibold tracking-tight text-balance sm:text-xl">{product.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
-            {intelligence ? <VerdictChip verdict={intelligence.intel.classification.code} size="md" /> : <VerdictBadge code={result.verdict.code} />}
+            {brief ? (
+              <>
+                <VerdictChip verdict={brief.decisionLabel} tone={DECISION_TONE[brief.decision]} size="md" data-testid="header-decision" />
+                <Chip tone={STRENGTH_TONE[brief.strength]} className="font-mono text-[10.5px] tracking-[0.04em] uppercase">{brief.strengthLabel}</Chip>
+              </>
+            ) : (
+              <VerdictBadge code={result.verdict.code} />
+            )}
             {result.isDemo ? <VerdictChip verdict="DEMO DATA" tone="warn" /> : null}
             <Freshness at={result.calculatedAt} now={new Date()} label="analysed" />
           </div>
@@ -103,15 +131,12 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
               <Workflow className="size-4" /> Run agents
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm"><Link href={`/studio/listing?product=${product.id}`}>Listing Studio</Link></Button>
-          <Button asChild variant="outline" size="sm"><Link href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></Button>
           <WatchButton productId={product.id} watched={!!detail.watch} />
           <AlertsDialog productId={product.id} alerts={detail.alerts.map((a) => ({ id: a.id, type: a.type, threshold: a.threshold, active: a.active }))} />
           <RefreshButton productId={product.id} />
         </div>
       </div>
 
-      <VaultSync id={product.id} />
       {!detail.isLatest ? (
         <Alert variant="info">
           <History />
@@ -129,37 +154,22 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </Alert>
       ) : null}
 
-      <section aria-label="Key readings" className="surface-panel grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg px-4 py-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Metric label="Opportunity" value={intelligence?.intel.opportunity.score ?? result.opportunity} unit="/100" tone="core" />
-        <Metric label="Demand" value={intelligence?.intel.scores.demand.score ?? null} unit="/100" hint={intelligence?.intel.historicalSalesUnavailable ? "no sold data" : "scored from sold data"} />
-        <Metric label="Competition" value={intelligence?.intel.scores.competition.score ?? null} unit="/100" hint={intelligence?.evidence?.research?.sellerCount != null ? `${intelligence.evidence.research.sellerCount} sellers in imported research` : result.listings.length ? `${result.competition.uniqueSellers} sellers` : "MARKET EVIDENCE REQUIRED"} />
-        <Metric label="Est. margin" value={result.profit.result ? Math.round(result.profit.result.marginPct * 10) / 10 : null} unit="%" tone={result.profit.result && result.profit.result.marginPct >= ctx.settings.minMarginPct ? "good" : "default"} hint={`min ${ctx.settings.minMarginPct}%`} />
-        <Metric label="Risk" value={intelligence?.intel.scores.risk.score ?? null} unit="/100" hint="lower is better" />
-        <div className="col-span-2 sm:col-span-1">
-          <ConfidenceMeter score={intelligence?.intel.confidence.score ?? result.dataConfidence.score} level={intelligence?.intel.confidence.level} label="Data confidence" />
-        </div>
-      </section>
+      {brief ? <DecisionBrief brief={brief} currency={cur} /> : null}
 
       <nav aria-label="Sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/70 bg-background/85 px-3 py-1.5 backdrop-blur sm:-mx-5 sm:px-5 md:-mx-8 md:px-8">
         <ul className="flex gap-1 text-xs whitespace-nowrap">
           {[
-            ["#overview", "Overview"],
-            ...(intelligence
-              ? [
-                  ["#intelligence", "Intelligence"],
-                  ["#evidence", "Evidence"],
-                ]
-              : []),
-            ["#demand", "Demand"],
-            ["#competition", "Competition"],
+            ["#product", "Product"],
+            ...(intelligence ? [["#intelligence", "Scores"], ["#evidence", "Evidence"]] : []),
             ["#profit", "Profit"],
-            ["#listings", "Listings"],
+            ["#market", "Marketplace"],
             ["#history", "History"],
             ...(external ? [["#external", "External"]] : []),
+            ["#knowledge", "Notes"],
             ["#method", "Method"],
           ].map(([href, label]) => (
             <li key={href}>
-              <a href={href} className="inline-flex rounded-md px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-surface-2 hover:text-foreground">
+              <a href={href} className="inline-flex min-h-8 items-center rounded-md px-2.5 py-1.5 font-medium text-muted-foreground hover:bg-surface-2 hover:text-foreground">
                 {label}
               </a>
             </li>
@@ -167,19 +177,44 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </ul>
       </nav>
 
-      <div id="overview" className="grid scroll-mt-28 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div id="product" className="grid scroll-mt-28 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
         <SourceProductCard product={result.product} />
-        <div className="space-y-6">
+        {intelligence ? (
+          <div id="evidence" className="scroll-mt-28">
+            <ImportedEvidenceCard evidence={intelligence.evidence} applied={intelligence.intel.importedEvidence.applied} note={intelligence.intel.importedEvidence.note} />
+          </div>
+        ) : (
           <OpportunityPanel result={result} />
-          <ExplainPanel productId={product.id} />
-        </div>
+        )}
       </div>
 
-      {intelligence ? <OpportunityIntelligenceCard intel={intelligence.intel} productId={product.id} /> : null}
-      {intelligence ? <div id="evidence"><ImportedEvidenceCard evidence={intelligence.evidence} applied={intelligence.intel.importedEvidence.applied} note={intelligence.intel.importedEvidence.note} /></div> : null}
+      {!brief && intelligence ? <OpportunityPanel result={result} /> : null}
+      {intelligence ? <OpportunityIntelligenceCard intel={intelligence.intel} productId={product.id} scoresOnly={Boolean(brief)} /> : null}
 
-      <DemandPanel result={result} />
-      <CompetitionPanel result={result} />
+      <div id="market" className="scroll-mt-28 space-y-5">
+        {result.listings.length ? (
+          <>
+            <OpportunityPanel result={result} />
+            <ExplainPanel productId={product.id} />
+            <DemandPanel result={result} />
+            <CompetitionPanel result={result} />
+          </>
+        ) : (
+          <Card>
+            <CardHeader>
+              <CardTitle>Marketplace listing data</CardTitle>
+              <CardDescription>
+                <strong className="font-mono text-foreground">UNAVAILABLE</strong> — no eBay listings were returned (the official eBay API isn&apos;t connected). Nothing is estimated in their place. Demand and competition above come from the evidence you
+                captured or imported.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              <Link className="inline-flex min-h-8 items-center text-core underline-offset-2 hover:underline" href={`/data?tab=research`}>Import eBay Product Research</Link>
+              <Link className="inline-flex min-h-8 items-center text-core underline-offset-2 hover:underline" href={`/companion?product=${product.id}`}>Capture competitor listings you view</Link>
+            </CardContent>
+          </Card>
+        )}
+      </div>
 
       <div>
       <ProfitCalculator
@@ -189,16 +224,17 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         minProfit={ctx.settings.minProfit}
         minMarginPct={ctx.settings.minMarginPct}
         initial={{
-          supplierPrice: overrides.supplierPrice ?? result.profit.supplierPrice.value,
-          supplierShipping: result.profit.supplierShipping.value,
-          salePrice: overrides.targetSalePrice ?? result.profit.targetSalePrice.value,
-          shippingCost: overrides.shippingCost ?? 0,
+          supplierPrice: overrides.supplierPrice ?? brief?.profit.inputs.supplierPrice ?? result.profit.supplierPrice.value,
+          supplierShipping: brief?.profit.inputs.supplierShipping ?? result.profit.supplierShipping.value,
+          salePrice: overrides.targetSalePrice ?? brief?.profit.inputs.salePrice ?? result.profit.targetSalePrice.value,
+          shippingCost: overrides.shippingCost ?? ctx.settings.fees.postageCostPerOrder ?? null,
           otherCosts: overrides.otherCosts ?? ctx.settings.fees.otherCostsPerOrder,
         }}
+        salePriceNote={overrides.targetSalePrice != null ? "Your saved target (USER ASSUMPTION)" : brief?.profit.inputs.salePriceNote}
       />
       </div>
 
-      <Card id="listings" className="scroll-mt-28">
+      {result.listings.length ? <Card id="listings" className="scroll-mt-28">
         <CardHeader>
           <CardTitle>Competitor listings</CardTitle>
           <CardDescription>
@@ -209,7 +245,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         <CardContent>
           <ListingsTable listings={result.listings} currency={cur} />
         </CardContent>
-      </Card>
+      </Card> : null}
 
       <div id="history" className="scroll-mt-28 space-y-5">
         <PriceHistoryCard stats={result.priceHistory} points={detail.priceHistory} currency={cur} />
@@ -227,6 +263,10 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           nowIso={new Date().toISOString()}
         />
       ) : null}
+
+      <div id="knowledge" className="scroll-mt-28">
+        <VaultSync id={product.id} />
+      </div>
 
       <div id="method" className="grid scroll-mt-28 gap-5 lg:grid-cols-2">
         <Card>

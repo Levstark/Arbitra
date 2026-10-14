@@ -170,28 +170,65 @@
     return null;
   }
   var MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+  var MAX_PLAUSIBLE_DELIVERY_DAYS = 60;
   function deliveryDays(s, now) {
     if (!s) return { min: null, max: null };
     const t = s.toLowerCase();
     if (/\btomorrow\b|next day/.test(t)) return { min: 1, max: 1 };
     if (/\btoday\b/.test(t)) return { min: 0, max: 0 };
     const range = t.match(/(\d+)\s*(?:-|–|to)\s*(\d+)\s*(?:working |business )?days?/);
-    if (range) return { min: Number(range[1]), max: Number(range[2]) };
+    if (range) {
+      const a = Number(range[1]);
+      const b = Number(range[2]);
+      return b >= a && b <= MAX_PLAUSIBLE_DELIVERY_DAYS ? { min: a, max: b } : { min: null, max: null };
+    }
     const dates = [];
     const re = /(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–)?\s*(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g;
     let m;
     while (m = re.exec(t)) {
       const month = MONTHS.findIndex((x) => x.startsWith(m[3]));
       for (const dStr of [m[1], m[2]].filter(Boolean)) {
-        let d = new Date(Date.UTC(now.getUTCFullYear(), month, Number(dStr)));
-        if (d.getTime() < now.getTime() - 864e5 * 2) d = new Date(Date.UTC(now.getUTCFullYear() + 1, month, Number(dStr)));
-        dates.push(Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 864e5)));
+        const day = Number(dStr);
+        if (day < 1 || day > 31) continue;
+        let d = new Date(Date.UTC(now.getUTCFullYear(), month, day));
+        if (d.getTime() < now.getTime() - 864e5 * 2) d = new Date(Date.UTC(now.getUTCFullYear() + 1, month, day));
+        const days = Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 864e5));
+        if (days > MAX_PLAUSIBLE_DELIVERY_DAYS) return { min: null, max: null };
+        dates.push(days);
       }
     }
     if (dates.length) return { min: Math.min(...dates), max: Math.max(...dates) };
     const one = t.match(/(\d+)\s*(?:working |business )?days?/);
-    if (one) return { min: Number(one[1]), max: Number(one[1]) };
+    if (one && Number(one[1]) <= MAX_PLAUSIBLE_DELIVERY_DAYS) return { min: Number(one[1]), max: Number(one[1]) };
     return { min: null, max: null };
+  }
+  var STAR_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+  function validateStarDistribution(rows) {
+    if (!rows.length) return { distribution: null, rejected: null };
+    const out = {};
+    for (const r of rows) {
+      if (!Number.isInteger(r.star) || r.star < 1 || r.star > 5 || !Number.isFinite(r.pct) || r.pct < 0 || r.pct > 100) return { distribution: null, rejected: "a row was outside 1\u20135 stars or 0\u2013100%" };
+      if (out[r.star] !== void 0 && out[r.star] !== r.pct) return { distribution: null, rejected: `${r.star}\u2605 was read twice with different values` };
+      out[r.star] = r.pct;
+    }
+    const levels = Object.keys(out).map(Number);
+    const values = levels.map((k) => out[k]);
+    const sum = values.reduce((a, b) => a + b, 0);
+    if (levels.length < 3) return { distribution: null, rejected: "fewer than three star levels were readable" };
+    if (levels.length === 5 && (sum < 95 || sum > 105)) return { distribution: null, rejected: `the five levels add up to ${sum}%, not ~100%` };
+    if (levels.length < 5 && sum > 101) return { distribution: null, rejected: `the readable levels add up to ${sum}%, more than 100%` };
+    if (new Set(values).size === 1 && !(levels.length === 5 && sum >= 95 && sum <= 105)) return { distribution: null, rejected: `every level showed the same ${values[0]}%` };
+    return { distribution: out, rejected: null };
+  }
+  function starRow(text, label, href, meter) {
+    const both = `${label} ${text}`;
+    const starM = both.match(/\b([1-5])\s*(?:-\s*)?stars?(?![a-z])/i) ?? href.match(/filterByStar=(one|two|three|four|five)_star/i);
+    if (!starM) return null;
+    const star = /^\d$/.test(starM[1]) ? Number(starM[1]) : STAR_WORDS[starM[1].toLowerCase()];
+    const withoutStar = both.replace(/\b[1-5]\s*(?:-\s*)?stars?(?![a-z])/gi, " ");
+    const pctM = withoutStar.match(/(\d{1,3})\s*%/) ?? label.match(/(\d{1,3})\s*percent/i) ?? (meter ? meter.match(/^(\d{1,3})(?:\.\d+)?%?$/) : null);
+    if (!pctM) return null;
+    return { star, pct: Number(pctM[1]) };
   }
   var OriginTracker = class {
     origins = {};
@@ -288,14 +325,19 @@
     return clean(m ? m[1] : byline, 120);
   }
   function distribution(doc) {
-    const out = {};
-    doc.querySelectorAll("#histogramTable tr, #histogramTable li, .a-histogram-row, [data-hook='rating-histogram'] li").forEach((row) => {
-      const t = clean(row.textContent, 200) ?? "";
-      const label = row.getAttribute("aria-label") ?? "";
-      const m = `${label} ${t}`.match(/([1-5])\s*star[^\d]*?(\d{1,3})\s*%/i);
-      if (m) out[Number(m[1])] = Number(m[2]);
+    const rows = [];
+    const seen = /* @__PURE__ */ new Set();
+    doc.querySelectorAll("#histogramTable > tbody > tr, #histogramTable > tr, #histogramTable > li, #histogramTable tr.a-histogram-row, .a-histogram-row, [data-hook='rating-histogram'] li").forEach((row) => {
+      if (seen.has(row)) return;
+      seen.add(row);
+      const linkEl = row.querySelector("a[aria-label], a[href*='filterByStar']");
+      const label = [row.getAttribute("aria-label"), linkEl?.getAttribute("aria-label")].filter(Boolean).join(" ");
+      const href = linkEl?.getAttribute("href") ?? row.getAttribute("href") ?? "";
+      const meter = row.querySelector("[role='progressbar'][aria-valuenow], .a-meter[aria-valuenow]")?.getAttribute("aria-valuenow") ?? null;
+      const r = starRow(clean(row.textContent, 200) ?? "", label, href, meter);
+      if (r) rows.push(r);
     });
-    return Object.keys(out).length ? out : null;
+    return validateStarDistribution(rows);
   }
   var amazonAdapter = {
     id: "amazon",
@@ -360,7 +402,8 @@
       const salesIndicator = o.set("product.salesIndicator", salesText && /bought in (the )?past/i.test(salesText) ? salesText : null, "observed");
       const gtinRaw = rows.get("ean") ?? rows.get("upc") ?? rows.get("gtin") ?? null;
       const gtin = o.set("product.gtin", gtinRaw?.match(/\b\d{8,14}\b/)?.[0] ?? null, "observed");
-      const dist = distribution(doc);
+      const hist = distribution(doc);
+      const dist = hist.distribution;
       const excerpts = [];
       if (ctx.includeReviewExcerpts) {
         doc.querySelectorAll('[data-hook="review-body"], .review-text-content').forEach((el) => {
@@ -385,7 +428,7 @@
         deliveryDaysMax,
         variation
       };
-      const unavailable = ["product.sellerRating", ...previousPrice === null ? ["product.previousPrice"] : [], ...ctx.includeReviewExcerpts ? [] : ["reviews.excerpts"]];
+      const unavailable = ["product.sellerRating", ...previousPrice === null ? ["product.previousPrice"] : [], ...ctx.includeReviewExcerpts ? [] : ["reviews.excerpts"], ...dist === null ? ["reviews.distribution"] : []];
       return {
         pageType: "product",
         pageTitle: clean(doc.title, 300),
@@ -393,7 +436,8 @@
         reviews,
         supplier,
         fieldOrigins: o.origins,
-        unavailable
+        unavailable,
+        notes: hist.rejected ? `Rating distribution not captured: the page's star histogram looked unreliable (${hist.rejected}).` : null
       };
     }
   };

@@ -137,7 +137,8 @@ describe("specialist results and reasoning quality", () => {
     }
     grounded(r);
     expect(r.audit!.status).toBe("PASS");
-    expect(r.core.verdict).toBe("STRONG_SELL");
+    // demand is query-level eBay Product Research → moderate evidence: SELL, never STRONG SELL
+    expect(r.core.verdict).toBe("SELL");
     expect(r.core.headline).toMatch(/specialists agree/);
   });
 
@@ -149,8 +150,9 @@ describe("specialist results and reasoning quality", () => {
     expect(r.results.find((x) => x.role === "RISK_ANALYST")!.verdict).toBe("HOLD");
     expect(r.audit!.issues.find((i) => i.code === "DEMAND_EVIDENCE_INCOMPLETE")?.severity).toBe("block");
     expect(r.core.verdict).toBe("RESEARCH_MORE");
-    expect(r.core.policy.find((p) => p.effect === "block")?.rule).toBe("Evidence Auditor block");
-    expect(r.core.headline).toMatch(/Evidence Auditor/);
+    // missing demand evidence already makes the baseline RESEARCH MORE; the auditor block is still recorded
+    expect(r.core.policy.some((p) => p.rule === "Evidence Auditor block")).toBe(true);
+    expect(r.core.policy[0].detail).toMatch(/RESEARCH REQUIRED/);
     expect(r.core.nextActions[0].text).toMatch(/sold-data demand/i);
     expect(r.core.disagreements[0].positions.map((p) => p.role)).toEqual(expect.arrayContaining(["PRODUCT_HUNTER", "RISK_ANALYST"]));
   });
@@ -166,7 +168,7 @@ describe("specialist results and reasoning quality", () => {
 
   it("conflict resolution weighs evidence — a well-evidenced negative caps the verdict, a weak one only blocks STRONG SELL (never an average)", () => {
     const c = buildCase(dossier(), new EvidencePool(NOW), { now: NOW, minMarginPct: 20 });
-    expect(c.verdict.code).toBe("STRONG_SELL");
+    expect(c.verdict.code).toBe("SELL"); // query-level research caps the baseline below STRONG SELL
     const res = (role: AgentRole, stance: AgentResult["stance"], verdict: string, confidence: number, inferredShare: number): AgentResult =>
       ({ role, label: role, task: "t", status: "completed", verdict, stance, headline: "h", subjects: [{ kind: "product", id: c.d.productId, title: c.d.title, verdict, stance, confidence, note: verdict, evidenceIds: [], inferredShare }], findings: [], claims: [], risks: [], missing: [], assumptions: [], contradictions: [], nextAction: null, evidenceIds: [], provenance: {}, confidence: { score: confidence, level: "MEDIUM", factors: [], summary: "" }, toolsUsed: [], capabilitiesUsed: [], shortlist: [], startedAt: "", finishedAt: "", durationMs: 0, error: null }) as AgentResult;
     const audit = { status: "PASS" as const, issues: [], checkedClaims: 0, checkedAgents: 0, confidencePenalty: 0 };
@@ -179,7 +181,7 @@ describe("specialist results and reasoning quality", () => {
     expect(weakNeg.disagreement?.outcome).toBe("positive_side_prevails");
     expect(weakNeg.disagreement?.resolution).toMatch(/never averaged/);
     const agree = resolveSubject(c, positives, audit, { auditorExpected: true, registry: AGENT_REGISTRY });
-    expect(agree.verdict).toBe("STRONG_SELL");
+    expect(agree.verdict).toBe("SELL");
     // a Risk hard stop beats every positive agent
     const blocked = resolveSubject(c, [...positives.slice(0, 2), { ...res("RISK_ANALYST", "negative", "BLOCK", 70, 0.3), subjects: [{ ...res("RISK_ANALYST", "negative", "BLOCK", 70, 0.3).subjects[0], blocking: true }] }], audit, { auditorExpected: true, registry: AGENT_REGISTRY });
     expect(blocked.verdict).toBe("AVOID");
@@ -377,7 +379,7 @@ describe("live execution events", () => {
     const q = "Should I sell the quiet pet fountain?";
     const r = await orchestrate({ objective: q, plan: plan(q, [dossier()]), data: data([dossier()]), options: { onEvent: () => { throw new Error("socket closed"); } } });
     expect(r.status).toBe("completed");
-    expect(r.core.verdict).toBe("STRONG_SELL");
+    expect(r.core.verdict).toBe("SELL");
   });
 });
 

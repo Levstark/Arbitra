@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { processFields, processJson, processTable, processText } from "@/lib/ingestion/pipeline";
+import { parseDeliveryDays } from "@/lib/ingestion/normalize";
 import { isPiiHeader, stripPii } from "@/lib/ingestion/privacy";
 import { extractResearchText } from "@/lib/ingestion/research-text";
 import { parseDate, parseDelimited, parseNumber } from "@/lib/ingestion/text";
@@ -42,6 +43,19 @@ describe("value parsing", () => {
     expect(parseDelimited('a,"b, c","d ""e"""\n1,2,3')).toEqual([["a", "b, c", 'd "e"'], ["1", "2", "3"]]);
     expect(parseDelimited("a\tb\n1\t2")).toEqual([["a", "b"], ["1", "2"]]);
     expect(parseDelimited("a;b\n1;2")).toEqual([["a", "b"], ["1", "2"]]);
+  });
+});
+
+describe("supplier delivery days", () => {
+  it("reads day ranges without mistaking 11 days for 1 day or keeping implausible values", () => {
+    expect(parseDeliveryDays("Next day")).toEqual({ min: 1, max: 1 });
+    expect(parseDeliveryDays("1 working day")).toEqual({ min: 1, max: 1 });
+    expect(parseDeliveryDays("Delivery in 11 days")).toEqual({ min: 11, max: 11 });
+    expect(parseDeliveryDays("21 days")).toEqual({ min: 21, max: 21 });
+    expect(parseDeliveryDays("3-5 working days")).toEqual({ min: 3, max: 5 });
+    expect(parseDeliveryDays("5 to 3 days")).toEqual({ min: null, max: null });
+    expect(parseDeliveryDays("Ships in 90 days")).toEqual({ min: null, max: null });
+    expect(parseDeliveryDays("soon")).toEqual({ min: null, max: null });
   });
 });
 

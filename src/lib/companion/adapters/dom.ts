@@ -107,29 +107,92 @@ export function stockFromText(s: string | null): StockState | null {
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
-/** Days from `now` to the latest date mentioned ("Tuesday, 8 October", "8 - 10 Oct", "tomorrow", "3-5 days"). */
+/** A delivery estimate further away than this is not a believable retail delivery date — treat it as unknown. */
+export const MAX_PLAUSIBLE_DELIVERY_DAYS = 60;
+
+/**
+ * Days from `now` to the latest date mentioned ("Tuesday, 8 October", "8 - 10 Oct", "tomorrow", "3-5 days").
+ *
+ * A date already in the past is only rolled into next year across the year boundary (a January date
+ * read in December). Otherwise it is stale text — e.g. a page saved earlier — and the result is
+ * unknown rather than "360 days".
+ */
 export function deliveryDays(s: string | null, now: Date): { min: number | null; max: number | null } {
   if (!s) return { min: null, max: null };
   const t = s.toLowerCase();
   if (/\btomorrow\b|next day/.test(t)) return { min: 1, max: 1 };
   if (/\btoday\b/.test(t)) return { min: 0, max: 0 };
   const range = t.match(/(\d+)\s*(?:-|–|to)\s*(\d+)\s*(?:working |business )?days?/);
-  if (range) return { min: Number(range[1]), max: Number(range[2]) };
+  if (range) {
+    const a = Number(range[1]);
+    const b = Number(range[2]);
+    return b >= a && b <= MAX_PLAUSIBLE_DELIVERY_DAYS ? { min: a, max: b } : { min: null, max: null };
+  }
   const dates: number[] = [];
   const re = /(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|–)?\s*(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(t))) {
     const month = MONTHS.findIndex((x) => x.startsWith(m![3]));
     for (const dStr of [m[1], m[2]].filter(Boolean) as string[]) {
-      let d = new Date(Date.UTC(now.getUTCFullYear(), month, Number(dStr)));
-      if (d.getTime() < now.getTime() - 86_400_000 * 2) d = new Date(Date.UTC(now.getUTCFullYear() + 1, month, Number(dStr)));
-      dates.push(Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 86_400_000)));
+      const day = Number(dStr);
+      if (day < 1 || day > 31) continue;
+      let d = new Date(Date.UTC(now.getUTCFullYear(), month, day));
+      if (d.getTime() < now.getTime() - 86_400_000 * 2) d = new Date(Date.UTC(now.getUTCFullYear() + 1, month, day));
+      const days = Math.max(0, Math.ceil((d.getTime() - now.getTime()) / 86_400_000));
+      // a stale date (already passed this year) would otherwise read as ~a year away
+      if (days > MAX_PLAUSIBLE_DELIVERY_DAYS) return { min: null, max: null };
+      dates.push(days);
     }
   }
   if (dates.length) return { min: Math.min(...dates), max: Math.max(...dates) };
   const one = t.match(/(\d+)\s*(?:working |business )?days?/);
-  if (one) return { min: Number(one[1]), max: Number(one[1]) };
+  if (one && Number(one[1]) <= MAX_PLAUSIBLE_DELIVERY_DAYS) return { min: Number(one[1]), max: Number(one[1]) };
   return { min: null, max: null };
+}
+
+const STAR_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+
+export interface StarDistributionResult {
+  /** Percent of ratings per star level, only when the visible histogram is internally consistent. */
+  distribution: Record<number, number> | null;
+  /** Why a histogram that WAS visible was rejected (null when accepted or absent). */
+  rejected: string | null;
+}
+
+/**
+ * Validate a star histogram read from a page. Rows can be parsed wrongly when a site changes its
+ * markup (every level showing the same %, levels repeated with different values, totals far from
+ * 100%). An unreliable histogram is dropped — Arbitra shows "unavailable" rather than wrong numbers.
+ */
+export function validateStarDistribution(rows: Array<{ star: number; pct: number }>): StarDistributionResult {
+  if (!rows.length) return { distribution: null, rejected: null };
+  const out: Record<number, number> = {};
+  for (const r of rows) {
+    if (!Number.isInteger(r.star) || r.star < 1 || r.star > 5 || !Number.isFinite(r.pct) || r.pct < 0 || r.pct > 100) return { distribution: null, rejected: "a row was outside 1–5 stars or 0–100%" };
+    if (out[r.star] !== undefined && out[r.star] !== r.pct) return { distribution: null, rejected: `${r.star}★ was read twice with different values` };
+    out[r.star] = r.pct;
+  }
+  const levels = Object.keys(out).map(Number);
+  const values = levels.map((k) => out[k]);
+  const sum = values.reduce((a, b) => a + b, 0);
+  if (levels.length < 3) return { distribution: null, rejected: "fewer than three star levels were readable" };
+  if (levels.length === 5 && (sum < 95 || sum > 105)) return { distribution: null, rejected: `the five levels add up to ${sum}%, not ~100%` };
+  if (levels.length < 5 && sum > 101) return { distribution: null, rejected: `the readable levels add up to ${sum}%, more than 100%` };
+  if (new Set(values).size === 1 && !(levels.length === 5 && sum >= 95 && sum <= 105)) return { distribution: null, rejected: `every level showed the same ${values[0]}%` };
+  return { distribution: out, rejected: null };
+}
+
+/** Star level and percentage from one histogram row (text, aria-label, link target, meter). */
+export function starRow(text: string, label: string, href: string, meter: string | null): { star: number; pct: number } | null {
+  const both = `${label} ${text}`;
+  const starM = both.match(/\b([1-5])\s*(?:-\s*)?stars?(?![a-z])/i) ?? href.match(/filterByStar=(one|two|three|four|five)_star/i);
+  if (!starM) return null;
+  const star = /^\d$/.test(starM[1]) ? Number(starM[1]) : STAR_WORDS[starM[1].toLowerCase()];
+  // the percentage must not be the star number itself: strip "N star(s)" before looking for "NN%"
+  const withoutStar = both.replace(/\b[1-5]\s*(?:-\s*)?stars?(?![a-z])/gi, " ");
+  const pctM = withoutStar.match(/(\d{1,3})\s*%/) ?? label.match(/(\d{1,3})\s*percent/i) ?? (meter ? meter.match(/^(\d{1,3})(?:\.\d+)?%?$/) : null);
+  if (!pctM) return null;
+  return { star, pct: Number(pctM[1]) };
 }
 
 /** Records field origins as values are set; only non-empty values are recorded. */

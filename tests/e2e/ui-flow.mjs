@@ -770,9 +770,9 @@ await step("analyst: product question from the product page — verdict, confide
   const a = lastAnswer();
   await a.locator("[data-testid=analyst-verdict]").waitFor({ timeout: 10000 });
   const verdict = (await a.locator("[data-testid=analyst-verdict]").innerText()).trim();
-  if (!["STRONG SELL", "SELL", "WATCH", "RESEARCH MORE", "AVOID", "STRONG AVOID"].includes(verdict)) throw new Error(`verdict ${verdict}`);
+  if (!["SELL", "WATCH", "RESEARCH REQUIRED", "AVOID"].includes(verdict)) throw new Error(`verdict ${verdict}`);
   // demo product: never a real SELL, and its evidence is labelled DEMO DATA
-  if (["SELL", "STRONG SELL"].includes(verdict)) throw new Error("demo data produced a SELL verdict");
+  if (verdict === "SELL") throw new Error("demo data produced a SELL verdict");
   await a.locator("[data-testid=analyst-evidence] summary").click().catch(() => {});
   const cards = a.locator("[data-testid=evidence-card]");
   if ((await cards.count()) < 3) throw new Error("too few evidence cards");

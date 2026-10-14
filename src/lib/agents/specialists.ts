@@ -146,7 +146,8 @@ function hunterJudge(ctx: AgentContext, d: ProductDossier): { subject: AgentSubj
   const opp = d.opportunity.score;
   const soldDemand = d.salesEvidence === "own_sales" || d.salesEvidence === "research" || d.salesEvidence === "real";
   let verdict: string;
-  if (cls === "SELL") verdict = opp !== null && opp >= 75 && soldDemand ? "STRONG SELL" : "SELL";
+  // strong only on product-level evidence (own sales / matched sold data), never on query-level research
+  if (cls === "SELL") verdict = opp !== null && opp >= 75 && soldDemand && c.strength?.strength === "STRONG" ? "STRONG SELL" : "SELL";
   else if (cls === "INVESTIGATE") verdict = "WATCH";
   else if (cls === "AVOID" || cls === "HIGH_RISK") verdict = "AVOID";
   else verdict = "RESEARCH MORE";

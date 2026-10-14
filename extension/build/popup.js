@@ -342,6 +342,7 @@
       const dist = d.reviews.distribution ? Object.entries(d.reviews.distribution).sort((a, b) => Number(b[0]) - Number(a[0])).map(([k, v]) => `${k}\u2605 ${v}%`).join(" \xB7 ") : null;
       parts.push(el("p", { class: "note" }, `Reviews: ${d.reviews.averageRating ?? "\u2014"}\u2605 from ${d.reviews.reviewCount?.toLocaleString("en-GB") ?? "\u2014"} ratings${dist ? ` (${dist})` : ""}${d.reviews.excerpts?.length ? ` \xB7 ${d.reviews.excerpts.length} excerpt(s)` : ""}`));
     }
+    if (d.notes) parts.push(el("p", { class: "note", "data-testid": "adapter-note" }, d.notes));
     if (d.product?.salesIndicator) parts.push(el("p", { class: "note" }, `Visible indicator: \u201C${d.product.salesIndicator}\u201D \u2014 saved as text, never treated as sales.`));
     parts.push(
       el(

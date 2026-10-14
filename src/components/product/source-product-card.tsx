@@ -1,4 +1,5 @@
-import { ExternalLink, Package } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { ProductImage } from "./product-image";
 import type { SourceProduct } from "@/lib/domain/types";
 import { formatMoney } from "@/lib/domain/format";
 import { Card, CardContent } from "@/components/ui/card";
@@ -8,20 +9,13 @@ import { SourceBadge } from "@/components/metrics/source-badge";
 
 const AVAIL: Record<string, string> = { in_stock: "In stock", limited: "Limited stock", out_of_stock: "Out of stock", unknown: "Unknown" };
 
-export function ProductImage({ src, alt, className }: { src: string | null; alt: string; className?: string }) {
-  return src ? (
-    <img src={src} alt={alt} referrerPolicy="no-referrer" className={className ?? "size-full rounded-lg bg-muted object-contain"} />
-  ) : (
-    <div className={`${className ?? "size-full"} flex items-center justify-center rounded-lg bg-muted`}>
-      <Package className="size-8 text-muted-foreground" />
-    </div>
-  );
-}
+export { ProductImage };
 
 export function SourceProductCard({ product }: { product: SourceProduct }) {
   const c = product.currency;
   const demoNotice = product.specs["Demo notice"];
-  const specs = Object.entries(product.specs).filter(([k]) => !["Demo notice", "Model", "Brand"].includes(k));
+  // Brand, model, GTIN and category have their own rows — never repeat them from the spec list.
+  const specs = Object.entries(product.specs).filter(([k]) => !["demo notice", "model", "brand", "category", "gtin", "ean", "upc", "mpn", "asin"].includes(k.toLowerCase()));
   return (
     <Card className="gap-5">
       <CardContent className="space-y-5">
@@ -41,13 +35,13 @@ export function SourceProductCard({ product }: { product: SourceProduct }) {
               {product.prime.value ? <Badge variant="info">Prime</Badge> : null}
             </div>
             <a href={product.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
-              View on Amazon <ExternalLink className="size-3" />
+              {/amazon\./i.test(product.url) ? "View on Amazon" : "View source page"} <ExternalLink className="size-3" />
             </a>
           </div>
         </div>
         {demoNotice ? <p className="rounded-md border border-excellent/30 bg-excellent/10 px-3 py-2 text-xs text-excellent">{demoNotice}</p> : null}
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-          <Metric label="Amazon price" value={product.price} format={(v) => formatMoney(v, c)} size="lg" />
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+          <Metric label={/amazon\./i.test(product.url) ? "Amazon price" : "Supplier price"} value={product.price} format={(v) => formatMoney(v, c)} size="lg" />
           <Metric label="Delivery" value={product.shipping} format={(v) => (v === 0 ? "Free" : formatMoney(v, c))} />
           <Metric label="Availability" value={product.availability} format={(v) => AVAIL[v] ?? v} />
           <Metric label="Rating" value={product.rating} format={(v) => `${v.toFixed(1)} ★`} />

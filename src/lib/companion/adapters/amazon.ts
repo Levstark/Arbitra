@@ -1,5 +1,5 @@
 import { stripPersonalText } from "../guard";
-import { attrOf, clean, currencyFromDomain, currencyFromText, deliveryDays, OriginTracker, parseAmount, parseCount, parseStars, stockFromText, textOf, type Doc } from "./dom";
+import { attrOf, clean, currencyFromDomain, currencyFromText, deliveryDays, OriginTracker, parseAmount, parseCount, parseStars, starRow, stockFromText, textOf, validateStarDistribution, type Doc, type StarDistributionResult } from "./dom";
 import type { AdapterContext, AdapterOutput, PageAdapter } from "./types";
 
 /**
@@ -83,15 +83,25 @@ function brandFrom(doc: Doc, rows: Map<string, string>): string | null {
   return clean(m ? m[1] : byline, 120);
 }
 
-function distribution(doc: Doc): Record<number, number> | null {
-  const out: Record<number, number> = {};
-  doc.querySelectorAll("#histogramTable tr, #histogramTable li, .a-histogram-row, [data-hook='rating-histogram'] li").forEach((row) => {
-    const t = clean(row.textContent, 200) ?? "";
-    const label = row.getAttribute("aria-label") ?? "";
-    const m = `${label} ${t}`.match(/([1-5])\s*star[^\d]*?(\d{1,3})\s*%/i);
-    if (m) out[Number(m[1])] = Number(m[2]);
+/**
+ * Star histogram rows. Each row is read on its own (star level from its label or link, percentage
+ * from its own text, aria-label or meter) and the whole histogram is validated — an inconsistent
+ * one (e.g. every level showing the same %) is rejected, never shown as observed data.
+ */
+function distribution(doc: Doc): StarDistributionResult {
+  const rows: Array<{ star: number; pct: number }> = [];
+  const seen = new Set<unknown>();
+  doc.querySelectorAll("#histogramTable > tbody > tr, #histogramTable > tr, #histogramTable > li, #histogramTable tr.a-histogram-row, .a-histogram-row, [data-hook='rating-histogram'] li").forEach((row) => {
+    if (seen.has(row)) return;
+    seen.add(row);
+    const linkEl = row.querySelector("a[aria-label], a[href*='filterByStar']");
+    const label = [row.getAttribute("aria-label"), linkEl?.getAttribute("aria-label")].filter(Boolean).join(" ");
+    const href = linkEl?.getAttribute("href") ?? row.getAttribute("href") ?? "";
+    const meter = row.querySelector("[role='progressbar'][aria-valuenow], .a-meter[aria-valuenow]")?.getAttribute("aria-valuenow") ?? null;
+    const r = starRow(clean(row.textContent, 200) ?? "", label, href, meter);
+    if (r) rows.push(r);
   });
-  return Object.keys(out).length ? out : null;
+  return validateStarDistribution(rows);
 }
 
 export const amazonAdapter: PageAdapter = {
@@ -163,7 +173,8 @@ export const amazonAdapter: PageAdapter = {
     const gtin = o.set("product.gtin", gtinRaw?.match(/\b\d{8,14}\b/)?.[0] ?? null, "observed");
 
     // reviews: summary always (it's on the product page); excerpts only if the user opted in
-    const dist = distribution(doc);
+    const hist = distribution(doc);
+    const dist = hist.distribution;
     const excerpts: string[] = [];
     if (ctx.includeReviewExcerpts) {
       doc.querySelectorAll('[data-hook="review-body"], .review-text-content').forEach((el) => {
@@ -193,7 +204,7 @@ export const amazonAdapter: PageAdapter = {
       variation,
     };
 
-    const unavailable = ["product.sellerRating", ...(previousPrice === null ? ["product.previousPrice"] : []), ...(ctx.includeReviewExcerpts ? [] : ["reviews.excerpts"])];
+    const unavailable = ["product.sellerRating", ...(previousPrice === null ? ["product.previousPrice"] : []), ...(ctx.includeReviewExcerpts ? [] : ["reviews.excerpts"]), ...(dist === null ? ["reviews.distribution"] : [])];
     return {
       pageType: "product",
       pageTitle: clean(doc.title, 300),
@@ -202,6 +213,7 @@ export const amazonAdapter: PageAdapter = {
       supplier,
       fieldOrigins: o.origins,
       unavailable,
+      notes: hist.rejected ? `Rating distribution not captured: the page's star histogram looked unreliable (${hist.rejected}).` : null,
     };
   },
 };

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { DECISION_LABELS, DECISION_TONE, decisionFromAnyVerdict } from "@/lib/analyst/decision";
 
 const TONES = {
   good: "border-good/35 bg-good/10 text-good",
@@ -14,7 +15,8 @@ const VERDICT_TONE: Record<string, ChipTone> = {
   STRONG_SELL: "good",
   SELL: "good",
   WATCH: "info",
-  RESEARCH_MORE: "muted",
+  RESEARCH_MORE: "warn",
+  RESEARCH_REQUIRED: "warn",
   AVOID: "bad",
   STRONG_AVOID: "bad",
   INVESTIGATE: "info",
@@ -53,4 +55,21 @@ export function Chip({ tone = "muted", children, className, ...rest }: { tone?: 
       {children}
     </span>
   );
+}
+
+/**
+ * A product verdict shown in Arbitra's one decision vocabulary — SELL / WATCH / AVOID / RESEARCH
+ * REQUIRED — whichever engine produced it (analyst, agents, score classification). Words that aren't
+ * product decisions (agent HOLD / MIXED, audit PASS) are shown as they are.
+ */
+export function DecisionChip({ verdict, size = "sm", className, ...rest }: { verdict: string | null | undefined; size?: "sm" | "md" | "lg"; className?: string } & React.ComponentProps<"span">) {
+  const d = decisionFromAnyVerdict(verdict);
+  if (!d) return <VerdictChip verdict={verdict} size={size} className={className} {...rest} />;
+  return <VerdictChip verdict={DECISION_LABELS[d]} tone={DECISION_TONE[d]} size={size} className={className} title={verdict && verdict.replace(/_/g, " ") !== DECISION_LABELS[d] ? `Engine verdict: ${verdict.replace(/_/g, " ")}` : undefined} {...rest} />;
+}
+
+/** The decision word for any verdict text (plain string, for headings and streams). */
+export function decisionWord(verdict: string | null | undefined): string {
+  const d = decisionFromAnyVerdict(verdict);
+  return d ? DECISION_LABELS[d] : (verdict ?? "").replace(/_/g, " ");
 }

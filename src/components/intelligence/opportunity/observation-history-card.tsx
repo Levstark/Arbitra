@@ -3,13 +3,24 @@ import { formatMoney } from "@/lib/domain/format";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SignalList } from "@/components/intelligence/signals/signal-list";
-import { ClassificationBadge } from "./opportunity-card";
+import { DECISION_LABELS, DECISION_TONE, decisionFromClassification } from "@/lib/analyst/decision";
+import { VerdictChip } from "@/components/system/verdict";
 
 const dash = <span className="text-muted-foreground">—</span>;
 
 /** Arbitra's own observations of this product over time, plus the signals detected between them. */
 export function ObservationHistoryCard({ observations, signals, currency }: { observations: ProductObservation[]; signals: Signal[]; currency: string }) {
-  const rows = [...observations].reverse().slice(0, 12);
+  // One row per minute (several stored steps of one analysis — capture, import, refresh — land together).
+  const seen = new Set<string>();
+  const rows = [...observations]
+    .reverse()
+    .filter((o) => {
+      const k = o.observedAt.slice(0, 16);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .slice(0, 12);
   return (
     <Card id="observations">
       <CardHeader>
@@ -27,7 +38,7 @@ export function ObservationHistoryCard({ observations, signals, currency }: { ob
                 <TableRow>
                   <TableHead>Observed</TableHead>
                   <TableHead className="text-right">Opportunity</TableHead>
-                  <TableHead>Classification</TableHead>
+                  <TableHead title="Score-based call at the time, before evidence-strength checks">Score call</TableHead>
                   <TableHead className="text-right">Supplier</TableHead>
                   <TableHead className="text-right">Market median</TableHead>
                   <TableHead className="text-right">Margin</TableHead>
@@ -44,11 +55,14 @@ export function ObservationHistoryCard({ observations, signals, currency }: { ob
                     </TableCell>
                     <TableCell className="text-right tabular">{o.opportunityScore ?? dash}</TableCell>
                     <TableCell>
-                      <ClassificationBadge code={o.classification} className="text-[10px]" />
+                      {(() => {
+                        const dec = decisionFromClassification(o.classification);
+                        return <VerdictChip verdict={DECISION_LABELS[dec]} tone={DECISION_TONE[dec]} />;
+                      })()}
                     </TableCell>
                     <TableCell className="text-right tabular">{o.supplierPrice === null ? dash : formatMoney(o.supplierPrice, currency)}</TableCell>
                     <TableCell className="text-right tabular">{o.marketMedianPrice === null ? dash : formatMoney(o.marketMedianPrice, currency)}</TableCell>
-                    <TableCell className="text-right tabular">{o.marginPct === null ? dash : `${o.marginPct.toFixed(1)}%`}</TableCell>
+                    <TableCell className="text-right tabular">{o.marginPct === null ? dash : `${Math.round(o.marginPct)}%`}</TableCell>
                     <TableCell className="text-right tabular">{o.uniqueSellers ?? dash}</TableCell>
                     <TableCell className="text-right tabular">{o.matchConfidence === null ? dash : `${o.matchConfidence}%`}</TableCell>
                   </TableRow>

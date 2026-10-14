@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import Link from "next/link";
 import { Crosshair, Table2 } from "lucide-react";
 import type { RadarPoint } from "@/lib/services/command/command-center-service";
-import { VerdictChip, verdictTone } from "@/components/system/verdict";
+import { DecisionChip, verdictTone } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
 /**
@@ -86,7 +86,7 @@ export function OpportunityRadar({ points }: { points: RadarPoint[] }) {
                   <td className="px-2 py-1.5 text-right tabular">{p.opportunity}</td>
                   <td className="px-2 py-1.5 text-right tabular">{p.confidence}</td>
                   <td className="px-2 py-1.5">
-                    <VerdictChip verdict={p.verdict} />
+                    <DecisionChip verdict={p.verdict} />
                   </td>
                 </tr>
               ))}
@@ -171,7 +171,7 @@ export function OpportunityRadar({ points }: { points: RadarPoint[] }) {
                 <Link href={`/products/${sel.productId}`} className="line-clamp-2 text-sm font-medium hover:underline">
                   {sel.title}
                 </Link>
-                <VerdictChip verdict={sel.verdict} />
+                <DecisionChip verdict={sel.verdict} />
                 <dl className="grid grid-cols-2 gap-x-2 gap-y-1 tabular">
                   <dt className="text-muted-foreground">Opportunity</dt>
                   <dd className="text-right font-medium">{sel.opportunity}/100</dd>

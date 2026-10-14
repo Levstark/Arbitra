@@ -91,7 +91,7 @@ export function DemandPanel({ result }: { result: AnalysisResult }) {
             <p className="mt-1">The connected data sources don&apos;t provide sold history for these listings, so no sales figures are shown (never zero-filled).</p>
             <p className="mt-1">
               Active competitor analysis is still available below. To add demand data: re-scan this product over several days (we record eBay&apos;s sold counters
-              ourselves), import your own sold data as CSV in Settings, or connect the eBay Marketplace Insights API if eBay has approved your app.
+              ourselves), import eBay Product Research or your Seller Hub sales in the Data Inbox, or connect the eBay Marketplace Insights API if eBay has approved your app.
             </p>
           </div>
         )}

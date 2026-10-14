@@ -3,7 +3,7 @@
 import { ArrowRight, CheckCircle2, CircleDashed, Cpu, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { AGENT_LABELS, type AgentRole, type AgentStance } from "@/lib/agents/types";
 import { StatusDot } from "@/components/system/status";
-import { VerdictChip } from "@/components/system/verdict";
+import { DecisionChip, VerdictChip, decisionWord } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
 /**
@@ -46,12 +46,12 @@ function Node({ a }: { a: PipelineAgent }) {
     >
       <Icon className={cn("size-3.5 shrink-0", a.state === "completed" && "text-good", a.state === "failed" && "text-bad", a.state === "running" && "animate-spin text-core motion-reduce:animate-none", a.state === "queued" && "text-subtle")} aria-hidden />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-[10.5px] font-semibold tracking-[0.08em]">{AGENT_LABELS[a.role]}</span>
-        <span className="block truncate text-[10.5px] text-muted-foreground">
-          {a.state === "queued" ? "selected · waiting" : a.state === "running" ? "running" : a.state === "failed" ? (a.error ?? "failed") : typeof a.durationMs === "number" ? `${a.durationMs} ms` : "done"}
+        <span className="block font-mono text-[10.5px] leading-tight font-semibold tracking-[0.06em] break-words" title={AGENT_LABELS[a.role]}>{AGENT_LABELS[a.role]}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-muted-foreground">
+          <span className="truncate">{a.state === "queued" ? "selected · waiting" : a.state === "running" ? "running" : a.state === "failed" ? (a.error ?? "failed") : typeof a.durationMs === "number" ? `${a.durationMs} ms` : "done"}</span>
+          {a.state === "completed" && a.verdict ? <VerdictChip verdict={decisionWord(a.verdict)} tone={a.stance ? STANCE_TONE[a.stance] : undefined} className="max-w-full truncate" /> : null}
         </span>
       </span>
-      {a.state === "completed" && a.verdict ? <VerdictChip verdict={a.verdict} tone={a.stance ? STANCE_TONE[a.stance] : undefined} className="max-w-[7.5rem] shrink-0 truncate" /> : null}
       <span className="sr-only">{a.state}</span>
     </li>
   );
@@ -107,7 +107,7 @@ export function AgentPipeline({ phase, agents, coreVerdict, coreLabel, className
       <Connector active={phase === "done"} />
       <div className={cn("flex shrink-0 flex-col justify-center rounded-lg border px-3 py-2.5 lg:w-36", phase === "done" ? "border-core/50 bg-surface-2/70" : "border-dashed border-border")} data-testid="pipeline-verdict">
         <span className="label-caps text-[9.5px]">Final verdict</span>
-        <span className="mt-1">{phase === "done" ? coreLabel || coreVerdict ? <VerdictChip verdict={coreVerdict ?? coreLabel} size="md" /> : <span className="text-xs text-muted-foreground">conclusion (no buying verdict)</span> : <span className="text-xs text-subtle">pending</span>}</span>
+        <span className="mt-1">{phase === "done" ? coreLabel || coreVerdict ? <DecisionChip verdict={coreVerdict ?? coreLabel} size="md" /> : <span className="text-xs text-muted-foreground">conclusion (no buying verdict)</span> : <span className="text-xs text-subtle">pending</span>}</span>
       </div>
     </div>
   );

@@ -38,7 +38,10 @@ export function ImportedEvidenceCard({ evidence, applied, note, now = new Date()
   const rv = evidence.reviews ?? null;
   const lst = evidence.listings ?? null;
   const ind = evidence.indicators ?? [];
-  const ago = (iso: string) => `${Math.round(ageDays(iso, now))} days ago`;
+  const ago = (iso: string) => {
+    const d = Math.round(ageDays(iso, now));
+    return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+  };
   return (
     <Card data-testid="imported-evidence">
       <CardHeader>

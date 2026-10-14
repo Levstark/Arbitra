@@ -1,3 +1,4 @@
+import type { StrengthAssessment } from "./decision";
 import type { DossierEvidenceIds, ProductDossier } from "./dossier";
 import type { AnalystConfidence, AnalystVerdict, Contradiction, CrossFinding, Statement, VerdictResult } from "./types";
 import { VERDICT_LABELS } from "./types";
@@ -25,7 +26,7 @@ const ORDER: AnalystVerdict[] = ["STRONG_AVOID", "AVOID", "RESEARCH_MORE", "WATC
 const rank = (v: AnalystVerdict) => ORDER.indexOf(v);
 const capAt = (v: AnalystVerdict, cap: AnalystVerdict) => (rank(v) > rank(cap) && rank(v) >= rank("WATCH") ? cap : v);
 
-export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: AnalystConfidence, cross: CrossFinding[], contradictions: Contradiction[], independentSources: number): VerdictResult {
+export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: AnalystConfidence, cross: CrossFinding[], contradictions: Contradiction[], independentSources: number, strength?: StrengthAssessment): VerdictResult {
   const R = VERDICT_RULES;
   const reasons: Statement[] = [];
   const blockers: Statement[] = [];
@@ -58,7 +59,7 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
       v = "STRONG_SELL";
       reasons.push({ text: `Opportunity ${opp}/100 with ${conf.level.replace(/_/g, " ")} analyst confidence, sold-data demand and ${independentSources} independent sources — and no contradictions.`, evidenceIds: [e.opportunity, e.salesAvailability], tone: "positive" });
     } else {
-      if (opp === null || opp < R.strongSellOpportunity) strongBlockers.push({ text: `Opportunity ${opp ?? "unscored"}${opp !== null ? "/100" : ""} is below ${R.strongSellOpportunity} for STRONG SELL.`, evidenceIds: [e.opportunity] });
+      if (opp === null || opp < R.strongSellOpportunity) strongBlockers.push({ text: `Opportunity ${opp ?? "unscored"}${opp !== null ? "/100" : ""} is below ${R.strongSellOpportunity} for SELL · STRONG EVIDENCE.`, evidenceIds: [e.opportunity] });
       if (conf.score < R.strongSellConfidence) strongBlockers.push({ text: `Analyst confidence ${conf.score}/100 is below ${R.strongSellConfidence}.`, evidenceIds: [] });
       if (!soldDemand) strongBlockers.push({ text: "Demand isn't backed by sold data (own sales, eBay Product Research or reported sold history).", evidenceIds: [e.salesAvailability] });
       if (independentSources < 2) strongBlockers.push({ text: `Only ${independentSources} independent source${independentSources === 1 ? "" : "s"}.`, evidenceIds: [] });
@@ -86,6 +87,27 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
     v = "WATCH";
     blockers.push({ text: `Your latest supplier capture shows the item OUT OF STOCK (${d.evidence.supplier.supplier}).`, evidenceIds: e.supplierStock ? [e.supplierStock] : [], tone: "warning" });
   }
+  // evidence strength: STRONG SELL needs product-level evidence; SELL needs at least moderate
+  // evidence and a complete profit picture; missing inputs mean research, not a verdict
+  if (strength) {
+    if ((v === "STRONG_SELL" || v === "SELL") && strength.strength !== "STRONG") {
+      v = "SELL";
+      strongBlockers.unshift({ text: `Evidence strength is ${strength.strength.toLowerCase().replace(/_/g, " ")} — ${strength.reasons[0] ?? "not product-level"}`, evidenceIds: [e.salesAvailability], tone: "warning" });
+    }
+    if (strength.strength === "RESEARCH_REQUIRED" && rank(v) >= rank("WATCH")) {
+      v = "RESEARCH_MORE";
+      blockers.push({ text: `Research required: ${strength.gaps.filter((g) => g.blocking).map((g) => g.label.toLowerCase()).join(", ")} ${strength.gaps.filter((g) => g.blocking).length === 1 ? "is" : "are"} missing.`, evidenceIds: [e.salesAvailability], tone: "warning" });
+    } else if (strength.strength === "WEAK" && rank(v) >= rank("SELL")) {
+      v = "WATCH";
+      blockers.push({ text: `Evidence is weak — ${strength.reasons.slice(0, 2).join(" ")}`, evidenceIds: [e.salesAvailability], tone: "warning" });
+    }
+    const postage = strength.gaps.find((g) => g.key === "postage");
+    if (postage && rank(v) >= rank("SELL")) {
+      v = "WATCH";
+      blockers.push({ text: "Your postage cost per order isn't set, so the profit shown excludes it — set it in Settings and this can be re-checked for SELL.", evidenceIds: e.netProfit ? [e.netProfit] : [], tone: "warning" });
+      upgradeIf.push("Your postage cost per order (Settings → Fees), so profit includes what you pay to post it.");
+    }
+  }
   if (d.isDemo && rank(v) > rank("WATCH")) {
     v = capAt(v, "WATCH");
     blockers.push({ text: "This product is analysed with DEMO data — it can't be a real SELL recommendation.", evidenceIds: [e.opportunity], tone: "warning" });
@@ -104,7 +126,7 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
     if (conf.score < R.sellConfidence) upgradeIf.push("More independent sources and fresher observations to raise analyst confidence.");
     if (cls === "INVESTIGATE" || cls === "INSUFFICIENT_DATA") (d.classification?.checks ?? []).slice(0, 3).forEach((c) => upgradeIf.push(c));
   }
-  if (rank(v) >= rank("WATCH")) {
+  if (rank(v) >= rank("RESEARCH_MORE")) {
     downgradeIf.push("Your own Seller Hub data showing weak sales or conversion for it.");
     downgradeIf.push("A supplier price rise or stock-out in a new capture.");
     downgradeIf.push("New competitors or a price war in the next observation.");

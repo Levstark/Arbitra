@@ -5,6 +5,7 @@ import type { ResearchSettings } from "@/lib/domain/settings";
 import { SOLD_HISTORY_SOURCES, type DataSource } from "@/lib/domain/types";
 import { classifyOpportunity, type Classification } from "./classification";
 import {
+  capConfidence,
   clamp,
   computeConfidence,
   confidenceLevelForScore,
@@ -14,6 +15,8 @@ import {
   logScale,
   providerReliability,
   round1,
+  SCOPE_CAP_LOW,
+  SCOPE_CAP_MEDIUM,
   type Confidence,
   type ExplainedScore,
   type Reason,
@@ -480,7 +483,7 @@ function competitionWithEvidence(baseIn: ExplainedScore, result: AnalysisResult,
     direction: "lower-better",
     summary: `${r.sellerCount} sellers for “${r.query}” (eBay Product Research, user supplied)${stale ? " — stale capture" : ""}`,
     reasons,
-    confidence: computeConfidence({ freshnessHours: ageDays(r.observedAt, now) * 24, supportingPoints: parts.length, pointsForFullSupport: 3, providerReliability: providerReliability(src) * (stale ? 0.7 : 1) }),
+    confidence: capConfidence(computeConfidence({ freshnessHours: ageDays(r.observedAt, now) * 24, supportingPoints: parts.length, pointsForFullSupport: 3, providerReliability: providerReliability(src) * (stale ? 0.7 : 1) }), SCOPE_CAP_MEDIUM, "Capped at MEDIUM: seller count is for a search, not this exact item"),
   };
 }
 
@@ -499,7 +502,7 @@ function profitFromEvidence(result: AnalysisResult, ev: ImportedEvidence, settin
     salePriceSource === "analysis" ? result.profit.targetSalePrice.value : salePriceSource === "research" && res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : salePriceSource === "listings" && lst ? lst.medianTotalPrice : null;
   if (supplierPrice === null || salePrice === null || supplierShipping === null) return null;
   if (!needSupplier && result.profit.targetSalePrice.value !== null) return null; // the analysis already has both and nothing newer was captured
-  const p = calculateProfit({ supplierPrice, supplierShipping, salePrice, postageCharged: 0, otherCosts: settings.fees.otherCostsPerOrder, fees: settings.fees });
+  const p = calculateProfit({ supplierPrice, supplierShipping, salePrice, postageCharged: 0, shippingCost: settings.fees.postageCostPerOrder ?? 0, otherCosts: settings.fees.otherCostsPerOrder, fees: settings.fees });
   const cur = result.product.currency ?? settings.currency;
   const reasons: Reason[] = [];
   if (needSupplier && sup) reasons.push({ label: "Supplier cost (captured)", detail: `${money(supplierPrice, cur)}${sup.postage ? ` + ${money(sup.postage, cur)} postage` : ""} from ${sup.supplier}, ${sup.observedAt.slice(0, 10)}`, impact: "neutral", source: "supplier_observation" });
@@ -532,7 +535,7 @@ function profitabilityWithEvidence(base: ExplainedScore, result: AnalysisResult,
       direction: "higher-better",
       summary: `Estimated ${money(computed.profit.profit, cur)} net profit per sale (${computed.profit.marginPct.toFixed(1)}% margin, ${computed.profit.roiPct.toFixed(0)}% ROI) from imported prices`,
       reasons,
-      confidence: computeConfidence({ freshnessHours: oldest === null ? null : oldest * 24, supportingPoints: 2, pointsForFullSupport: 3, providerReliability: rel }),
+      confidence: capConfidence(computeConfidence({ freshnessHours: oldest === null ? null : oldest * 24, supportingPoints: 2, pointsForFullSupport: 3, providerReliability: rel }), SCOPE_CAP_MEDIUM, "Capped at MEDIUM: an estimate from imported prices and your fee settings"),
     },
     evidenceProfit: computed.profit,
   };
@@ -753,6 +756,19 @@ export function computeOpportunityIntelligence(input: OpportunityInput): Opportu
       overall.reasons.push("Historical sales data unavailable");
     }
   }
+  // Evidence scope: query-level research or no listing matched to this exact item can't be
+  // HIGH / VERY HIGH confidence, whatever the freshness; estimates can't be better than LOW.
+  const scoped =
+    evidence === "estimated"
+      ? capConfidence(overall, SCOPE_CAP_LOW, "Capped at LOW: demand is an estimate, not reported sales")
+      : evidence === "research"
+        ? capConfidence(overall, SCOPE_CAP_MEDIUM, "Capped at MEDIUM: demand is query-level Product Research (may include similar items)")
+        : evidence !== "own_sales" && comps.length === 0
+          ? capConfidence(overall, SCOPE_CAP_MEDIUM, "Capped at MEDIUM: no marketplace listing matched to this exact item")
+          : overall;
+  overall.score = scoped.score;
+  overall.level = scoped.level;
+  overall.reasons = scoped.reasons;
   const dataConfidence: ExplainedScore = {
     key: "dataConfidence",
     label: "Data confidence",

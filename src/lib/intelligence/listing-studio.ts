@@ -207,9 +207,14 @@ function caseToken(t: string, first: boolean): string {
   return titleWord(t);
 }
 
-/** Brand/model text as supplied, but never all-caps shouting. */
+/**
+ * Brand/model text as supplied, but never all-caps shouting. A single-word brand keeps the maker's
+ * own styling (PETLIBRO, LEGO, COSORI) — that's its name, not shouting.
+ */
 function deShout(text: string): string {
-  return clean(text)
+  const c = clean(text);
+  if (!/\s/.test(c) && c.replace(/[^a-z]/gi, "").length <= 12) return c;
+  return c
     .split(" ")
     .map((w) => {
       const letters = w.replace(/[^a-z]/gi, "");
@@ -490,8 +495,29 @@ function detectAttributes(facts: ProductFacts): Attribute[] {
 }
 
 /** Splits the supplier title into reusable chunks: single words, counts ("3 Speeds") and measurements ("12.5 Inch"). */
+/** Words that only make sense with the word before them ("Dishwasher Safe", "Leak Proof", "BPA Free"). */
+const COMPOUND_TAIL = /^(safe|proof|free|resistant|friendly|compatible|washable|rated|powered|operated|activated|repellent|absorbent)$/i;
+/** Words that only make sense with the word after them ("Stainless Steel", "Ultra Quiet", "Non Slip"). */
+const COMPOUND_HEAD = /^(stainless|ultra|super|extra|non|anti|multi|quick|fast|heavy|high|low|double|triple|self|auto|semi|wide|extra-large|solid)$/i;
+
 function chunkTitle(title: string): string[][] {
-  const toks = displayTokens(title);
+  // A short comma-separated segment of the supplier title ("Dishwasher Safe", "Ultra Quiet Pump")
+  // is one phrase: never split it so a title can keep "Safe" but lose "Dishwasher".
+  const segments = clean(title).split(/\s*[,;|]\s*|\s+[-–—]\s+/).filter(Boolean);
+  if (segments.length > 1) {
+    const out: string[][] = [];
+    segments.forEach((seg, idx) => {
+      const toks = displayTokens(seg);
+      if (idx > 0 && toks.length >= 2 && toks.length <= 3 && !toks.some(isNumberToken)) out.push(toks);
+      else out.push(...chunkTokens(toks));
+    });
+    return out;
+  }
+  return chunkTokens(displayTokens(title));
+}
+
+function chunkTokens(toksIn: string[]): string[][] {
+  const toks = toksIn;
   const chunks: string[][] = [];
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
@@ -521,6 +547,9 @@ function chunkTitle(title: string): string[][] {
       // a bare number on its own carries no meaning in a title → skipped
     } else if (isUnit(t) && lower !== "x") {
       // stray unit word without a number → skipped
+    } else if (next && !isNumberToken(next) && (COMPOUND_TAIL.test(next) || COMPOUND_HEAD.test(t))) {
+      chunks.push([t, next]);
+      i += 1;
     } else {
       chunks.push([t]);
     }

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import type { Currency } from "@/lib/domain/types";
-import { AUTOPSY_STATUS_LABELS, productAutopsy, type AutopsySeasonalContext, type AutopsyTrend, type ListingPerformance } from "@/lib/intelligence/autopsy";
+import { AUTOPSY_STATUS_LABELS, productAutopsy, type AutopsyResearch, type AutopsySeasonalContext, type AutopsyTrend, type ListingPerformance } from "@/lib/intelligence/autopsy";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +26,7 @@ const STATUS_RAIL = { LIKELY: "before:bg-bad", POSSIBLE: "before:bg-warn", NOT_I
 const STATUS_TEXT = { LIKELY: "text-bad", POSSIBLE: "text-warn", NOT_INDICATED: "text-good", UNKNOWN: "text-muted-foreground" } as const;
 
 /** Product Autopsy, computed in the browser from the stored analysis plus optional figures the user supplies. */
-export function AutopsyPanel({ analysis, seasonal, trend, currency }: { analysis: AnalysisResult; seasonal: AutopsySeasonalContext | null; trend: AutopsyTrend | null; currency: Currency }) {
+export function AutopsyPanel({ analysis, research = null, seasonal, trend, currency }: { analysis: AnalysisResult; research?: AutopsyResearch | null; seasonal: AutopsySeasonalContext | null; trend: AutopsyTrend | null; currency: Currency }) {
   const [perf, setPerf] = useState<Record<string, string>>({});
   const [title, setTitle] = useState("");
   const performance = useMemo<ListingPerformance | null>(() => {
@@ -38,7 +38,7 @@ export function AutopsyPanel({ analysis, seasonal, trend, currency }: { analysis
     if (title.trim()) out.title = title.trim();
     return Object.keys(out).length ? out : null;
   }, [perf, title]);
-  const result = useMemo(() => productAutopsy({ analysis, performance, trend, seasonal, settings: { currency } }), [analysis, performance, trend, seasonal, currency]);
+  const result = useMemo(() => productAutopsy({ analysis, research, performance, trend, seasonal, settings: { currency } }), [analysis, research, performance, trend, seasonal, currency]);
 
   const counts = { LIKELY: 0, POSSIBLE: 0, NOT_INDICATED: 0, UNKNOWN: 0 } as Record<keyof typeof STATUS_VARIANT, number>;
   for (const d of result.diagnoses) counts[d.status] += 1;

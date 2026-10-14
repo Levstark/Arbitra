@@ -42,6 +42,8 @@ export interface ProfitIntelligenceInitial {
   salePrice: number | null;
   shippingCost?: number | null;
   otherCosts?: number | null;
+  /** Where the sale price came from (e.g. "Average sold price for a search (ESTIMATE)"). */
+  salePriceNote?: string;
 }
 
 /**
@@ -55,7 +57,7 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
     supplierShipping: (initial.supplierShipping ?? 0).toFixed(2),
     salePrice: initial.salePrice?.toFixed(2) ?? "",
     postageCharged: "0.00",
-    shippingCost: (initial.shippingCost ?? 0).toFixed(2),
+    shippingCost: initial.shippingCost === null || initial.shippingCost === undefined ? "" : initial.shippingCost.toFixed(2),
     packagingCost: "0.00",
     otherCosts: (initial.otherCosts ?? fees.otherCostsPerOrder ?? 0).toFixed(2),
     adRatePct: String(fees.promotedListingPct ?? 0),
@@ -133,9 +135,9 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
             <fieldset className="space-y-2">
               <legend className="label-caps mb-2">Selling</legend>
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                {field("salePrice", "Sale price", { id: "pc-salePrice" })}
+                {field("salePrice", "Sale price", { id: "pc-salePrice", hint: initial.salePriceNote })}
                 {field("postageCharged", "Postage charged to buyer", { hint: "0 = free postage" })}
-                {field("shippingCost", "Your postage cost", { hint: "Usually 0 when dropshipping" })}
+                {field("shippingCost", "Your postage cost", { hint: f.shippingCost.trim() === "" ? "Not set — profit excludes it (set it once in Settings)" : "What you pay to post one order" })}
                 {field("supplierChangePct", "Supplier price change %", { step: "1", hint: "What-if, e.g. 10 for +10%" })}
               </div>
             </fieldset>

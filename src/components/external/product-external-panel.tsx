@@ -113,10 +113,12 @@ export function ProductExternalPanel({ productId, isDemo, query, hasBarcode, ite
           ))}
         </div>
 
-        <div className="rounded-md border border-border/70 px-3 py-3">
-          <h3 className="label-caps mb-2">Supplier company check</h3>
-          <CompanyCheck configured={status("companies_house")?.status !== "NOT_CONFIGURED"} productId={isDemo ? null : productId} compact />
-        </div>
+        {status("companies_house")?.status !== "NOT_CONFIGURED" ? (
+          <div className="rounded-md border border-border/70 px-3 py-3">
+            <h3 className="label-caps mb-2">Supplier company check</h3>
+            <CompanyCheck configured productId={isDemo ? null : productId} compact />
+          </div>
+        ) : null}
       </div>
     </Panel>
   );
@@ -137,6 +139,13 @@ function ProviderBlock({ id, items, connector, now, hasBarcode, isDemo }: { id: 
           : id === "companies_house"
             ? "No supplier company linked yet — use the company check below."
             : "Not collected for this product yet — press Refresh external.";
+  if (!items.length && connector?.status === "NOT_CONFIGURED")
+    return (
+      <section className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md border border-dashed border-border/70 px-3 py-2 text-xs" aria-label={`${meta.label} observations`} data-testid={`external-block-${id}`}>
+        <h3 className="font-semibold">{meta.label}</h3>
+        <span className="text-muted-foreground">Not configured (optional) — set {connector.settings.join(", ")} on the server to collect it.</span>
+      </section>
+    );
   return (
     <section className="min-w-0 rounded-md border border-border/70 px-3 py-2.5" aria-label={`${meta.label} observations`} data-testid={`external-block-${id}`}>
       <header className="mb-1.5 flex flex-wrap items-center gap-2">

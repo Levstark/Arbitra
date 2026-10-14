@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/system/panel";
 import { ErrorState } from "@/components/system/states";
-import { VerdictChip } from "@/components/system/verdict";
+import { DecisionChip, VerdictChip } from "@/components/system/verdict";
 import { relativeAge } from "@/components/system/status";
 import { RunView } from "./run-view";
 import { AgentPipeline, type PipelineAgent, type RunPhase } from "./pipeline";
@@ -236,7 +236,7 @@ export function AgentsWorkspace({ runs, initialRun, contextProduct, examples, in
                 <Link href={`/agents?run=${r.id}`} className="min-w-0 flex-1">
                   <span className="line-clamp-2 font-medium">{r.objective}</span>
                   <span className="mt-1 flex flex-wrap items-center gap-1 text-muted-foreground">
-                    <VerdictChip verdict={r.verdictLabel ?? r.status} />
+                    <DecisionChip verdict={r.verdictLabel ?? r.status} />
                     {r.auditStatus ? <VerdictChip verdict={r.auditStatus} /> : null}
                     <span suppressHydrationWarning>
                       {r.agentsInvoked} agents · {relativeAge(r.createdAt, new Date())}

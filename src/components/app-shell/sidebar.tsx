@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { NAV_GROUPS, isActive, type NavItem } from "./nav-items";
@@ -26,6 +27,11 @@ export function Logo({ compact = false, mobile = false }: { compact?: boolean; m
 
 export function NavLinks({ unreadAlerts = 0, onNavigate }: { unreadAlerts?: number; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+  // keep the current page visible in a long, scrolling sidebar (e.g. Data Inbox on a 900px screen)
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [pathname]);
   const item = (n: NavItem) => {
     const on = isActive(pathname, n.href);
     return (
@@ -51,7 +57,7 @@ export function NavLinks({ unreadAlerts = 0, onNavigate }: { unreadAlerts?: numb
     );
   };
   return (
-    <nav className="flex flex-col gap-4" aria-label="Main">
+    <nav ref={navRef} className="flex flex-col gap-4" aria-label="Main">
       {NAV_GROUPS.map((g) => (
         <div key={g.id} className="flex flex-col gap-0.5">
           <div className="mb-1 flex items-center gap-2 px-2.5">
@@ -75,14 +81,14 @@ export function Sidebar({ unreadAlerts, mode = "unavailable" }: { unreadAlerts: 
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 [scrollbar-width:thin]">
         <NavLinks unreadAlerts={unreadAlerts} />
       </div>
-      <div className="shrink-0 space-y-2 border-t border-sidebar-border px-5 py-3">
+      <div className="shrink-0 border-t border-sidebar-border px-5 py-2.5" title="Research aid only. Sources and estimates are labelled; sales and profit are never guaranteed.">
         <div className="flex items-center justify-between gap-2 font-mono text-[9px] tracking-[0.14em] uppercase">
           <span className="text-subtle">Data source</span>
           <span className={cn("flex items-center gap-1.5", mode === "demo" ? "text-warn" : mode === "live" ? "text-good" : "text-bad")}>
             <span className="size-1.5 rounded-full bg-current" aria-hidden />{state}
           </span>
         </div>
-        <p className="text-[10px] leading-relaxed text-subtle">Research aid only. Sources and estimates are labelled; sales and profit are never guaranteed.</p>
+        <p className="mt-1 text-[10px] leading-snug text-subtle">Research aid — never a guarantee.</p>
       </div>
     </aside>
   );

@@ -267,6 +267,22 @@ describe("Product autopsy", () => {
     expect(deepClean(r)).toBe(true);
   });
 
+  it("uses imported Product Research for demand and competition — query-level, so it can suggest but never prove a cause", async () => {
+    const a = await liveLikeAnalysisWithoutSales("B0DEMO0002", NOW);
+    const noListings = { ...a, listings: [] };
+    const weak = productAutopsy({ analysis: noListings, research: { query: "portable desk fan", sold30: 1, sellThroughPct: 12, sellerCount: 40, observedAt: NOW.toISOString() }, now: NOW });
+    const demand = weak.diagnoses.find((d) => d.category === "LOW_DEMAND")!;
+    expect(demand.status).toBe("POSSIBLE"); // never LIKELY from a search-level figure
+    expect(demand.evidence.join(" ")).toMatch(/eBay Product Research for “portable desk fan”.*may include similar items/);
+    const comp = weak.diagnoses.find((d) => d.category === "COMPETITION_PROBLEM")!;
+    expect(comp.status).toBe("POSSIBLE");
+    expect(comp.summary).toMatch(/40 sellers/);
+    const healthy = productAutopsy({ analysis: noListings, research: { query: "portable desk fan", sold30: 60, sellThroughPct: 55, sellerCount: 8, observedAt: NOW.toISOString() }, now: NOW });
+    expect(healthy.diagnoses.find((d) => d.category === "LOW_DEMAND")!.status).toBe("NOT_INDICATED");
+    expect(healthy.diagnoses.find((d) => d.category === "COMPETITION_PROBLEM")!.status).toBe("NOT_INDICATED");
+    expect(deepClean(healthy)).toBe(true);
+  });
+
   it("an overpriced listing points to pricing; many views but no sales and few photos point to the listing", async () => {
     const a = await demoAnalysis("B0DEMO0002", DEFAULT_SETTINGS, NOW);
     const priced = productAutopsy({ analysis: a, performance: { price: (a.competition.medianPrice ?? 20) * 1.6 }, now: NOW });

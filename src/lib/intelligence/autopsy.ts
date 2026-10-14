@@ -96,8 +96,18 @@ export interface AutopsySeasonalContext {
   daysRemaining: number;
 }
 
+/** eBay Product Research the user imported for this product (query-level — may include similar items). */
+export interface AutopsyResearch {
+  query: string;
+  sold30: number | null;
+  sellThroughPct: number | null;
+  sellerCount: number | null;
+  observedAt: string;
+}
+
 export interface AutopsyInput {
   analysis?: AnalysisResult | null;
+  research?: AutopsyResearch | null;
   performance?: ListingPerformance | null;
   trend?: AutopsyTrend | null;
   /** `undefined` = not checked; `null` = checked and no seasonal event matched (evergreen). */
@@ -159,6 +169,7 @@ interface CleanPerformance {
 
 interface Ctx {
   a: AnalysisResult | null;
+  research: AutopsyResearch | null;
   p: CleanPerformance;
   hasPerf: boolean;
   trend: AutopsyTrend | null;
@@ -228,6 +239,7 @@ function buildCtx(input: AutopsyInput): Ctx {
   const salesSource = a?.sales.source ?? "unavailable";
   return {
     a,
+    research: input.research ?? null,
     p,
     hasPerf,
     trend: cleanTrend(input.trend),
@@ -297,6 +309,28 @@ function lowDemand(c: Ctx): Built {
     };
   }
   const a = c.a;
+  const r = c.research;
+  if (c.sales30 === null && r && r.sold30 !== null) {
+    // imported eBay Product Research: real sold data, but for a SEARCH — it can suggest, never prove, low demand
+    let points = 0;
+    ev.push(`eBay Product Research for “${r.query}”: ≈ ${Math.round(r.sold30)} sold per 30 days${r.sellThroughPct !== null ? `, ${Math.round(r.sellThroughPct)}% sell-through` : ""} (imported ${r.observedAt.slice(0, 10)}; a search, which may include similar items).`);
+    if (r.sold30 <= c.s.lowDemandMaxSales30) {
+      points += 2;
+      ev.push(`At or below your low-demand threshold of ${pl(c.s.lowDemandMaxSales30, "sale")} in 30 days.`);
+    } else if (r.sold30 < c.s.minSales) {
+      points += 1;
+      ev.push(`Below your minimum of ${pl(c.s.minSales, "sale")} in 30 days.`);
+    } else ev.push(`Meets your minimum of ${pl(c.s.minSales, "sale")} in 30 days for the search.`);
+    if (r.sellThroughPct !== null && r.sellThroughPct < 25) {
+      points += 1;
+      ev.push(`Low sell-through (${Math.round(r.sellThroughPct)}%) — most listings for the search didn't sell.`);
+    }
+    let status = statusFromPoints(points, "NOT_INDICATED");
+    if (status === "LIKELY") status = "POSSIBLE"; // query-level data can't establish a cause on its own
+    check.push(status === "NOT_INDICATED" ? "Demand for the search looks adequate — focus on the listing, price and competition categories." : "Confirm with eBay sold listings for this exact item before relisting; look for a variant with more sales.");
+    const summary = status === "NOT_INDICATED" ? "Imported Product Research doesn't point to low demand for the search." : "Imported Product Research shows weak sales for the search — demand may be part of the picture.";
+    return { points, d: diag(cat, status, summary, ev, check, { level: "MEDIUM", score: 55, reasons: ["Query-level eBay Product Research (may include similar items)"] }) };
+  }
   if (c.sales30 === null) {
     ev.push(`${HISTORICAL_SALES_UNAVAILABLE} — demand can't be confirmed either way, so low demand is not assumed.`);
     if (c.p.views !== null && c.p.daysListed !== null && c.p.daysListed > 0) {
@@ -569,7 +603,22 @@ function competitionProblem(c: Ctx): Built {
   if (!c.a) return { points: 0, d: diag(cat, "UNKNOWN", "Competition is UNKNOWN — no analysis available.", ["No analysis available for this product."], ["Analyse the product to collect competitor listings."], insufficient("No analysis")) };
   const a = c.a;
   if (!a.listings.length) {
-    return { points: 0, d: diag(cat, "UNKNOWN", "Competition is UNKNOWN — no eBay listings were returned.", ["No eBay listings were returned for this product's searches."], ["Refresh the analysis, or check the product title/GTIN used for the search."], insufficient("No listings returned")) };
+    const r = c.research;
+    if (r && r.sellerCount !== null) {
+      const crowded = r.sellerCount > c.s.maxCompetitors;
+      return {
+        points: crowded ? 1 : 0,
+        d: diag(
+          cat,
+          crowded ? "POSSIBLE" : "NOT_INDICATED",
+          crowded ? `Imported Product Research shows ${r.sellerCount} sellers for the search — more than your maximum of ${c.s.maxCompetitors}.` : `Imported Product Research shows ${r.sellerCount} sellers for the search — within your maximum of ${c.s.maxCompetitors}.`,
+          [`${pl(r.sellerCount, "seller")} for “${r.query}” (eBay Product Research, imported ${r.observedAt.slice(0, 10)}; a search, which may include similar items).`, "No individual competitor listings are available (the official eBay API isn't connected), so prices and dominance can't be checked."],
+          crowded ? ["Look for a variant, bundle or size with fewer sellers.", "Check the cheapest sellers' prices against your break-even."] : ["Search eBay for this exact item to check competitor prices against your break-even."],
+          { level: "MEDIUM", score: 50, reasons: ["Query-level seller count"] },
+        ),
+      };
+    }
+    return { points: 0, d: diag(cat, "UNKNOWN", "Competition is UNKNOWN — no eBay listings were returned.", ["No eBay listings were returned for this product's searches (the official eBay API isn't connected)."], ["Import eBay Product Research for this product's search to see the seller count."], insufficient("No listings returned")) };
   }
   const comp = a.competition;
   const n = c.competitors.length;
@@ -780,9 +829,9 @@ function insufficientData(c: Ctx, others: Built[]): Built {
     ev.push("No analysis available for this product.");
     check.push("Analyse the product (or refresh its analysis).");
   }
-  if (c.sales30 === null) {
+  if (c.sales30 === null && !(c.research && c.research.sold30 !== null)) {
     ev.push(`${HISTORICAL_SALES_UNAVAILABLE}.`);
-    check.push("Check eBay's sold listings manually, or import sold data by CSV.");
+    check.push("Check eBay's sold listings manually, or import eBay Product Research / your Seller Hub sales in the Data Inbox.");
   }
   if (!c.hasPerf) {
     ev.push("No listing performance supplied (views, watchers, sales).");
@@ -851,7 +900,8 @@ export function productAutopsy(input: AutopsyInput): AutopsyResult {
   }
 
   let salesDataNote: string | null = null;
-  if (!c.a || c.sales30 === null) salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — demand is UNKNOWN, not low.`;
+  if ((!c.a || c.sales30 === null) && c.research && c.research.sold30 !== null) salesDataNote = `Demand comes from eBay Product Research for “${c.research.query}” — a search, which may include similar items.`;
+  else if (!c.a || c.sales30 === null) salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — demand is UNKNOWN, not low.`;
   else if (!SOLD_HISTORY_SOURCES.includes(c.a.sales.source) && c.a.sales.source !== "demo") {
     salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — 30-day sales are ${c.a.sales.source === "observed" ? "observed" : "estimated"}, not reported sold history.`;
   }

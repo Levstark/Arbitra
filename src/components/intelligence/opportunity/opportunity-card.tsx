@@ -25,18 +25,21 @@ export function ClassificationBadge({ code, className }: { code: string | null |
  * SELL / INVESTIGATE vs AVOID / HIGH RISK classification and the six dimension scores.
  * Details stay collapsed so the product page doesn't get cluttered.
  */
-export function OpportunityIntelligenceCard({ intel, productId, compact = false }: { intel: OpportunityIntelligence; productId?: string; compact?: boolean }) {
+export function OpportunityIntelligenceCard({ intel, productId, compact = false, scoresOnly = false }: { intel: OpportunityIntelligence; productId?: string; compact?: boolean; scoresOnly?: boolean }) {
   const c = intel.classification;
   const s = intel.scores;
+  // On the product page the decision (SELL / WATCH / AVOID / RESEARCH REQUIRED) is shown once, at the
+  // top; this card then only explains the scores behind it, so the two can never disagree.
+  const headline = scoresOnly ? intel.headline.replace(new RegExp(`\\.?\\s*${c.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.?$`), ".") : intel.headline;
   return (
-    <Card id="intelligence">
+    <Card id="intelligence" className="scroll-mt-28">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          Commerce intelligence
-          <ClassificationBadge code={c.code} />
+          {scoresOnly ? "Scores — why each one" : "Commerce intelligence"}
+          {scoresOnly ? null : <ClassificationBadge code={c.code} />}
           <ConfidenceBadge confidence={intel.confidence} />
         </CardTitle>
-        <CardDescription>{intel.headline}</CardDescription>
+        <CardDescription>{headline}</CardDescription>
         <EvidenceBadges badges={intel.evidenceBadges} className="pt-1" />
         {intel.importedEvidence.note ? <p className="text-xs text-muted-foreground">{intel.importedEvidence.note}</p> : null}
       </CardHeader>
@@ -44,7 +47,7 @@ export function OpportunityIntelligenceCard({ intel, productId, compact = false 
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <ScoreRing score={intel.opportunity.score} size={compact ? 92 : 108} />
           <div className="min-w-0 flex-1 space-y-2">
-            <p className="text-sm">{c.summary}</p>
+            <p className="text-sm">{scoresOnly ? `Opportunity ${intel.opportunity.score === null ? "not scored" : `${intel.opportunity.score}/100`} — a weighted blend of the scores below. It is one input: the decision above also weighs evidence strength and missing facts.` : c.summary}</p>
             {intel.historicalSalesUnavailable ? (
               <div className="flex items-start gap-2 rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-xs text-warn">
                 <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
@@ -135,6 +138,7 @@ export function OpportunityIntelligenceCard({ intel, productId, compact = false 
         {productId ? (
           <div className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-xs">
             <Link className="font-medium text-primary hover:underline" href={`/studio/listing?product=${productId}`}>Listing Studio</Link>
+            <Link className="font-medium text-primary hover:underline" href={`/studio/bulk?product=${productId}`}>Bulk Listing Studio</Link>
             <Link className="font-medium text-primary hover:underline" href={`/studio/creative?product=${productId}`}>Creative Studio</Link>
             <Link className="font-medium text-primary hover:underline" href={`/autopsy?product=${productId}`}>Product Autopsy</Link>
             <Link className="font-medium text-primary hover:underline" href={`/calculator?product=${productId}`}>Profit Intelligence</Link>

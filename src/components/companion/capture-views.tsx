@@ -83,10 +83,28 @@ const DETAIL_FIELDS: Record<string, string[]> = {
 };
 const EXTRA: Record<string, string> = { "product.availabilityText": "Availability (as shown)", "product.deliveryDaysMax": "Delivery days (max)", "product.gtin": "GTIN / EAN", "product.sku": "SKU", "product.salesIndicator": "Visible indicator (not sales data)", "listing.sellerFeedbackPct": "Seller feedback %", "listing.sellerFeedbackScore": "Seller feedback score", "listing.soldIndicator": "Sold indicator (as shown)", "listing.soldCount": "Sold count (parsed)" };
 
-function show(v: unknown): string {
+const MONEY_FIELDS = new Set(["product.price", "product.previousPrice", "product.shippingCost", "listing.price", "listing.postage", "supplier.price", "supplier.postage"]);
+const COUNT_FIELDS = new Set(["product.reviewCount", "reviews.reviewCount", "listing.sellerFeedbackScore", "listing.soldCount"]);
+const STOCK_WORDS: Record<string, string> = { in_stock: "In stock", low_stock: "Low stock", out_of_stock: "Out of stock", unknown: "Unknown" };
+const SYMBOL: Record<string, string> = { GBP: "£", EUR: "€", USD: "$" };
+
+/** A captured value in readable form: £ amounts, words for stock, thousands separators, 5★ first. */
+function show(v: unknown, path = "", currency: string | null = null): string {
   if (v === null || v === undefined || v === "") return "";
   if (Array.isArray(v)) return v.length ? (typeof v[0] === "object" ? `${v.length} values` : v.join(", ")) : "";
-  if (typeof v === "object") return Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}★ ${String(x)}%`).join(" · ");
+  if (typeof v === "object")
+    return Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== null && x !== undefined)
+      .sort((a, b) => Number(b[0]) - Number(a[0]))
+      .map(([k, x]) => `${k}★ ${String(x)}%`)
+      .join(" · ");
+  if (typeof v === "number" && MONEY_FIELDS.has(path)) {
+    const sym = currency ? (SYMBOL[currency] ?? `${currency} `) : "";
+    return `${sym}${v.toFixed(2)}${v === 0 && /shipping|postage/i.test(path) ? " (free)" : ""}`;
+  }
+  if (typeof v === "number" && COUNT_FIELDS.has(path)) return v.toLocaleString("en-GB");
+  if (path.endsWith("deliveryDaysMax") && typeof v === "number") return v > 60 ? "not reliable (the date shown had already passed)" : `${v} day${v === 1 ? "" : "s"}`;
+  if (path.endsWith(".availability") && typeof v === "string") return STOCK_WORDS[v] ?? v.replace(/_/g, " ");
   return String(v);
 }
 
@@ -116,7 +134,7 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
             </thead>
             <tbody>
               {DETAIL_FIELDS[s].map((path) => {
-                const v = show((capture.payload[s] as Record<string, unknown> | null)?.[path.split(".")[1]]);
+                const v = show((capture.payload[s] as Record<string, unknown> | null)?.[path.split(".")[1]], path, (capture.payload.product as { currency?: string | null } | null)?.currency ?? (capture.payload.listing as { currency?: string | null } | null)?.currency ?? null);
                 return (
                   <tr key={path} className="border-t">
                     <td className={`${td} text-muted-foreground`}>{EXTRA[path] ?? FIELD_LABELS[path] ?? path}</td>

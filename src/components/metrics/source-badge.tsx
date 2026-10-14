@@ -48,7 +48,7 @@ export function SourceBadge({ source, confidence, note, className }: { source: D
       <TooltipTrigger asChild>
         <span
           className={cn(
-            "inline-flex shrink-0 cursor-help items-center gap-1 rounded border px-1.5 py-px text-[10px] font-medium tracking-wide whitespace-nowrap uppercase",
+            "inline-flex max-w-full min-w-0 cursor-help items-center gap-1 truncate rounded border px-1.5 py-px text-[10px] font-medium tracking-wide whitespace-nowrap uppercase",
             TONE[s] ?? TONE.unavailable,
             className,
           )}

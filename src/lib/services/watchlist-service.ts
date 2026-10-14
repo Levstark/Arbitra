@@ -4,6 +4,13 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
 import { AppError } from "@/lib/api/errors";
+import type { ProductDossier } from "@/lib/analyst/dossier";
+import { buildCase } from "@/lib/analyst/case";
+import { decisionFromVerdict, DECISION_LABELS } from "@/lib/analyst/decision";
+import { EvidencePool } from "@/lib/analyst/provenance";
+import { researchSold30 } from "@/lib/intelligence/evidence";
+import { buildDossiers } from "./analyst/dossier-service";
+import { loadUserSettings } from "./intelligence/observation-service";
 
 /** Watchlist: saved products with "then → now" comparisons. */
 
@@ -32,6 +39,38 @@ export function metricsFrom(result: AnalysisResult | null | undefined, at?: Date
   };
 }
 
+/**
+ * Watch metrics from the canonical analyst case — the same numbers and decision the product page
+ * shows (imported research, supplier captures and analysis combined; nothing estimated).
+ */
+export function metricsFromDossier(d: ProductDossier, decisionLabel: string, at?: string | null): WatchMetrics {
+  const r = d.evidence?.research ?? null;
+  const sold30 = d.salesEvidence === "research" && r ? researchSold30(r) : d.salesEvidence === "own_sales" ? (d.evidence?.ownSales?.units30 ?? null) : null;
+  return {
+    supplierPrice: d.profit.supplierPrice,
+    medianPrice: d.market.medianPrice,
+    competitors: d.market.uniqueSellers ?? r?.sellerCount ?? null,
+    sales30: sold30 === null ? null : Math.round(sold30),
+    opportunity: d.opportunity.score,
+    margin: d.profit.marginPct === null ? null : Math.round(d.profit.marginPct * 10) / 10,
+    verdict: decisionLabel,
+    at: at ?? d.analysedAt,
+  };
+}
+
+async function caseMetrics(db: Db, userId: string, productIds: string[]): Promise<Map<string, WatchMetrics>> {
+  const out = new Map<string, WatchMetrics>();
+  if (!productIds.length) return out;
+  const now = new Date();
+  const [bundle, settings] = await Promise.all([buildDossiers(db, userId, { productIds, limit: 50, now }), loadUserSettings(db, userId)]);
+  const pool = new EvidencePool(now);
+  for (const d of bundle.dossiers) {
+    const c = buildCase(d, pool, { now, minMarginPct: settings.minMarginPct });
+    out.set(d.productId, metricsFromDossier(d, DECISION_LABELS[decisionFromVerdict(c.verdict.code)]));
+  }
+  return out;
+}
+
 export type WatchStatus = "IMPROVING" | "DECLINING" | "UNCHANGED" | "NEW";
 
 export function watchStatus(baseline: WatchMetrics, current: WatchMetrics): WatchStatus {
@@ -55,7 +94,8 @@ export async function addToWatchlist(userId: string, productId: string, note?: s
     .where(eq(schema.productAnalysis.productId, productId))
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1);
-  const baseline = metricsFrom(latest?.result as AnalysisResult | undefined, latest?.calculatedAt);
+  const fromCase = (await caseMetrics(db, userId, [productId]).catch(() => new Map<string, WatchMetrics>())).get(productId);
+  const baseline = fromCase ? { ...fromCase, at: latest?.calculatedAt ? latest.calculatedAt.toISOString() : fromCase.at } : metricsFrom(latest?.result as AnalysisResult | undefined, latest?.calculatedAt);
   const [row] = await db
     .insert(schema.watchlists)
     .values({ userId, productId, note: note ?? null, baseline })
@@ -103,9 +143,11 @@ export async function listWatchlist(userId: string) {
   const latestByProduct = new Map<string, { result: AnalysisResult; calculatedAt: Date }>();
   for (const a of analyses) if (!latestByProduct.has(a.productId)) latestByProduct.set(a.productId, { result: a.result as AnalysisResult, calculatedAt: a.calculatedAt });
   const alerts = await db.select().from(schema.alerts).where(and(eq(schema.alerts.userId, userId), inArray(schema.alerts.productId, ids)));
+  const byCase = await caseMetrics(db, userId, ids).catch(() => new Map<string, WatchMetrics>());
   return rows.map((r) => {
     const latest = latestByProduct.get(r.product.id);
-    const current = metricsFrom(latest?.result, latest?.calculatedAt);
+    const caseCurrent = byCase.get(r.product.id);
+    const current = caseCurrent ? { ...caseCurrent, at: latest?.calculatedAt ? latest.calculatedAt.toISOString() : caseCurrent.at } : metricsFrom(latest?.result, latest?.calculatedAt);
     const baseline = r.baseline as WatchMetrics;
     return {
       id: r.id,

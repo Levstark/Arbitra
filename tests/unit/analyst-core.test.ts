@@ -159,11 +159,34 @@ describe("cross-analysis + contradictions", () => {
 });
 
 describe("verdicts — never from one metric", () => {
-  it("STRONG SELL needs sold-data demand, high confidence, 2+ independent sources and no contradictions", () => {
-    const c = caseOf(dossier({ ownListing: null }));
-    expect(c.verdict.code).toBe("STRONG_SELL");
+  it("STRONG SELL needs product-level sold-data demand, high confidence, 2+ independent sources and no contradictions", () => {
+    // query-level eBay Product Research is MODERATE evidence: SELL at most, with the reason shown
+    const research = caseOf(dossier({ ownListing: null }));
+    expect(research.strength.strength).toBe("MODERATE");
+    expect(research.verdict.code).toBe("SELL");
+    expect(research.verdict.blockers.some((b) => /Evidence strength is moderate/.test(b.text))).toBe(true);
+    expect(research.confidence.score).toBeLessThanOrEqual(69);
+    // your own verified sales of this item are product-level evidence
+    const own = caseOf(dossier({ ownListing: null, salesEvidence: "own_sales", evidence: { ...dossier().evidence!, ownSales: { units30: 24, unitsTotal: 70, revenueTotal: 1900, avgPrice: 27.5, firstSaleAt: iso(80), lastSaleAt: iso(1), currency: "GBP" } } }));
+    expect(own.strength.strength).toBe("STRONG");
+    expect(own.verdict.code).toBe("STRONG_SELL");
     const noSold = caseOf(dossier({ salesEvidence: "estimated" }));
     expect(noSold.verdict.code).not.toBe("STRONG_SELL");
+  });
+  it("missing inputs mean RESEARCH MORE, an unset postage cost holds SELL at WATCH, stale evidence weakens it", () => {
+    const noSupplier = caseOf(dossier({ profit: { ...dossier().profit, supplierPrice: null, netProfit: null, marginPct: null } }));
+    expect(noSupplier.strength.strength).toBe("RESEARCH_REQUIRED");
+    expect(noSupplier.verdict.code).toBe("RESEARCH_MORE");
+    const postage = caseOf(dossier({ profit: { ...dossier().profit, ownPostage: null } }));
+    expect(postage.strength.gaps.map((g) => g.key)).toContain("postage");
+    expect(postage.verdict.code).toBe("WATCH");
+    expect(postage.verdict.blockers.some((b) => /postage cost/.test(b.text))).toBe(true);
+    const set = caseOf(dossier({ profit: { ...dossier().profit, ownPostage: 3.2 } }));
+    expect(set.verdict.code).toBe("SELL");
+    const stale = caseOf(dossier({ evidence: { ...dossier().evidence!, research: { ...dossier().evidence!.research!, observedAt: iso(45) } } }));
+    expect(stale.strength.strength).toBe("WEAK");
+    expect(stale.strength.gaps.map((g) => g.key)).toContain("stale_demand");
+    expect(stale.verdict.code).toBe("RESEARCH_MORE"); // refresh the research before deciding
   });
   it("contradictions cap SELL at WATCH (no blind averaging)", () => {
     const d = dossier({ evidence: { ...dossier().evidence!, trend: { id: "t", keyword: "k", geo: null, direction: "rising", changePct: 30, latestValue: 80, dateTo: iso(2), observedAt: iso(2) } }, ownListing: { title: "t", price: 1, impressions: 1, pageViews: 300, clickThroughPct: 1, salesConversionPct: 0.3, watchers: 0, quantitySold: 1, observedAt: iso(2) } });
@@ -244,7 +267,7 @@ describe("grounded composition", () => {
     for (const s of [...a.why, ...a.risks, ...a.opportunity, ...a.next, ...(a.verdict?.reasons ?? [])]) for (const id of s.evidenceIds) expect(ids.has(id)).toBe(true);
     const inferredOnly = a.why.find((s) => s.evidenceIds.length && s.evidenceIds.every((id) => a.evidence.find((e) => e.id === id)!.provenance === "INFERRED"));
     if (inferredOnly) expect(inferredOnly.inferred).toBe(true);
-    expect(a.verdict?.code).toBe("STRONG_SELL");
+    expect(a.verdict?.code).toBe("SELL");
     expect(a.format).toBe("structured");
     const text = [a.headline, ...a.why.map((s) => s.text)].join(" ");
     expect(ungroundedNumbers(text, [...a.evidence.map((e) => `${e.display} ${e.note ?? ""} ${e.field}`), a.headline, ...a.why.map((s) => s.text)])).toEqual([]);

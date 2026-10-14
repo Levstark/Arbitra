@@ -258,12 +258,14 @@ export const ANALYST_VERDICTS = ["STRONG_SELL", "SELL", "WATCH", "RESEARCH_MORE"
 export type AnalystVerdict = (typeof ANALYST_VERDICTS)[number];
 
 export const VERDICT_LABELS: Record<AnalystVerdict, string> = {
-  STRONG_SELL: "STRONG SELL",
+  // Arbitra shows ONE decision vocabulary everywhere — SELL / WATCH / AVOID / RESEARCH REQUIRED.
+  // The strong variants keep their nuance as a qualifier, never as a fifth decision.
+  STRONG_SELL: "SELL · STRONG EVIDENCE",
   SELL: "SELL",
   WATCH: "WATCH",
-  RESEARCH_MORE: "RESEARCH MORE",
+  RESEARCH_MORE: "RESEARCH REQUIRED",
   AVOID: "AVOID",
-  STRONG_AVOID: "STRONG AVOID",
+  STRONG_AVOID: "AVOID · SERIOUS CONCERNS",
 };
 
 export const VERDICT_TONE: Record<AnalystVerdict, "good" | "info" | "warn" | "bad" | "muted"> = {

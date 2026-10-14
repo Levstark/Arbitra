@@ -1,6 +1,7 @@
 import { requireUser } from "@/lib/auth/session";
 import { getUserContext, providersFor } from "@/lib/services/settings-service";
 import { getHistory } from "@/lib/services/reports-service";
+import { getProductDecisions } from "@/lib/services/analyst/product-case-service";
 import { DEMO_CATALOG } from "@/lib/providers/demo/catalog";
 import { PageHeader } from "@/components/common/page-header";
 import { AnalyseForm } from "@/components/product/analyse-form";
@@ -33,7 +34,9 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
     // banner in the layout explains
   }
   const demoProducts = mode === "demo" ? DEMO_CATALOG.filter((a) => DEMO_NAMES[a.asin]).map((a) => ({ asin: a.asin, name: DEMO_NAMES[a.asin] })) : [];
-  const recent = (await getHistory(user.id)).flatMap((g) => g.items).slice(0, 8);
+  const seen = new Set<string>();
+  const recent = (await getHistory(user.id)).flatMap((g) => g.items).filter((a) => (seen.has(a.productId) ? false : (seen.add(a.productId), true))).slice(0, 8);
+  const decisions = Object.fromEntries(await getProductDecisions(user.id, recent.map((a) => a.productId)).catch(() => new Map()));
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader
@@ -43,8 +46,8 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
       />
       <AnalyseForm demoProducts={demoProducts} initialUrl={url} showDetails={details === "1"} />
       {recent.length ? (
-        <Panel label="Recent analyses" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
-          <AnalysisList items={recent} currency={ctx.settings.currency} />
+        <Panel label="Recent products" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
+          <AnalysisList items={recent} currency={ctx.settings.currency} decisions={decisions} perProduct />
         </Panel>
       ) : null}
     </div>

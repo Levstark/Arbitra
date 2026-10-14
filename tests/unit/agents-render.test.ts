@@ -21,7 +21,7 @@ describe("RunView", () => {
     const html = render(createElement(RunView, { run: r }));
     expect(html).not.toMatch(BAD);
     expect(html).toContain('data-testid="core-verdict"');
-    expect(html).toContain("STRONG SELL");
+    expect(html).toContain(">SELL<"); // one decision vocabulary (query-level research → SELL, moderate evidence)
     expect((html.match(/data-testid="agent-card"/g) ?? []).length).toBe(r.results.length);
     for (const s of r.skipped) expect(html).not.toContain(`data-testid="agent-card" data-role="${s.role}"`);
     expect(html).toContain("NOT INVOKED");
@@ -38,7 +38,7 @@ describe("RunView", () => {
     const r = await run("Should I sell the quiet pet fountain?", [low], broken);
     const html = render(createElement(RunView, { run: r }));
     expect(html).not.toMatch(BAD);
-    expect(html).toContain("RESEARCH MORE");
+    expect(html).toContain("RESEARCH REQUIRED");
     expect(html).toContain('data-testid="disagreements"');
     expect(html).toContain('data-status="BLOCK"');
     expect(html).toContain("DEMAND_EVIDENCE_INCOMPLETE");

@@ -50,7 +50,7 @@ export async function addDrafts(userId: string, input: unknown, dbIn?: Db) {
       supplierPrice: null, supplierShipping: null, stock: null, currency: settings.currency, market: null, imageUrl: null, isDemo: false };
   });
   return db.transaction(async (tx) => {
-    const rows = await tx.insert(schema.listingDrafts).values(sources.map((source) => ({ userId, source, edit: createDraft(source) }))).returning();
+    const rows = await tx.insert(schema.listingDrafts).values(sources.map((source) => ({ userId, source, edit: createDraft(source, { postageCostPerOrder: settings.fees.postageCostPerOrder, otherCostsPerOrder: settings.fees.otherCostsPerOrder }) }))).returning();
     await tx.insert(schema.listingDraftRevisions).values(rows.map((r) => ({ draftId: r.id, userId, revision: r.revision, edit: r.edit, status: r.status })));
     return rows.map(view);
   });

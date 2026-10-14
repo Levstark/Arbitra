@@ -41,7 +41,11 @@ export function factualDraftDescription(source: DraftSource): string {
 export function sourceGaps(source: DraftSource): string[] {
   return [...(source.provenance === "unavailable" || !source.facts.title.trim() ? ["Product title and details"] : []), ...(source.supplierPrice === null ? ["Source price"] : [])];
 }
-export function createDraft(source: DraftSource): DraftEdit {
+/**
+ * A new draft. Cost assumptions come only from the user's own saved settings (postage per order,
+ * other costs per order); anything not set stays empty so profit remains UNAVAILABLE until confirmed.
+ */
+export function createDraft(source: DraftSource, defaults: { postageCostPerOrder?: number | null; otherCostsPerOrder?: number | null } = {}): DraftEdit {
   const known = source.provenance !== "unavailable";
   const generated = known ? generateListing(source.facts, source.market) : null;
   return {
@@ -50,7 +54,7 @@ export function createDraft(source: DraftSource): DraftEdit {
     itemSpecifics: Object.fromEntries((generated?.itemSpecifics ?? []).flatMap((s) => s.value === null ? [] : [[s.name, s.value]])),
     category: source.facts.category ?? "", condition: "", salePrice: source.suggestedPrice ?? generated?.pricing.recommendedPrice ?? null,
     supplierPrice: source.supplierPrice, supplierShipping: source.supplierShipping,
-    shippingCost: null, postageCharged: null, otherCosts: null,
+    shippingCost: defaults.postageCostPerOrder ?? null, postageCharged: null, otherCosts: defaults.otherCostsPerOrder ?? null,
     imageRights: "unconfirmed", imageUrls: [],
   };
 }

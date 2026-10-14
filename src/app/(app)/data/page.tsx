@@ -97,7 +97,7 @@ export default async function DataInboxPage({ searchParams }: { searchParams: Pr
       />
       <Panel label="Evidence on file" icon={Database} bodyClassName="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6" data-testid="inbox-evidence">
         <Metric label="Own store" value={ownBusiness.hasData ? (ownBusiness.stale ? "Stale" : "Verified") : null} tone={ownBusiness.hasData ? (ownBusiness.stale ? "warn" : "good") : "muted"} size="sm" hint={ownBusiness.hasData ? "Seller Hub reports" : "not imported"} />
-        <Metric label="Imports" value={imports.length} size="sm" hint={imports.length >= 100 ? "latest 100" : "files imported"} />
+        <Metric label="Imports" value={imports.length} size="sm" hint={imports.length >= 100 ? "latest 100" : "files, pastes and captures"} />
         <Metric label="Product research" value={researchRows.length} size="sm" hint="eBay research rows" />
         <Metric label="Supplier captures" value={supplierRows.length} size="sm" hint="price · stock · delivery" />
         <Metric label="Trend series" value={trendRows.length} size="sm" hint="search interest — not sales" />

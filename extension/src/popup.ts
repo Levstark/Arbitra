@@ -247,6 +247,7 @@ function renderCapture(): HTMLElement[] {
     const dist = d.reviews.distribution ? Object.entries(d.reviews.distribution).sort((a, b) => Number(b[0]) - Number(a[0])).map(([k, v]) => `${k}★ ${v}%`).join(" · ") : null;
     parts.push(el("p", { class: "note" }, `Reviews: ${d.reviews.averageRating ?? "—"}★ from ${d.reviews.reviewCount?.toLocaleString("en-GB") ?? "—"} ratings${dist ? ` (${dist})` : ""}${d.reviews.excerpts?.length ? ` · ${d.reviews.excerpts.length} excerpt(s)` : ""}`));
   }
+  if (d.notes) parts.push(el("p", { class: "note", "data-testid": "adapter-note" }, d.notes));
   if (d.product?.salesIndicator) parts.push(el("p", { class: "note" }, `Visible indicator: “${d.product.salesIndicator}” — saved as text, never treated as sales.`));
   parts.push(
     el(

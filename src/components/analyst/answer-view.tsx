@@ -5,7 +5,7 @@ import { FRESHNESS_LABELS, INTENT_LABELS, PROVENANCE_HELP, PROVENANCE_LABELS, SE
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfidenceMeter } from "@/components/system/meter";
-import { VerdictChip } from "@/components/system/verdict";
+import { DecisionChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
 /**
@@ -122,7 +122,7 @@ export function AnswerView({ answer: a, prefix = "a", onFollowUp }: { answer: An
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" className="text-[10px] uppercase">{ANALYST_MODE_LABELS[a.mode]}</Badge>
           <Badge variant="outline" className="text-[10px]">{INTENT_LABELS[a.intent]}</Badge>
-          {a.verdict ? <VerdictChip verdict={a.verdict.code} size="md" data-testid="analyst-verdict" /> : null}
+          {a.verdict ? <DecisionChip verdict={a.verdict.code} size="md" data-testid="analyst-verdict" /> : null}
           <Badge variant={LEVEL_TONE[a.confidence.level]} className="text-[10px] uppercase" data-testid="analyst-confidence">
             Confidence {a.confidence.score}/100 · {CONFIDENCE_LABELS[a.confidence.level]}
           </Badge>

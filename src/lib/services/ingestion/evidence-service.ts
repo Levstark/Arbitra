@@ -45,7 +45,8 @@ export function supplierRowToEvidence(r: SupplierRow): SupplierEvidence {
     postage: r.postage,
     currency: r.currency,
     stockStatus: r.stockStatus as SupplierEvidence["stockStatus"],
-    deliveryDaysMax: r.deliveryDaysMax,
+    // captures saved before the stale-date fix could hold ~360 days for a date that had already passed
+    deliveryDaysMax: r.deliveryDaysMax !== null && r.deliveryDaysMax <= 60 ? r.deliveryDaysMax : null,
     productUrl: r.productUrl,
     observedAt: r.observedAt.toISOString(),
     confidence: r.confidence,

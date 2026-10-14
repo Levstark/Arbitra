@@ -210,6 +210,17 @@ export function computeConfidence(i: ConfidenceInput): Confidence {
   return { level: confidenceLevelForScore(score), score, reasons };
 }
 
+/** Highest confidence score for evidence that is query-level, an estimate or a user assumption (MEDIUM). */
+export const SCOPE_CAP_MEDIUM = 69;
+/** Highest confidence score for estimates / weak evidence (LOW). */
+export const SCOPE_CAP_LOW = 49;
+
+/** Cap a confidence at `cap` (keeps INSUFFICIENT_DATA as is) and say why. */
+export function capConfidence(c: Confidence, cap: number, reason: string): Confidence {
+  if (c.level === "INSUFFICIENT_DATA" || c.score <= cap) return c;
+  return { level: confidenceLevelForScore(cap), score: cap, reasons: [...c.reasons, reason] };
+}
+
 export function insufficient(reason: string): Confidence {
   return { level: "INSUFFICIENT_DATA", score: 0, reasons: [reason] };
 }

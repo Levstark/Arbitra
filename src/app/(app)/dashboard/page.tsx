@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth/session";
 import { getCommandCenter } from "@/lib/services/command/command-center-service";
 import { getDashboard } from "@/lib/services/reports-service";
 import { getUserContext } from "@/lib/services/settings-service";
+import { getProductDecisions } from "@/lib/services/analyst/product-case-service";
 import { ProductCard } from "@/components/product/product-card";
 import { EmptyState } from "@/components/common/empty-state";
 import { VerdictChip } from "@/components/system/verdict";
@@ -26,6 +27,7 @@ export default async function CommandCenterPage() {
   const now = new Date();
   const [cc, dash, ctx] = await Promise.all([getCommandCenter(user.id, { now }), getDashboard(user.id), getUserContext(user.id)]);
   const latest = cc.freshness.map((f) => f.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
+  const decisions = await getProductDecisions(user.id, dash.recent.map((a) => a.productId), now).catch(() => new Map());
 
   return (
     <div className="space-y-4 md:space-y-5" data-testid="command-center">
@@ -117,7 +119,7 @@ export default async function CommandCenterPage() {
           {dash.recent.length ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {dash.recent.map((a) => (
-                <ProductCard key={a.analysisId} item={a} currency={ctx.settings.currency} />
+                <ProductCard key={a.analysisId} item={a} currency={ctx.settings.currency} decision={decisions.get(a.productId)} />
               ))}
             </div>
           ) : (

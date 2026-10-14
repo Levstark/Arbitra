@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Cpu, Info } from "lucide-react";
 import type { CommandCenter } from "@/lib/services/command/command-center-service";
 import { PROVENANCE_LABELS, type ProvenanceClass } from "@/lib/analyst/types";
+import { decisionWord } from "@/components/system/verdict";
 import { Panel } from "@/components/system/panel";
 import { freshnessBand, relativeAge } from "@/components/system/status";
 
@@ -64,12 +65,14 @@ export function IntelligenceCore({ cc, now }: { cc: CommandCenter; now: Date }) 
     );
     return <Arc key={key} radius={144} value={Math.max(0.2, share - (provenance.length > 1 ? 0.6 : 0))} offset={start} colour={colour} width={6} />;
   });
-  const dominant = Object.entries(cc.verdictCounts).sort((a, b) => b[1] - a[1])[0];
-  const state = dominant?.[1] ? `${dominant[1]} × ${dominant[0].replaceAll("_", " ")}` : "AWAITING EVIDENCE";
+  // one decision vocabulary: SELL / WATCH / AVOID / RESEARCH REQUIRED
+  const decisions = { SELL: cc.verdictCounts.STRONG_SELL + cc.verdictCounts.SELL, WATCH: cc.verdictCounts.WATCH, AVOID: cc.verdictCounts.AVOID + cc.verdictCounts.STRONG_AVOID, "RESEARCH REQUIRED": cc.verdictCounts.RESEARCH_MORE };
+  const dominant = Object.entries(decisions).sort((a, b) => b[1] - a[1])[0];
+  const state = dominant?.[1] ? `${dominant[1]} × ${dominant[0]}` : "AWAITING EVIDENCE";
   const label = `Intelligence state: ${cc.portfolio.products} products; opportunity ${r.opportunity ?? "unavailable"}; confidence ${cc.confidence.average ?? "unavailable"}; ${r.fresh} of ${cc.freshness.length} sources fresh. Rings show stored research, not live activity.`;
 
   return (
-    <Panel label="ARBITRA CORE" title="Intelligence state" icon={Cpu} tone="core" meta={<span>{r.evidenced} evidenced</span>} bodyClassName="p-3 sm:p-4" data-testid="intelligence-core">
+    <Panel label="ARBITRA CORE" title="Intelligence state" icon={Cpu} tone="core" meta={<span>{decisions.SELL} sell · {decisions.WATCH} watch</span>} bodyClassName="p-3 sm:p-4" data-testid="intelligence-core">
       <figure aria-label={label}>
         <svg viewBox="0 0 380 380" className="mx-auto block aspect-square w-full max-w-[390px]" role="img" aria-label={label} data-testid="core-rings">
           <circle cx="190" cy="190" r="173" fill="color-mix(in srgb, var(--core) 2%, var(--surface-1))" stroke="color-mix(in srgb, var(--core) 8%, transparent)" strokeWidth="9" />
@@ -95,15 +98,15 @@ export function IntelligenceCore({ cc, now }: { cc: CommandCenter; now: Date }) 
         <Reading label="Evidence" value={cc.evidence.independentShare === null ? null : `${cc.evidence.independentShare}%`} detail={`independent · ${cc.evidence.total} items${cc.evidence.counts.DEMO ? " · includes demo" : ""}`} colour="var(--prov-imported)" href="/data" />
         <Reading label="Freshness" value={r.latest ? relativeAge(r.latest, now) : null} detail={`${r.fresh}/${cc.freshness.length} sources fresh`} colour="var(--good)" href="#freshness" />
         <Reading label="Signals · 7d" value={r.signals} detail={`${cc.risk.warnings7} warning${cc.risk.warnings7 === 1 ? "" : "s"}`} colour="var(--warn)" href="/signals" />
-        <Reading label="Agents · 7d" value={cc.agents.last7} detail={latestRun ? `last: ${(latestRun.verdictLabel ?? latestRun.status).replaceAll("_", " ")}` : "no runs yet"} colour="var(--core)" href="/agents" />
+        <Reading label="Agents · 7d" value={cc.agents.last7} detail={latestRun ? `last: ${decisionWord(latestRun.verdictLabel ?? latestRun.status)}` : "no runs yet"} colour="var(--core)" href="/agents" />
         <Reading label="Risk flags" value={cc.risk.flagged.length} detail="AVOID / high risk" colour={cc.risk.flagged.length ? "var(--bad)" : "var(--subtle)"} href="#risk" />
         <Reading label="Portfolio" value={cc.portfolio.products} detail={`${cc.portfolio.demo ? `${cc.portfolio.demo} demo · ` : ""}${cc.portfolio.watched} watched`} colour="var(--subtle)" href="/history" />
       </dl>
 
       <div className="mt-2 grid grid-cols-3 gap-2 border-t border-border/70 px-2 pt-3 text-[10px] text-muted-foreground">
-        <span><b className="block font-mono text-sm text-good">{r.evidenced}</b>Evidenced</span>
-        <span><b className="block font-mono text-sm text-info">{cc.verdictCounts.WATCH}</b>Worth watching</span>
-        <span><b className="block font-mono text-sm text-foreground">{cc.verdictCounts.RESEARCH_MORE}</b>Need research</span>
+        <span><b className="block font-mono text-sm text-good">{decisions.SELL}</b>Sell</span>
+        <span><b className="block font-mono text-sm text-info">{decisions.WATCH}</b>Watch</span>
+        <span><b className="block font-mono text-sm text-warn">{decisions["RESEARCH REQUIRED"]}</b>Research required</span>
       </div>
       <details className="mt-3 border-t border-border/70 px-2 pt-3 text-[11px] text-muted-foreground">
         <summary className="cursor-pointer rounded-sm py-1 text-core"><Info className="mr-1.5 inline size-3" aria-hidden />How to read the core</summary>
