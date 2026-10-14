@@ -138,18 +138,6 @@ const MARGIN_TYPES: SignalType[] = ["MARGIN_EXPANSION", "SUPPLIER_PRICE_DROP"];
 const THREAT_TYPES: SignalType[] = ["COMPETITION_SPIKE", "MARGIN_COMPRESSION", "PRICE_ANOMALY", "MATCH_CONFIDENCE_DROP", "SEASONAL_WINDOW_CLOSING", "SELL_THROUGH_DROP", "SEARCH_INTEREST_DROP", "STOCK_OUT"];
 const BAD_CLASSIFICATIONS = new Set(["AVOID", "HIGH_RISK"]);
 
-export const CLASSIFICATION_LABELS: Record<string, string> = {
-  SELL: "SELL",
-  INVESTIGATE: "INVESTIGATE",
-  AVOID: "AVOID",
-  HIGH_RISK: "HIGH RISK",
-  INSUFFICIENT_DATA: "INSUFFICIENT DATA",
-};
-
-export function classificationLabel(code: string | null | undefined): string {
-  if (!code) return "INSUFFICIENT DATA";
-  return CLASSIFICATION_LABELS[code] ?? code.replace(/_/g, " ");
-}
 
 // ---------------------------------------------------------------------------
 // Helpers

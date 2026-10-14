@@ -54,7 +54,7 @@ export function BulkListingStudio({ initial, products, fees, initialProduct }: {
     try {
       const result = await api<{ drafts: ListingDraftRecord[] }>("/api/listing-drafts", { body: { references: refs } });
       setRows((r) => [...result.drafts, ...r]); setSelected(result.drafts.map((r) => r.id)); setFocus(result.drafts[0]?.id ?? null); setReferences(""); setChosen("");
-      toast.success(`${result.drafts.length} draft${result.drafts.length === 1 ? "" : "s"} saved`);
+      toast.success(`${result.drafts.length} draft${result.drafts.length === 1 ? "" : "s"} added to the queue`);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not add drafts"); }
     finally { setBusy(false); }
   }

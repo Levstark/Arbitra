@@ -181,7 +181,7 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
   const ids: DossierEvidenceIds = {
     opportunity: pool.add({ ...base, id: p("opportunity"), kind: "score", provenance: derived, source: arbitraEngine, field: "Opportunity score", value: d.opportunity.score, display: score(d.opportunity.score), observedAt: at, note: d.opportunity.summary || null }),
     classification: d.classification
-      ? pool.add({ ...base, id: p("classification"), kind: "classification", provenance: derived, source: "Arbitra Sell / Avoid classification", field: "Classification", value: d.classification.label, observedAt: at, note: d.classification.summary })
+      ? pool.add({ ...base, id: p("classification"), kind: "classification", provenance: derived, source: "Arbitra score check (one input to the decision)", field: "Score check", value: d.classification.label, observedAt: at, note: d.classification.summary })
       : null,
     demand: scoreRef("demand", "Demand"),
     competition: scoreRef("competition", "Competition"),

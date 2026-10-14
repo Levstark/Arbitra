@@ -1,8 +1,8 @@
 # HANDOFF — Arbitra (product research app)
 
-## CHECKPOINT — Complete Application Overhaul (IN PROGRESS), 14 October 2026
+## FINAL — Complete Application Overhaul, 14 October 2026 (tag `arbitra-stable-v1`)
 
-**Branch:** `milestone/final-product-hardening` (cut from tag `obsidian-knowledge-vault-v1` = `4343391`). `main` untouched. **Not finished — do not tag `arbitra-stable-v1` yet.** This section supersedes everything below for decision, confidence, profit and product-page behaviour. Continue this branch; do not reset or redo the audit.
+**Branch:** `milestone/final-product-hardening` (cut from tag `obsidian-knowledge-vault-v1` = `4343391`). `main` untouched. Finished and tagged `arbitra-stable-v1` after every check below passed. This section supersedes everything below for decision, confidence, profit and product-page behaviour.
 
 ### Baseline before any change (4343391)
 Typecheck, lint, build clean; vitest 766/766; ui-flow 93/93 (**needs `DATA_MODE=demo` + `ALLOW_DEMO_DATA=true`** on the server — with only `ALLOW_DEMO_DATA=true` it fails 28 steps); mobile-flow 28/28; a11y 46 audits / 0 violations; product-pipeline 40/40 (+24 axe); real-evidence-flow 65/65. A crawl of all 37 routes at 1440 and 390 (real-evidence account with URL-only, Companion-captured and manually-entered products) found no 5xx, console errors, overflow or raw errors — the problems below were found by **visual review**, not by the suites.
@@ -48,21 +48,32 @@ Typecheck, lint, build clean; vitest 766/766; ui-flow 93/93 (**needs `DATA_MODE=
 | F36 | LOW | Command Center | Radar "Demand: sold data" for search-level research; "analyst, not the score" | Demand basis in plain words (search-level / your own sales / matched / estimate); "average across products" | FIXED |
 | F37 | LOW | Security | `/api/health` returned the database driver's error message | Generic message; error name logged server-side only | FIXED |
 | F38 | LOW | Companion capture view | "not shown on the page" for values that were shown but unreliable (e.g. a stale delivery date) | "not captured" + page note explains unreadable values | FIXED |
+| F39 | MEDIUM | Coherence | Score-check labels still read like verdicts ("SELL — strong candidate", "INVESTIGATE") in evidence cards and badges | Labels are now score checks ("Scores support selling", "Scores need a closer look", "Serious concerns in the scores", "Not enough evidence to score"); evidence field "Score check (one input to the decision)"; unused legacy label helper removed | FIXED (probe) |
+| F40 | HIGH | Bulk Listing Studio | Adding a product toasted "1 draft saved", identical to a real save — a user (and the e2e) could take it as confirmation of an edit and reload before the save finished, losing the notes | Adding says "1 draft added to the queue"; saves keep "N drafts saved" | FIXED (product-pipeline ×2, real-evidence) |
 
 ### Files changed in this checkpoint (all uncommitted work is listed by `git status`)
 New: `src/lib/analyst/decision.ts`, `src/lib/analyst/brief.ts`, `src/lib/services/analyst/product-case-service.ts`, `src/components/product/decision-brief.tsx`, `src/components/product/product-image.tsx`, `tests/unit/decision-brief.test.ts`.
 Changed (main): companion `adapters/dom.ts`, `adapters/amazon.ts`, `extension/src/popup.ts` + rebuilt `extension/build/*`; `ingestion/normalize.ts`; `services/ingestion/evidence-service.ts`; `intelligence/core.ts`, `evidence.ts`, `opportunity.ts`, `classification.ts`, `autopsy.ts`, `discovery.ts`, `listing-studio.ts`; `analyst/case.ts`, `verdict.ts`, `types.ts`, `dossier.ts`; `agents/specialists.ts`, `orchestrator.ts`; `domain/settings.ts`, `analysis.ts`; `validation/schemas.ts`; `listings/drafts.ts`; services `analyst/dossier-service.ts`, `listings/draft-service.ts`, `watchlist-service.ts`, `intelligence/discovery-service.ts`; pages products/[id], dashboard, analyse, history, watchlist, competitors, autopsy, calculator, data; components system/verdict + index, command/* (core, modules, radar), agents/* (run-view, workspace, pipeline), analyst/answer-view, product/* (source card, analysis list, product card, research actions, demand panel, price history, profit calculator), intelligence/opportunity/* (card, observation history, imported evidence), intelligence/profit/profit-intelligence, intelligence/autopsy panel, external/product-external-panel, companion/capture-views, discover/stored-discovery, settings/research-settings-form, app-shell/sidebar. Tests updated: agents-core, agents-render, analyst-core, companion-adapters, ingestion, studio-intelligence; e2e `ui-flow.mjs` (verdict words), `product-pipeline.mjs` ("Competing sellers 8").
 
-### Verification status (checkpoint 3, after F26–F38)
-- Cloud copy: typecheck clean, lint clean (0 warnings), **vitest 789/789 in 48 files**, production build OK.
-- Playwright on the final build: ui-flow 93/93 (demo), mobile-flow 28/28, a11y 46 audits / 0 blocking / 0 advisory, real-evidence-flow 65/65, product-pipeline 40/40 + 24 axe, extension-load 3/3, obsidian-flow (offline mode, vault configured but unreachable) 19 checks + 15 axe audits at 390/393/430.
-- Crawl of all 37 routes at 1440 / 393 / 430 (real-evidence account): no 5xx, console errors, horizontal overflow or raw errors.
-- Supabase (`scripts/verify-database.mjs` from the Mac VM): 42 tables, 13 migrations, 622 columns, ownership probe rolled back, **0 issues**. Supabase security advisor: 9 INFO "RLS enabled, no policy" on server-only tables (deny-all to clients — intended) and 1 WARN "leaked password protection disabled" (a Supabase Auth dashboard setting; Arbitra uses its own session auth).
-- Security review: every API route is wrapped by the authenticated handler except auth, health, Companion (token-authenticated), Inngest (signed) and the eBay deletion webhook (signature-verified); JSON bodies capped at 1 MB with a content-type check; imports parsed on the device and uploaded in chunks; outbound requests only to fixed provider hosts (no user-supplied URL is fetched server-side); unknown errors return a reference id only.
+### Final verification (code at the tagged commit)
+- **Typecheck** clean (cloud + Mac VM) · **lint** clean, 0 warnings · **vitest 789/789 in 48 files** · **production build** OK.
+- **Playwright:** ui-flow 93/93 (demo server) · mobile-flow 28/28 · a11y-audit 46 page audits, 0 blocking, 0 advisory (incl. skip link first tab stop, Ctrl+K) · real-evidence-flow 65/65, no browser errors · product-pipeline 40/40 + 24 axe audits at 1440/390/393/430 (run twice, stable) · extension-load 3/3 · obsidian-flow offline mode 19 checks + 15 axe audits.
+- **Cross-surface decision probe** (scratch, real-evidence account; supplier capture + Product Research "2.1K sold"): product header, decision card, Command Center, Watchlist, History, Analyse, Market Pulse, Discover, Scanner, AI Analyst and ARBITRA CORE all showed **WATCH** with postage unset and all moved to **SELL** after setting a £3.20 postage cost; no forbidden vocabulary on any surface; 2.1K read as ≈ 700 sold / 30 days.
+- **Crawl** of all 37 routes at 1440 / 393 / 430: no 5xx, console errors, horizontal overflow or raw errors.
+- **Supabase** (`scripts/verify-database.mjs`, Mac VM): 42 tables, 13 migrations, 622 columns, RLS on every table, ownership probe rolled back, **0 issues**. Advisor: INFO "RLS enabled, no policy" on 9 server-only tables (deny-all to clients — intended); WARN leaked-password protection (Supabase Auth setting — Arbitra uses its own session auth).
+- **Secret scan** (`scripts/secret-scan.mjs`, Mac): 0 findings, `.env.local` ignored, no unsafe public variable names.
+- **Security review:** authenticated handler on every API route except auth, health (no error detail), Companion (token), Inngest (signed) and the eBay deletion webhook (signature); 1 MB JSON cap + content-type check; imports parsed on the device and sent in chunks; no server-side fetch of user-supplied URLs; Companion stays user-initiated (activeTab, no background work, sign-in/checkout/payment pages blocked).
 
-### Outstanding (next session, in order)
-1. Secret scan + Mac VM typecheck on the synced code; Flows A–I manual walk-through on the real-evidence account.
-2. HANDOFF final section, commit, and tag `arbitra-stable-v1` only if every check passes.
+### Known limitations (external or by design)
+- eBay's official API is unavailable, so there are no matched eBay listings: demand and competition come from Product Research you import (search-level, may include similar items) or your own Seller Hub sales. Most products therefore top out at MODERATE evidence; STRONG needs your own sales or matched sold data. Seller scans fetch nothing and say so.
+- Amazon and OpenAI APIs are optional and not configured; supplier facts come from Companion captures or manual entry; the AI Analyst and agents are deterministic.
+- Momentum, price history and signals need repeat observations over time — new products show none (said on each panel).
+- The real local Obsidian vault was not exercised in this session (offline mode only); it was verified in the `obsidian-knowledge-vault-v1` milestone.
+- The product page is decision-first but still long below the brief on phones (≈10,000 px); detail sections are collapsible but not hidden.
+- Not deployed (local use only, by instruction).
+
+### Next (optional)
+Real-world validation: use it on genuine products for a few weeks (import Product Research, capture suppliers, set your postage cost, import Seller Hub sales) and note anything that reads wrong. Deployment and eBay API access remain out of scope until then.
 
 ---
 

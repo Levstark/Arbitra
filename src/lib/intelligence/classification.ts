@@ -62,17 +62,19 @@ export interface Classification {
 }
 
 export const CLASSIFICATION_META: Record<ClassificationCode, { label: string; group: ClassificationGroup; tone: "good" | "info" | "warn" | "bad" | "muted" }> = {
-  SELL: { label: "SELL — strong candidate", group: "SELL_INVESTIGATE", tone: "good" },
-  INVESTIGATE: { label: "INVESTIGATE", group: "SELL_INVESTIGATE", tone: "info" },
-  AVOID: { label: "AVOID", group: "AVOID_HIGH_RISK", tone: "bad" },
-  HIGH_RISK: { label: "HIGH RISK", group: "AVOID_HIGH_RISK", tone: "warn" },
-  INSUFFICIENT_DATA: { label: "INSUFFICIENT DATA", group: "INSUFFICIENT_DATA", tone: "muted" },
+  // Score-check labels only — the product DECISION (SELL / WATCH / AVOID / RESEARCH REQUIRED) is made
+  // by the analyst case, which also weighs evidence strength and what is missing.
+  SELL: { label: "Scores support selling", group: "SELL_INVESTIGATE", tone: "good" },
+  INVESTIGATE: { label: "Scores need a closer look", group: "SELL_INVESTIGATE", tone: "info" },
+  AVOID: { label: "Serious concerns in the scores", group: "AVOID_HIGH_RISK", tone: "bad" },
+  HIGH_RISK: { label: "High risk in the product checks", group: "AVOID_HIGH_RISK", tone: "warn" },
+  INSUFFICIENT_DATA: { label: "Not enough evidence to score", group: "INSUFFICIENT_DATA", tone: "muted" },
 };
 
 export const CLASSIFICATION_GROUP_LABELS: Record<ClassificationGroup, string> = {
-  SELL_INVESTIGATE: "SELL / INVESTIGATE",
-  AVOID_HIGH_RISK: "AVOID / HIGH RISK",
-  INSUFFICIENT_DATA: "INSUFFICIENT DATA",
+  SELL_INVESTIGATE: "Positive or mixed scores",
+  AVOID_HIGH_RISK: "Concerns in the scores",
+  INSUFFICIENT_DATA: "Not enough evidence",
 };
 
 export interface ClassificationInput {
