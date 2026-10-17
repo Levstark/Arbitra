@@ -64,7 +64,7 @@ function radarItem(i: NonNullable<AnalystData["radar"]>["items"][number], pool: 
       { label: "Demand", display: i.demand ?? "not measured", evidenceId: id },
       { label: "Typical sold price", display: money(i.soldPrice), evidenceId: id },
       { label: "Supplier price", display: money(i.supplierPrice), evidenceId: id },
-      { label: "Est. profit", display: i.profit === null ? "needs both prices" : `${money(i.profit)}${i.excludesPostage ? " before your postage" : ""}`, evidenceId: id, inferred: true },
+      { label: "Est. profit", display: i.profit === null ? "not calculated yet" : `${money(i.profit)}${i.profitExcludes.length ? ` before ${i.profitExcludes.join(" and ")}` : ""}`, evidenceId: id, inferred: true },
     ],
     reason: st(i.why.join(" "), [id]),
   };

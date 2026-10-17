@@ -76,6 +76,8 @@ export interface CandidateSupplier {
   ref: string | null;
   stock: "in_stock" | "low_stock" | "out_of_stock" | "unknown";
   observedAt: string | null;
+  /** Seen on a list page (search / Best Sellers): price only — the product page has delivery and stock. */
+  fromList?: boolean;
 }
 
 /** The authoritative product decision for one of YOUR products (same engine as its product page). */
@@ -113,6 +115,8 @@ export interface RawCandidate {
   askingPrice?: number | null;
   competition?: { level: CompetitionLevel | null; listings: number | null; sellers: number | null } | null;
   supplier?: CandidateSupplier | null;
+  /** The supplier's own list signal (rank, badge, "bought in past month") — context, never eBay demand. */
+  supplierSignal?: { text: string; rank: number | null } | null;
 }
 
 export interface CandidateProfit {
@@ -122,6 +126,8 @@ export interface CandidateProfit {
   supplierPrice: number;
   /** True when your postage cost isn't set: profit is BEFORE postage. */
   excludesPostage: boolean;
+  /** True when the supplier's delivery charge wasn't shown: profit is BEFORE supplier delivery (never as if free). */
+  excludesSupplierDelivery: boolean;
   meetsMinimums: boolean;
 }
 
@@ -163,6 +169,7 @@ export interface RadarCandidate {
   rejectedReason: string | null;
   userRejected: boolean;
   latestAt: string | null;
+  supplierSignal: { text: string; rank: number | null } | null;
 }
 
 export interface RadarSettings {
@@ -216,6 +223,8 @@ function betterSupplier(a: CandidateSupplier | null, b: CandidateSupplier | null
   if (!a) return b;
   const usable = (s: CandidateSupplier) => (s.price !== null && s.stock !== "out_of_stock" ? 1 : 0);
   if (usable(a) !== usable(b)) return usable(b) > usable(a) ? b : a;
+  // a product page you captured (delivery, stock) beats a list tile showing only the price
+  if (Boolean(a.fromList) !== Boolean(b.fromList)) return a.fromList ? b : a;
   return (b.observedAt ?? "") > (a.observedAt ?? "") ? b : a;
 }
 
@@ -233,7 +242,13 @@ function profitFor(salePrice: number, supplier: CandidateSupplier, s: RadarSetti
   });
   const net = Math.round(r.profit * 100) / 100;
   const marginPct = Math.round(r.marginPct * 10) / 10;
-  return { net, marginPct, salePrice, supplierPrice: supplier.price, excludesPostage: postage === null, meetsMinimums: net >= s.minProfit && marginPct >= s.minMarginPct };
+  return { net, marginPct, salePrice, supplierPrice: supplier.price, excludesPostage: postage === null, excludesSupplierDelivery: supplier.postage === null, meetsMinimums: net >= s.minProfit && marginPct >= s.minMarginPct };
+}
+
+/** " before supplier delivery and your postage" — what the estimate leaves out (never treated as free). */
+function beforeText(p: Pick<CandidateProfit, "excludesPostage" | "excludesSupplierDelivery">): string {
+  const parts = [p.excludesSupplierDelivery ? "supplier delivery" : null, p.excludesPostage ? "your postage" : null].filter(Boolean);
+  return parts.length ? ` before ${parts.join(" and ")}` : "";
 }
 
 function riskTitles(c: { title: string; brand: string | null; category: string | null }): { titles: string[]; serious: string | null } {
@@ -286,6 +301,7 @@ export function buildRadar(input: RadarInput): RadarResult {
     let askingPrice: number | null = null;
     let competition: RadarCandidate["competition"] = null;
     let latestAt: string | null = null;
+    let supplierSignal: RadarCandidate["supplierSignal"] = null;
     const pick = <K extends "brand" | "model" | "gtin" | "asin" | "category" | "imageUrl" | "mpn">(k: K) => (prod?.[k] ?? items.find((x) => x[k])?.[k] ?? null) as string | null;
     for (const x of items) {
       demand = betterDemand(demand, x.demand);
@@ -295,6 +311,7 @@ export function buildRadar(input: RadarInput): RadarResult {
       if (x.askingPrice !== null && x.askingPrice !== undefined && askingPrice === null) askingPrice = x.askingPrice;
       if (x.competition && (!competition || x.source.kind === "product")) competition = x.competition;
       latestAt = latest(latestAt, x.source.observedAt);
+      if (x.supplierSignal && (!supplierSignal || (x.supplierSignal.rank ?? Infinity) < (supplierSignal.rank ?? Infinity))) supplierSignal = x.supplierSignal;
     }
     if (prod?.soldPrice) soldPrice = prod.soldPrice;
 
@@ -327,11 +344,11 @@ export function buildRadar(input: RadarInput): RadarResult {
     } else if (profit && soldPrice?.includesPostage && profit.net < 0) {
       // only when buyers' postage is in the sold price: otherwise revenue may be higher than shown
       label = "REJECTED";
-      rejectedReason = `Loses about ${money(Math.abs(profit.net), supplier!.currency)} per sale at the typical sold price${profit.excludesPostage ? ", even before your postage" : ""}.`;
+      rejectedReason = `Loses about ${money(Math.abs(profit.net), supplier!.currency)} per sale at the typical sold price${profit.excludesPostage || profit.excludesSupplierDelivery ? `, even${beforeText(profit)}` : ""}.`;
     } else if (profit && soldPrice?.includesPostage && !profit.meetsMinimums) {
       // below your minimums even before your own postage — adding postage only lowers it
       label = "REJECTED";
-      rejectedReason = `About ${money(profit.net, supplier!.currency)} profit${profit.excludesPostage ? " before your postage" : ""} — below your minimums (${money(s.minProfit, supplier!.currency)}, ${s.minMarginPct}%).`;
+      rejectedReason = `About ${money(profit.net, supplier!.currency)} profit${beforeText(profit)} — below your minimums (${money(s.minProfit, supplier!.currency)}, ${s.minMarginPct}%).`;
     } else if (demand && (demand.scope === "broad_search" || demand.scope === "one_seller") && (demand.soldObserved ?? 0) > 0) {
       label = demandRank(demand.level) >= demandRank("MODERATE") ? "PROMISING" : "WATCH";
     } else {
@@ -355,9 +372,10 @@ export function buildRadar(input: RadarInput): RadarResult {
     } else {
       const dl = demandLine(demand);
       why.push(dl ?? "No dated eBay sales captured for it yet.");
-      if (profit) why.push(`Typical sold price ${money(profit.salePrice, supplier!.currency)}${soldPrice?.includesPostage ? "" : " (item price — buyers' postage not shown)"}, supplier ${money(profit.supplierPrice, supplier!.currency)} → about ${money(profit.net, supplier!.currency)} profit${profit.excludesPostage ? " before your postage" : ""}.`);
+      if (profit) why.push(`Typical sold price ${money(profit.salePrice, supplier!.currency)}${soldPrice?.includesPostage ? "" : " (item price — buyers' postage not shown)"}, supplier ${money(profit.supplierPrice, supplier!.currency)} → about ${money(profit.net, supplier!.currency)} profit${beforeText(profit)}.`);
       else if (soldPrice && !supplier) why.push(`Typical sold price ${money(soldPrice.value, s.currency)} — supplier price not captured yet.`);
       else if (supplier?.price !== null && supplier?.price !== undefined && !soldPrice) why.push(`${supplier.name} sells it for ${money(supplier.price, supplier.currency)} — eBay sold price not captured yet.`);
+      if (supplierSignal && why.length < 3) why.push(`${supplier?.name ?? "Supplier"}: ${supplierSignal.text} — their own signal, not eBay sales.`);
     }
     if (rejectedReason && why.length < 3) why.push(rejectedReason);
     else if (risk.titles.length && why.length < 3) why.push(`Check: ${risk.titles.join(", ").toLowerCase()}.`);
@@ -401,6 +419,7 @@ export function buildRadar(input: RadarInput): RadarResult {
       rejectedReason,
       userRejected,
       latestAt,
+      supplierSignal,
     });
   }
 
@@ -410,6 +429,7 @@ export function buildRadar(input: RadarInput): RadarResult {
     demandRank(b.demand?.level) - demandRank(a.demand?.level) ||
     (b.demand?.soldIn30 ?? -1) - (a.demand?.soldIn30 ?? -1) ||
     (b.product?.netProfit ?? b.profit?.net ?? -Infinity) - (a.product?.netProfit ?? a.profit?.net ?? -Infinity) ||
+    (a.supplierSignal?.rank ?? Infinity) - (b.supplierSignal?.rank ?? Infinity) ||
     (b.latestAt ?? "").localeCompare(a.latestAt ?? "") ||
     a.title.localeCompare(b.title);
   all.sort(rank);

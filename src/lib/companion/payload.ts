@@ -75,7 +75,7 @@ export function newCaptureId(): string {
 
 /** Build the payload sent to POST /api/companion/capture. */
 export function buildPayload(draft: CaptureDraft, opts: { captureId?: string; productId?: string | null; createProduct?: boolean; addToWatchlist?: boolean; notes?: string | null } = {}): BrowserCaptureInput {
-  const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend, results: draft.results ?? null } as Parameters<typeof completeness>[0];
+  const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend, results: draft.results ?? null, sourceList: draft.sourceList ?? null } as Parameters<typeof completeness>[0];
   const c = completeness(sections, draft.pageType);
   const origins: Record<string, FieldOrigin> = { ...draft.fieldOrigins };
   return {
@@ -93,6 +93,7 @@ export function buildPayload(draft: CaptureDraft, opts: { captureId?: string; pr
     supplier: draft.supplier as BrowserCaptureInput["supplier"],
     trend: draft.trend as BrowserCaptureInput["trend"],
     results: (draft.results ?? null) as BrowserCaptureInput["results"],
+    sourceList: (draft.sourceList ?? null) as BrowserCaptureInput["sourceList"],
     fieldOrigins: origins,
     unavailable: [...new Set([...c.missing, ...draft.unavailable.filter((p) => !(p in origins))])],
     confidence: c.confidence,

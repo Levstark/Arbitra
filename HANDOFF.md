@@ -6,7 +6,7 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 
 | # | Capability | Status | Where / what remains |
 |---|---|---|---|
-| 1 | Product Hunter / Opportunity Radar | IMPLEMENTED (C) | `/discover`. Discover → dedupe → filter → research step → rank → explain → promote. Supply-side discovery from Amazon list pages: Checkpoint C2 (below). |
+| 1 | Product Hunter / Opportunity Radar | IMPLEMENTED (C, C2) | `/discover`. Discover → dedupe → filter → research step → rank → explain → promote. Inputs: eBay searches, sellers' pages, supplier pages, Amazon search / Best Sellers lists (C2), imports, your products. |
 | 2 | AI product research | IMPLEMENTED | Product case + market engine + AI Analyst use only Arbitra's evidence. No new work in C. |
 | 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
 | 4 | Competitor research | PARTIAL | Matched active listings, named-seller counts, price range, saturation and concentration exist. A "competitor changes over time" view is still to come (E). |
@@ -25,12 +25,12 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 19 | eBay marketplace integration | PARTIAL | READ: public pages, Companion, imports, optional API, provider router. WRITE: EXTERNAL BLOCKER. |
 | 20 | UK commerce dashboard | PARTIAL | Command Center exists and now links to the radar. Today's opportunities and change views come in D. |
 
-Remaining plan: C2 (Amazon list capture), then D (performance, UX, unified dashboard), E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+Remaining plan: D (performance, UX, unified dashboard), E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
 
 ## Checkpoint C — Opportunity Radar / Product Hunter / Winning Product Finder
 
 **Branch:** `milestone/live-market-research`.
-- Commits so far: Checkpoint A `bb6a223` and `efc6329` (OpenCode: verdict calibration, missing seller identities never counted as one seller) → B `9ca732a` (OpenCode: seller winning products from public pages, API optional) → B fixes `6268c2f` → C (this commit).
+- Commits so far: Checkpoint A `bb6a223` and `efc6329` (OpenCode: verdict calibration, missing seller identities never counted as one seller) → B `9ca732a` (OpenCode: seller winning products from public pages, API optional) → B fixes `6268c2f` → C `45cfaf7` (Opportunity Radar) → C2 (this commit: Amazon list capture).
 
 ### Checkpoint B fixes (`6268c2f`)
 - **Stale Companion bundle.** The committed bundle still dropped `_ssn`/`_sasl` from captured URLs, so seller pages never reached Seller Intelligence. It has been rebuilt.
@@ -95,14 +95,30 @@ Remaining plan: C2 (Amazon list capture), then D (performance, UX, unified dashb
   - adds `opportunity_actions` (one row per candidate key: rejected / promoted, all identity keys, product id);
   - widens the `companion_captures` page-type check for C2's `source_list`.
 
+### C2 — supply-side discovery: Amazon search and Best Sellers lists
+- **New page type and adapter.** Page type `source_list` with adapter `amazon_list` (`src/lib/companion/adapters/amazon-list.ts`).
+  - Pages: `/s?k=…` search, Best Sellers, New Releases, Movers & Shakers.
+  - Each product tile gives: ASIN, title, price, stars, ratings count, list rank, badge, "bought in past month" text (kept as text), sponsored flag, image.
+  - Never reads the header ("Deliver to …"), account or basket.
+  - The guard keeps only `k`, `i`, `rh`, `page`, `s` on Amazon `/s` URLs (`crid`, `qid`, `ref`, `sprefix`, `tag` are dropped).
+- **Popup.** Shows "N products (M with a price)" and a **SAVE N PRODUCTS TO RADAR** button, then **OPEN OPPORTUNITY RADAR**.
+- **Server.** Each priced tile becomes a loose supplier offer (supplier observation with no product, stock "unknown"). No product is created. Tiles without a price are skipped and counted.
+- **On the radar:**
+  - A list item alone is NEEDS RESEARCH. Amazon's rank is shown as "#2 in Best Sellers in … — their own signal, not eBay sales" and only orders items with the same evidence.
+  - When eBay demand for the same product is captured, the offer merges into that candidate and prices its profit.
+  - A product-page capture (delivery, stock) is preferred over a later list tile for the same item.
+- **Supplier delivery.** An unshown supplier delivery charge is left out of the profit estimate and stated ("before supplier delivery and your postage"). It is never treated as free.
+
 ### Verification (Checkpoint C code)
 - Typecheck and lint clean.
-- **vitest 974/974 across 65 files.** New suites:
-  - `opportunity-radar` (12): classification, profit, rejection, dedupe, ranking, blocked-matcher speed;
+- **vitest 985/985 across 66 files** (after C2). New suites:
+  - `opportunity-radar` (14): classification, profit, supplier delivery, rejection, dedupe, ranking, blocked-matcher speed;
+  - `amazon-list` (5 + reused capture suite): adapter, privacy, URL params, storage as loose offers, merge with eBay demand;
   - `opportunity-radar-db` (10): real capture storage, discover → dedupe → reject/restore → promote with reused sales and supplier link → supplier completes a no-supplier product → analyst "What should I sell?".
 - Production build OK.
 - **Playwright on production builds:**
-  - new `opportunity-radar-flow.mjs` 12/12: empty state, captures, one PROMISING candidate, filters, reject/restore, analyst, RESEARCH THIS PRODUCT, same decision on radar and page, dashboard link, 390/430 phones, axe clean;
+  - new `opportunity-radar-flow.mjs` 13/13: empty state, captures, one PROMISING candidate, filters, reject/restore, analyst, Amazon Best Sellers via the popup, RESEARCH THIS PRODUCT, same decision on radar and page, dashboard link, 390/430 phones, axe clean;
+  - extension-load 3/3
   - live-market-flow 15/15
   - market-intelligence-flow 14/14
   - real-evidence-flow 65/65
@@ -114,7 +130,7 @@ Remaining plan: C2 (Amazon list capture), then D (performance, UX, unified dashb
 ### Known limitations
 - The radar is only as wide as what the user captures. No background crawling until the robots checkpoint (I), and even then only permitted sources.
 - Wider-search groups count only rows grouped as the same product. Their demand is "at least" when coverage is partial, and the sold price may exclude buyers' postage (shown, and then never used to reject).
-- Supplier-side discovery from Amazon search / Best Sellers pages is C2.
+- The Amazon list reader is checked against controlled fixtures. Amazon changes its markup often, so if a live page yields no tiles the popup says so and nothing is saved.
 
 ---
 

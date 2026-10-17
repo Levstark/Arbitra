@@ -134,7 +134,8 @@ export interface RadarBrief {
     soldPrice: number | null;
     supplierPrice: number | null;
     profit: number | null;
-    excludesPostage: boolean;
+    /** What the profit estimate leaves out (e.g. "supplier delivery", "your postage") — never treated as free. */
+    profitExcludes: string[];
   }>;
 }
 

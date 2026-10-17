@@ -35,7 +35,7 @@ async function api(url, data, method = "POST") { const r = await page.request.fe
 async function clean(p, label) {
   const t = await p.locator("main").innerText();
   assert(!/\bUNKNOWN\b|Unknown\b/.test(t), `${label}: literal UNKNOWN shown`);
-  assert(!/Failed query:|SQLSTATE|NaN|\[object Object\]|Invalid Date|undefined|Guaranteed (winner|profit|demand)|#1 on eBay|bestsell|best seller/i.test(t), `${label}: invalid or forbidden text`);
+  assert(!/Failed query:|SQLSTATE|NaN|\[object Object\]|Invalid Date|undefined|Guaranteed (winner|profit|demand)|#1 on eBay|best ?sell(er|ing) on eBay|eBay best ?seller|definitely (a )?best ?seller/i.test(t), `${label}: invalid or forbidden text`);
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: horizontal overflow`);
 }
 async function axe(p, label) {
@@ -64,6 +64,36 @@ async function send(token, draft, options = {}) {
   await c.dispose();
   assert.equal(r.ok(), true, JSON.stringify(out).slice(0, 200));
   return out;
+}
+/** The extension popup with stand-in chrome.* APIs (the real extension load is covered by extension-load.mjs). */
+async function popup({ token, tabUrl, extractResult }) {
+  const ctx = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  const pp = await ctx.newPage();
+  const ORIGIN = "http://companion.test";
+  const cors = { "access-control-allow-origin": ORIGIN, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
+  await pp.route(`${ORIGIN}/**`, (route) => {
+    const rel = new URL(route.request().url()).pathname.replace(/^\//, "");
+    const file = path.resolve("extension", rel);
+    if (!file.startsWith(path.resolve("extension")) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ status: 200, contentType: rel.endsWith(".js") ? "text/javascript" : rel.endsWith(".css") ? "text/css" : "text/html", body: fs.readFileSync(file) });
+  });
+  await pp.route(`${BASE}/api/companion/**`, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const resp = await route.fetch();
+    return route.fulfill({ response: resp, headers: { ...resp.headers(), ...cors } });
+  });
+  await pp.addInitScript(({ base, token, tabUrl, extract }) => {
+    const store = { appUrl: base, token };
+    window.__opened = [];
+    window.chrome = {
+      storage: { local: { get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, store[k]])), set: async (o) => void Object.assign(store, o), remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; } } },
+      tabs: { query: async () => [{ id: 7, url: tabUrl }], create: async ({ url }) => { window.__opened.push(url); return { id: 8, url }; } },
+      scripting: { executeScript: async ({ files }) => (files ? [{ result: undefined }] : [{ result: extract }]) },
+      permissions: { contains: async () => true, request: async () => true },
+    };
+  }, { base: BASE, token, tabUrl, extract: extractResult });
+  await pp.goto(`${ORIGIN}/popup.html`);
+  return { ctx, pp };
 }
 const statusCard = (p) => p.locator('[data-testid="radar-card"]').filter({ hasText: /4WS1M20/ }).first();
 
@@ -148,6 +178,24 @@ try {
     assert(item, "radar candidate listed");
     assert.deepEqual(item.badges, ["PROMISING", "NOT RESEARCHED YET"]);
     assert(!/bestsell|best seller|#1|guaranteed|definitely/i.test(JSON.stringify(a.answer)));
+  });
+
+  await step("an Amazon Best Sellers page captured from the Companion popup adds supplier-side candidates (Amazon's rank is never eBay demand)", async () => {
+    const BEST = "https://www.amazon.co.uk/gp/bestsellers/diy/1938954031";
+    const list = await extract("amazon-bestsellers.html", BEST, NOW);
+    assert.equal(list.draft.pageType, "source_list");
+    const { ctx, pp } = await popup({ token, tabUrl: BEST, extractResult: list });
+    assert.match(await pp.locator('[data-testid="list-summary"]').innerText(), /Best Sellers in Power Strips & Extension Leads · 5 products \(4 with a price\)/);
+    await pp.locator('[data-testid="save"]').filter({ hasText: "SAVE 4 PRODUCTS TO RADAR" }).click();
+    await pp.locator('[data-testid="open-radar"]').waitFor();
+    await ctx.close();
+    await page.goto(`${BASE}/discover`);
+    const surge = page.locator('[data-testid="radar-card"]').filter({ hasText: /Masterplug 6 Socket/ }).first();
+    await surge.waitFor();
+    assert.equal(await surge.getAttribute("data-label"), "NEEDS_RESEARCH");
+    assert.match(await surge.innerText(), /#2 in Best Sellers in Power Strips & Extension Leads — their own signal, not eBay sales/);
+    assert.equal(await page.locator('[data-testid="radar-card"]').filter({ hasText: /4WS1M20/ }).count(), 1); // the STATUS offer merged, not duplicated
+    await clean(page, "radar-with-list");
   });
 
   await step("RESEARCH THIS PRODUCT opens a normal product that already has its matched eBay sales and supplier price", async () => {

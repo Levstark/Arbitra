@@ -83,7 +83,8 @@
     reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
     trend: ["trend.query", "trend.region", "trend.period", "trend.values"],
     generic: ["product.title", "product.price", "product.currency"],
-    search_results: ["results.query", "results.items", "results.totalResults"]
+    search_results: ["results.query", "results.items", "results.totalResults"],
+    source_list: ["sourceList.items", "sourceList.listName"]
   };
   var FIELD_LABELS = {
     "product.title": "Title",
@@ -128,7 +129,9 @@
     "trend.values": "Trend values",
     "results.query": "Search term",
     "results.items": "Result rows",
-    "results.totalResults": "Number of results"
+    "results.totalResults": "Number of results",
+    "sourceList.items": "Products on the list",
+    "sourceList.listName": "List name"
   };
   var isPresent = (v) => v !== null && v !== void 0 && v !== "" && !(Array.isArray(v) && v.length === 0) && !(typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x === null || x === void 0));
   function fieldValue(capture, path) {
@@ -200,7 +203,7 @@
     });
   }
   function buildPayload(draft, opts = {}) {
-    const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend, results: draft.results ?? null };
+    const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend, results: draft.results ?? null, sourceList: draft.sourceList ?? null };
     const c = completeness(sections, draft.pageType);
     const origins = { ...draft.fieldOrigins };
     return {
@@ -218,6 +221,7 @@
       supplier: draft.supplier,
       trend: draft.trend,
       results: draft.results ?? null,
+      sourceList: draft.sourceList ?? null,
       fieldOrigins: origins,
       unavailable: [.../* @__PURE__ */ new Set([...c.missing, ...draft.unavailable.filter((p) => !(p in origins))])],
       confidence: c.confidence,
@@ -259,6 +263,7 @@
   };
   var EXTRA_LABELS = { "product.sku": "SKU / product ID", "supplier.name": "Supplier", "listing.sellerFeedbackPct": "Seller feedback %", "listing.soldIndicator": "Sold indicator (as shown)" };
   function groupFor(d) {
+    if (d.pageType === "source_list") return [];
     if (d.pageType === "listing") return GROUPS.listing;
     if (d.pageType === "trend") return GROUPS.trend;
     if (d.pageType === "search_results") return GROUPS.results;
@@ -450,6 +455,12 @@
       const sponsored = items.filter((i) => i.promoted).length;
       parts.push(el("p", { class: "note", "data-testid": "results-summary" }, `${d.results.kind === "sold" ? "SOLD results" : d.results.kind === "completed" ? "COMPLETED results" : "Active listings"} \xB7 ${items.length} row${items.length === 1 ? "" : "s"}${d.results.kind !== "search" ? ` (${dated} with a sold/ended date)` : ""}${sponsored ? ` \xB7 ${sponsored} sponsored` : ""}. Arbitra matches each row to your product \u2014 similar items never count as its sales.`));
     }
+    if (d.pageType === "source_list" && d.sourceList) {
+      const items = d.sourceList.items;
+      const priced = items.filter((i) => i.price !== null).length;
+      const sponsored = items.filter((i) => i.sponsored).length;
+      parts.push(el("p", { class: "note", "data-testid": "list-summary" }, `${d.sourceList.listName ?? d.sourceList.store ?? "Supplier list"} \xB7 ${items.length} product${items.length === 1 ? "" : "s"} (${priced} with a price)${sponsored ? ` \xB7 ${sponsored} sponsored` : ""}. They go to your Opportunity Radar, where Arbitra matches them to eBay demand it has seen \u2014 the supplier's ranking is never counted as eBay sales.`));
+    }
     if (d.pageType === "search_results" || d.pageType === "listing") {
       parts.push(
         el(
@@ -475,7 +486,7 @@
     }
     if (d.notes) parts.push(el("p", { class: "note", "data-testid": "adapter-note" }, d.notes));
     if (d.product?.salesIndicator) parts.push(el("p", { class: "note" }, `Visible indicator: \u201C${d.product.salesIndicator}\u201D \u2014 saved as text, never treated as sales.`));
-    parts.push(
+    if (d.pageType !== "source_list") parts.push(
       el(
         "div",
         { class: "opts" },
@@ -519,6 +530,15 @@
       );
     }
     const disabled = state.busy || !state.draft;
+    if (state.draft?.pageType === "source_list") {
+      const n = state.draft.sourceList?.items.filter((i) => i.price !== null).length ?? 0;
+      return el(
+        "footer",
+        {},
+        state.outcome ? el("button", { class: "primary", "data-testid": "open-radar", onclick: () => openInArbitra("/discover") }, "OPEN OPPORTUNITY RADAR") : el("button", { class: "primary", disabled: disabled || n === 0, "data-testid": "save", onclick: () => void send() }, state.busy ? "Saving\u2026" : `SAVE ${n} PRODUCT${n === 1 ? "" : "S"} TO RADAR`),
+        el("button", { class: "ghost", "data-testid": "cancel", onclick: () => window.close() }, state.outcome ? "CLOSE" : "CANCEL")
+      );
+    }
     return el(
       "footer",
       {},

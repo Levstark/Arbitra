@@ -55,7 +55,7 @@ function radarBrief(r: RadarResult, limit: number): RadarBrief {
       soldPrice: c.soldPrice?.value ?? null,
       supplierPrice: c.supplier?.price ?? null,
       profit: c.product?.netProfit ?? c.profit?.net ?? null,
-      excludesPostage: Boolean(c.product ? c.product.excludesPostage : c.profit?.excludesPostage),
+      profitExcludes: [!c.product && c.profit?.excludesSupplierDelivery ? "supplier delivery" : null, (c.product ? c.product.excludesPostage : c.profit?.excludesPostage) ? "your postage" : null].filter((x): x is string => Boolean(x)),
     })),
   };
 }

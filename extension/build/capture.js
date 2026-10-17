@@ -9,7 +9,8 @@
     reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
     trend: ["trend.query", "trend.region", "trend.period", "trend.values"],
     generic: ["product.title", "product.price", "product.currency"],
-    search_results: ["results.query", "results.items", "results.totalResults"]
+    search_results: ["results.query", "results.items", "results.totalResults"],
+    source_list: ["sourceList.items", "sourceList.listName"]
   };
   var isPresent = (v) => v !== null && v !== void 0 && v !== "" && !(Array.isArray(v) && v.length === 0) && !(typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x === null || x === void 0));
   function fieldValue(capture, path) {
@@ -48,6 +49,7 @@
   var PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)|\.(local|internal|lan|home|corp)$/i;
   var PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
   var EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat", "_ssn", "_sasl"];
+  var AMAZON_SEARCH_PARAMS = ["k", "i", "rh", "page", "s"];
   function keptParams(host) {
     if (/(^|\.)trends\.google\./.test(host)) return ["q", "geo", "date", "gprop", "cat"];
     if (/(^|\.)amazon\./.test(host)) return [];
@@ -71,7 +73,7 @@
     if (asin) out.pathname = `/dp/${asin.toUpperCase()}`;
     const itm = /(^|\.)ebay\./.test(host) ? u.pathname.match(/\/itm\/(?:[^/]+\/)?(\d{9,15})(?:[/?]|$)/)?.[1] : null;
     if (itm) out.pathname = `/itm/${itm}`;
-    const keep = /(^|\.)ebay\./.test(host) && !u.pathname.startsWith("/sch/") ? [] : keptParams(host);
+    const keep = /(^|\.)ebay\./.test(host) ? u.pathname.startsWith("/sch/") ? keptParams(host) : [] : /(^|\.)amazon\./.test(host) ? u.pathname === "/s" ? AMAZON_SEARCH_PARAMS : [] : keptParams(host);
     for (const [k, v] of u.searchParams) if (keep.includes(k.toLowerCase()) && v.length <= 200) out.searchParams.set(k, v);
     return { ok: true, url: out.toString(), domain: host.replace(/^www\./, "") };
   }
@@ -446,6 +448,100 @@
     }
   };
 
+  // src/lib/companion/adapters/amazon-list.ts
+  var AMAZON_HOST2 = /(^|\.)amazon\.(co\.uk|com|de|fr|it|es|ca|com\.au|nl|ie|se|pl|com\.be)$/;
+  var STORE_NAMES2 = { "amazon.co.uk": "Amazon UK", "amazon.com": "Amazon US", "amazon.de": "Amazon DE", "amazon.fr": "Amazon FR", "amazon.it": "Amazon IT", "amazon.es": "Amazon ES", "amazon.ca": "Amazon CA", "amazon.com.au": "Amazon AU", "amazon.nl": "Amazon NL", "amazon.ie": "Amazon IE" };
+  var ASIN = /^[A-Z0-9]{10}$/;
+  function amazonListKind(u) {
+    if (!AMAZON_HOST2.test(u.hostname)) return null;
+    const p = u.pathname;
+    if (p === "/s" || p.startsWith("/s/")) return u.searchParams.get("k") || u.searchParams.get("rh") || u.searchParams.get("i") ? "search" : null;
+    if (/\/(gp\/bestsellers|zgbs)(\/|$)/i.test(p) || /\/Best-Sellers-/i.test(p)) return "bestsellers";
+    if (/\/(gp\/new-releases|zgnr)(\/|$)/i.test(p) || /\/New-Releases-/i.test(p)) return "new_releases";
+    if (/\/(gp\/movers-and-shakers|zgms)(\/|$)/i.test(p) || /\/Movers-Shakers-/i.test(p)) return "movers";
+    return null;
+  }
+  function tiles(doc, kind) {
+    if (kind === "search") return [...doc.querySelectorAll('[data-component-type="s-search-result"][data-asin]')];
+    const roots = [...doc.querySelectorAll('[id^="gridItemRoot"], [id^="p13n-asin-index-"], .zg-grid-general-faceout, li.zg-item-immersion')];
+    const out = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const r of roots) {
+      const el = r.matches("[data-asin]") ? r : r.querySelector("[data-asin]");
+      const asin = el?.getAttribute("data-asin")?.toUpperCase() ?? "";
+      if (!el || !ASIN.test(asin) || seen.has(asin)) continue;
+      seen.add(asin);
+      out.push(r);
+    }
+    return out;
+  }
+  function asinOf(tile) {
+    const own = tile.getAttribute("data-asin") ?? tile.querySelector("[data-asin]")?.getAttribute("data-asin") ?? "";
+    if (ASIN.test(own.toUpperCase())) return own.toUpperCase();
+    const href = tile.querySelector('a[href*="/dp/"]')?.getAttribute("href") ?? "";
+    return href.match(/\/dp\/([A-Z0-9]{10})/i)?.[1]?.toUpperCase() ?? null;
+  }
+  function titleOf(tile) {
+    const t = textOf(tile, ["h2 span", "h2 a span", "[data-cy='title-recipe'] h2", "h2"], 300) ?? textOf(tile, ['a[href*="/dp/"] [class*="line-clamp"]', '[class*="p13n-sc-truncate"]', '[class*="p13n-sc-css-line-clamp"]'], 300) ?? clean(tile.querySelector("img[alt]")?.getAttribute("alt"), 300);
+    return t && t.length > 2 ? t : null;
+  }
+  var amazonListAdapter = {
+    id: "amazon_list",
+    version: 1,
+    label: "Amazon search / Best Sellers list",
+    matches: (u) => amazonListKind(u) !== null,
+    extract(doc, ctx) {
+      const o = new OriginTracker();
+      const u = new URL(ctx.url);
+      const kind = amazonListKind(u) ?? "search";
+      const host = u.hostname.replace(/^www\./, "");
+      const store = STORE_NAMES2[host] ?? host;
+      const items = [];
+      const seen = /* @__PURE__ */ new Set();
+      tiles(doc, kind).forEach((tile, i) => {
+        const asin = asinOf(tile);
+        const title = titleOf(tile);
+        if (!asin || !title || seen.has(asin)) return;
+        seen.add(asin);
+        const priceText = textOf(tile, [".a-price:not(.a-text-price) .a-offscreen", '[class*="p13n-sc-price"]', ".a-color-price"], 60);
+        const price = parseAmount(priceText);
+        const rankText = textOf(tile, [".zg-bdg-text", '[class*="zg-bdg"]'], 10);
+        const rank = rankText ? Number(rankText.replace(/[^0-9]/g, "")) || null : null;
+        const sponsored = Boolean(tile.querySelector(".puis-sponsored-label-text, .s-sponsored-label-text, [aria-label='Sponsored']")) || /^\s*Sponsored\b/.test(tile.textContent ?? "");
+        const bought = [...tile.querySelectorAll("span")].map((s) => clean(s.textContent, 120)).find((t) => t && /bought in (the )?past (month|week)/i.test(t)) ?? null;
+        const img = attrOf(tile, ["img.s-image", "img"], "src");
+        items.push({
+          asin,
+          title,
+          url: `${u.protocol}//${u.hostname}/dp/${asin}`,
+          price,
+          currency: price !== null ? currencyFromText(priceText) ?? currencyFromDomain(host) : null,
+          rating: parseStars(textOf(tile, [".a-icon-alt", "[aria-label*='out of 5 stars']"], 80) ?? attrOf(tile, ["[aria-label*='out of 5 stars']"], "aria-label", 80)),
+          reviewCount: parseCount(attrOf(tile, ["[aria-label$='ratings']", "[aria-label$='rating']"], "aria-label", 60) ?? textOf(tile, ["a[href*='customerReviews'] span", "a[href*='product-reviews'] span.a-size-small", ".s-underline-text"], 40)),
+          rank: kind === "search" ? null : rank,
+          badge: textOf(tile, [".a-badge-text", "[class*='a-badge-label'] span"], 60),
+          salesIndicator: bought,
+          sponsored,
+          imageUrl: img && /^https?:\/\//.test(img) ? img : null,
+          position: i + 1
+        });
+      });
+      const query = kind === "search" ? clean(u.searchParams.get("k"), 200) : null;
+      const listName = textOf(doc, ["h1", "#zg_banner_text", ".zg-banner-text"], 200) ?? (query ? `${store} search \u201C${query}\u201D` : null);
+      const pageNumber = Number(u.searchParams.get("page") ?? u.searchParams.get("pg") ?? "") || null;
+      o.set("sourceList.items", items, "observed");
+      o.set("sourceList.listName", listName, "observed");
+      const sourceList = { kind, store, query, listName, pageNumber, items };
+      return {
+        pageType: "source_list",
+        pageTitle: clean(doc.title, 300),
+        sourceList,
+        fieldOrigins: o.origins,
+        notes: items.length ? null : "No product tiles were found on this page \u2014 scroll until the products load, then try again."
+      };
+    }
+  };
+
   // src/lib/companion/adapters/generic.ts
   var obj = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : null;
   var first = (v) => Array.isArray(v) ? v[0] : v;
@@ -810,7 +906,7 @@
   };
 
   // src/lib/companion/adapters/index.ts
-  var ADAPTERS = [amazonAdapter, ebaySearchAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
+  var ADAPTERS = [amazonAdapter, amazonListAdapter, ebaySearchAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
   function pickAdapter(rawUrl) {
     try {
       const u = new URL(rawUrl);
@@ -837,7 +933,7 @@
     } catch (err) {
       return { ok: false, blocked: false, reason: `Couldn't read this page (${err instanceof Error ? err.message : "unknown error"}) \u2014 use generic capture and type the values.` };
     }
-    const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null), results: out.results ?? null };
+    const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null), results: out.results ?? null, sourceList: out.sourceList ?? null };
     const pageType = out.pageType;
     const c = completeness(sections, pageType);
     const draft = {

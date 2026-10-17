@@ -1,4 +1,4 @@
-import type { AdapterId, CaptureMethod, FieldOrigin, ListingFields, PageType, ProductFields, ResultsFields, ReviewFields, SupplierFields, TrendFields } from "../contract";
+import type { AdapterId, CaptureMethod, FieldOrigin, ListingFields, PageType, ProductFields, ResultsFields, ReviewFields, SourceListFields, SupplierFields, TrendFields } from "../contract";
 import type { Doc } from "./dom";
 
 export interface AdapterContext {
@@ -21,6 +21,7 @@ export interface AdapterOutput {
   supplier?: Partial<SupplierFields> | null;
   trend?: Partial<TrendFields> | null;
   results?: ResultsFields | null;
+  sourceList?: SourceListFields | null;
   fieldOrigins: Record<string, FieldOrigin>;
   /** Extra fields this adapter knows are not on the page (beyond the core-field check). */
   unavailable?: string[];
@@ -49,6 +50,7 @@ export interface CaptureDraft {
   supplier: Partial<SupplierFields> | null;
   trend: Partial<TrendFields> | null;
   results?: ResultsFields | null;
+  sourceList?: SourceListFields | null;
   fieldOrigins: Record<string, FieldOrigin>;
   unavailable: string[];
   confidence: number;

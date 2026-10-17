@@ -179,6 +179,37 @@ export const resultsSchema = z.object({
   items: z.array(resultItemSchema).max(240).optional().transform((v) => v ?? []),
 });
 
+/**
+ * One product on a supplier's public LIST page (Amazon search results or Best Sellers), exactly as
+ * shown. A list position, badge or "bought in past month" text is the supplier's own signal — never
+ * eBay demand and never dated sales.
+ */
+export const sourceListItemSchema = z.object({
+  asin: z.string().regex(/^[A-Z0-9]{10}$/),
+  title: z.string().trim().min(1).max(300),
+  url: httpUrl,
+  price: money,
+  currency,
+  rating,
+  reviewCount: count,
+  rank: z.number().int().min(1).max(10_000).nullable().optional().transform((v) => v ?? null),
+  badge: str(60),
+  salesIndicator: str(120),
+  sponsored: z.boolean().optional().transform((v) => v ?? false),
+  imageUrl: httpUrl.nullable().optional().transform((v) => v ?? null),
+  position: z.number().int().min(1).max(10_000).nullable().optional().transform((v) => v ?? null),
+});
+
+/** A supplier's public list page the user is viewing (user-initiated capture). */
+export const sourceListSchema = z.object({
+  kind: z.enum(["search", "bestsellers", "new_releases", "movers"]),
+  store: str(60),
+  query: str(200),
+  listName: str(200),
+  pageNumber: z.number().int().min(1).max(500).nullable().optional().transform((v) => v ?? null),
+  items: z.array(sourceListItemSchema).max(120).optional().transform((v) => v ?? []),
+});
+
 export const browserCaptureSchema = z.object({
   contractVersion: z.literal(BROWSER_CAPTURE_VERSION),
   /** Must be literally true — every capture is a deliberate user action. */
@@ -196,6 +227,7 @@ export const browserCaptureSchema = z.object({
   supplier: supplierSchema.nullable().optional().transform((v) => v ?? null),
   trend: trendSchema.nullable().optional().transform((v) => v ?? null),
   results: resultsSchema.nullable().optional().transform((v) => v ?? null),
+  sourceList: sourceListSchema.nullable().optional().transform((v) => v ?? null),
   /** Origin per field path, e.g. { "product.price": "observed", "product.currency": "inferred" }. */
   fieldOrigins: z
     .record(z.string().max(60), z.enum(FIELD_ORIGINS))
@@ -226,3 +258,5 @@ export type SupplierFields = z.output<typeof supplierSchema>;
 export type TrendFields = z.output<typeof trendSchema>;
 export type ResultsFields = z.output<typeof resultsSchema>;
 export type ResultItem = z.output<typeof resultItemSchema>;
+export type SourceListFields = z.output<typeof sourceListSchema>;
+export type SourceListItem = z.output<typeof sourceListItemSchema>;

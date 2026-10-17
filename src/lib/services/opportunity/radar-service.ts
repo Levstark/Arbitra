@@ -54,6 +54,13 @@ function supplierName(url: string | null | undefined, fallback: string): string 
   }
 }
 
+/** "#3 in Best Sellers in Power Strips · 1K+ bought in past month" from a list capture's attributes. */
+function listSignal(attrs: Record<string, string>): { text: string; rank: number | null } | null {
+  const rank = attrs.Rank ? Number(attrs.Rank.replace(/[^0-9]/g, "")) || null : null;
+  const parts = [rank && attrs.List ? `#${rank} in ${attrs.List.replace(/^Amazon Best Sellers:?\s*/i, "")}` : rank ? `#${rank} on the list` : null, attrs.Badge ?? null, attrs.Bought ?? null].filter((x): x is string => Boolean(x));
+  return parts.length ? { text: parts.join(" · "), rank } : null;
+}
+
 function groupCandidate(p: SellerProduct, kind: "ebay_search" | "ebay_seller", label: string, seller: string | null): RawCandidate {
   return {
     title: p.title,
@@ -178,13 +185,16 @@ export async function loadRadarInput(db: Db, userId: string, now: Date): Promise
 
   // 4. supplier pages captured without a product (latest offer per item)
   const seenSupplier = new Set<string>();
-  for (const o of supplierRows) {
+  const isList = (o: (typeof supplierRows)[number]) => Boolean((o.attributes as Record<string, string> | null)?.List);
+  // newest first, but a product page you captured (delivery, stock, brand) wins over a list tile for the same item
+  const ordered = [...supplierRows].sort((a, b) => Number(isList(a)) - Number(isList(b)) || b.observedAt.getTime() - a.observedAt.getTime());
+  for (const o of ordered) {
     const key = (o.supplierRef ?? o.productUrl ?? o.title).toLowerCase();
     if (seenSupplier.has(key)) continue;
     seenSupplier.add(key);
     const asin = productAsin(o.supplierRef, o.productUrl);
     const attrs = (o.attributes ?? {}) as Record<string, string>;
-    const supplier: CandidateSupplier = { name: o.supplier, price: o.price, postage: o.postage, currency: o.currency, url: o.productUrl, ref: o.supplierRef, stock: o.stockStatus as CandidateSupplier["stock"], observedAt: o.observedAt.toISOString() };
+    const supplier: CandidateSupplier = { name: o.supplier, price: o.price, postage: o.postage, currency: o.currency, url: o.productUrl, ref: o.supplierRef, stock: o.stockStatus as CandidateSupplier["stock"], observedAt: o.observedAt.toISOString(), fromList: Boolean(attrs.List) };
     candidates.push({
       title: o.title,
       brand: o.brand,
@@ -193,8 +203,9 @@ export async function loadRadarInput(db: Db, userId: string, now: Date): Promise
       category: attrs.Category ?? null,
       imageUrl: attrs.Image && /^https?:\/\//.test(attrs.Image) ? attrs.Image : null,
       keys: [...identityKeys({ asin, brand: o.brand, model: attrs.Model }), ...(o.supplierRef ? [`ref:${o.supplier.toLowerCase()}:${o.supplierRef.toUpperCase()}`] : [])],
-      source: { kind: "supplier", ref: o.id, label: `${o.supplier} page you captured`, observedAt: supplier.observedAt, supplierObservationId: o.id },
+      source: { kind: "supplier", ref: o.id, label: attrs.List ? `${o.supplier}: ${attrs.List}` : `${o.supplier} page you captured`, observedAt: supplier.observedAt, supplierObservationId: o.id },
       supplier,
+      supplierSignal: listSignal(attrs),
     });
   }
 

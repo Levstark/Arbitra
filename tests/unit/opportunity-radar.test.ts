@@ -92,6 +92,21 @@ describe("Opportunity Radar — profit, risk and rejection", () => {
     expect(c.label).toBe("PROMISING");
   });
 
+  it("an unshown supplier delivery charge is left out of profit and said so — never treated as free", () => {
+    const r = run([ebay("Kelvora KX-125A Atomic Wall Clock Silver", 20, { brand: "Kelvora", model: "KX-125A" }), supplier("Kelvora KX-125A Atomic Wall Clock, Silver", 7.5, { brand: "Kelvora", model: "KX-125A", supplier: { name: "Amazon UK", price: 7.5, postage: null, currency: "GBP", url: "https://www.amazon.co.uk/dp/B0TESTASIN", ref: "B0TESTASIN", stock: "unknown", observedAt: at, fromList: true } })]);
+    const c = r.candidates[0];
+    expect(c.profit?.excludesSupplierDelivery).toBe(true);
+    expect(c.why.join(" ")).toMatch(/before supplier delivery and your postage/);
+  });
+
+  it("prefers the supplier's product page (delivery, stock) over a later list tile for the same item", () => {
+    const page = supplier("Kelvora KX-125A Atomic Wall Clock, Silver", 7.5, { brand: "Kelvora", model: "KX-125A", supplier: { name: "Amazon UK", price: 7.5, postage: 0, currency: "GBP", url: "https://www.amazon.co.uk/dp/B0TESTASIN", ref: "B0TESTASIN", stock: "in_stock", observedAt: "2026-10-15T12:00:00Z" } });
+    const tile = supplier("Kelvora KX-125A Atomic Wall Clock, Silver", 7.4, { brand: "Kelvora", model: "KX-125A", source: { kind: "supplier", ref: "o2", label: "Amazon UK: Best Sellers in Clocks", observedAt: at, supplierObservationId: "o2" }, supplier: { name: "Amazon UK", price: 7.4, postage: null, currency: "GBP", url: "https://www.amazon.co.uk/dp/B0TESTASIN", ref: "B0TESTASIN", stock: "unknown", observedAt: at, fromList: true } });
+    const c = run([tile, page]).candidates[0];
+    expect(c.supplier?.stock).toBe("in_stock");
+    expect(c.supplier?.price).toBe(7.5);
+  });
+
   it("rejects a loss or a below-minimum profit only when buyers' postage is in the sold price", () => {
     const loss = run([ebay("Gadget Pro GP-9 Black", 25, { brand: "Gadget", model: "GP-9" }), supplier("Gadget Pro GP-9 Black", 25, { brand: "Gadget", model: "GP-9" })]);
     expect(loss.rejected[0]?.label).toBe("REJECTED");

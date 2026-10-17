@@ -277,7 +277,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   if (sellerScope?.scoped) target = null;
 
   // 3. duplicate: same page, same values, same day → recorded in history, no new observations
-  const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price, c.results ? `${c.results.kind}|${c.results.query}|${c.results.pageNumber}|${c.results.totalResults}|${c.results.items.map((i) => `${i.itemId ?? i.title}:${i.price}:${i.endedAt ?? ""}`).join(",")}` : null]);
+  const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price, c.results ? `${c.results.kind}|${c.results.query}|${c.results.pageNumber}|${c.results.totalResults}|${c.results.items.map((i) => `${i.itemId ?? i.title}:${i.price}:${i.endedAt ?? ""}`).join(",")}` : null, c.sourceList ? `${c.sourceList.kind}|${c.sourceList.pageNumber}|${c.sourceList.items.map((i) => `${i.asin}:${i.price}:${i.rank ?? ""}`).join(",")}` : null]);
   const [dup] = await d.select({ id: schema.companionCaptures.id, productId: schema.companionCaptures.productId }).from(schema.companionCaptures).where(and(eq(schema.companionCaptures.userId, userId), eq(schema.companionCaptures.dedupeKey, key), eq(schema.companionCaptures.status, "saved"))).limit(1);
   const baseRow = {
     userId,
@@ -293,7 +293,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     provenanceCategory: category,
     capturedAt: new Date(c.capturedAt),
     tokenId: opts.tokenId ?? null,
-    payload: { product: c.product, listing: c.listing, reviews: c.reviews, supplier: c.supplier, trend: c.trend, results: c.results, notes: c.notes },
+    payload: { product: c.product, listing: c.listing, reviews: c.reviews, supplier: c.supplier, trend: c.trend, results: c.results, sourceList: c.sourceList, notes: c.notes },
     fieldOrigins: f.origins,
     unavailable: f.unavailable,
     confidence: f.confidence,
@@ -350,6 +350,48 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     await finishImport(userId, importId, d, { refresh: false });
     supplierImportId = importId;
     saved.supplierObservation = res.inserted > 0;
+  }
+
+  // 6b. a supplier LIST page (Amazon search / Best Sellers): each priced product becomes a loose supplier
+  //     observation for the Opportunity Radar — never a product, never eBay demand. A rank, badge or
+  //     "bought in past month" is kept as the supplier's own text signal.
+  if (c.pageType === "source_list" && c.sourceList?.items.length) {
+    const list = c.sourceList;
+    const observedAt = new Date(c.capturedAt).toISOString();
+    const store = list.store ?? f.domain;
+    const priced = list.items.filter((i) => i.price !== null).slice(0, 120);
+    const records = priced.map((i) => ({
+      kind: "supplier_product",
+      dedupeKey: dedupeKey("supplier_list_item", [store, i.asin, observedAt.slice(0, 10), i.price]),
+      supplier: store,
+      productUrl: i.url,
+      supplierRef: i.asin,
+      title: i.title,
+      price: i.price,
+      postage: null,
+      currency: i.currency ?? currencyFromDomain(f.domain) ?? settings.currency,
+      deliveryEstimate: null,
+      deliveryDaysMin: null,
+      deliveryDaysMax: null,
+      stockStatus: "unknown",
+      variation: null,
+      brand: null,
+      attributes: Object.fromEntries(
+        Object.entries({ List: list.listName, Rank: i.rank ? `#${i.rank}` : null, Rating: i.rating !== null ? String(i.rating) : null, Ratings: i.reviewCount !== null ? String(i.reviewCount) : null, Badge: i.badge, Bought: i.salesIndicator, Sponsored: i.sponsored ? "yes" : null, Image: i.imageUrl }).filter((e): e is [string, string] => Boolean(e[1])),
+      ),
+      productId: null,
+      provenance: { ...captureProvenance(f, now, "supplier_observation"), source: "supplier_observation" },
+    }));
+    if (records.length) {
+      const { importId } = await beginImport(userId, { kind: "supplier_products", sourceType: "companion", fileName: null, fileHash: null, summary: { rowsTotal: records.length, rowsSkipped: list.items.length - records.length, duplicates: 0, stale: false } }, d);
+      const res = await appendImportRecords(userId, importId, { records: JSON.parse(JSON.stringify(records)), productId: null, createProducts: false }, d, { reanalyseCaptureProducts: false });
+      await finishImport(userId, importId, d, { refresh: false });
+      supplierImportId = importId;
+      saved.supplierObservation = res.inserted > 0;
+      warnings.push(`${res.inserted} product${res.inserted === 1 ? "" : "s"} from this list saved to your Opportunity Radar${list.items.length > priced.length ? ` (${list.items.length - priced.length} without a visible price skipped)` : ""}. Arbitra matches them to eBay demand it has seen — Amazon's ranking is never counted as eBay sales.`);
+    } else {
+      warnings.push("None of the products on this list showed a price, so nothing was saved.");
+    }
   }
 
   // 7. review intelligence (summary + excerpts the user chose; themes inferred from excerpts when not supplied)
@@ -505,7 +547,7 @@ export interface CaptureRowView {
   confidence: number;
   fieldOrigins: Record<string, string>;
   unavailable: string[];
-  payload: Pick<BrowserCapture, "product" | "listing" | "reviews" | "supplier" | "trend" | "notes"> & { results?: BrowserCapture["results"] };
+  payload: Pick<BrowserCapture, "product" | "listing" | "reviews" | "supplier" | "trend" | "notes"> & { results?: BrowserCapture["results"]; sourceList?: BrowserCapture["sourceList"] };
 }
 
 function rowView(r: typeof schema.companionCaptures.$inferSelect): CaptureRowView {

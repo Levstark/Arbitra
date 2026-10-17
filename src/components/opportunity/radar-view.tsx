@@ -47,7 +47,9 @@ function CandidateCard({ c, onAction, busy }: { c: RadarCandidate; onAction: (c:
       : "No dated sales seen"
     : "Not measured yet";
   const profit = c.product?.netProfit ?? c.profit?.net ?? null;
-  const excludes = c.product ? c.product.excludesPostage : c.profit?.excludesPostage;
+  const left = [!c.product && c.profit?.excludesSupplierDelivery ? "supplier delivery" : null, (c.product ? c.product.excludesPostage : c.profit?.excludesPostage) ? "your postage" : null].filter(Boolean);
+  const profitValue = profit !== null ? money(profit, currency)! : c.product ? "Not calculated yet" : "Needs both prices";
+  const profitSub = profit !== null ? (left.length ? `before ${left.join(" and ")}` : null) : c.product?.missing.length ? `needs ${c.product.missing.slice(0, 2).join(", ").toLowerCase()}` : null;
   const kinds = [...new Set(c.sources.map((s) => s.kind))];
   return (
     <article className="surface-panel flex min-w-0 flex-col gap-3 rounded-xl p-4" data-testid="radar-card" data-label={c.label} id={`candidate-${encodeURIComponent(c.id)}`}>
@@ -70,7 +72,7 @@ function CandidateCard({ c, onAction, busy }: { c: RadarCandidate; onAction: (c:
         <Row label="Demand" value={demand} sub={c.demand ? `From ${SCOPE_TEXT[c.demand.scope]}` : null} muted={!c.demand || (c.demand.soldObserved ?? 0) === 0} />
         <Row label="Typical sold price" value={money(c.soldPrice?.value, currency) ?? "Not captured yet"} sub={c.soldPrice && !c.soldPrice.includesPostage ? "item price — buyers' postage not shown" : null} muted={!c.soldPrice} />
         <Row label="Supplier price" value={c.supplier?.price !== null && c.supplier?.price !== undefined ? `${money(c.supplier.price, currency)} · ${c.supplier.name}` : "Not captured yet"} sub={c.supplier?.stock === "out_of_stock" ? "out of stock when seen" : null} muted={c.supplier?.price === null || c.supplier?.price === undefined} />
-        <Row label="Est. profit" value={profit !== null ? money(profit, currency)! : "Needs both prices"} sub={profit !== null && excludes ? "before your postage" : null} muted={profit === null} />
+        <Row label="Est. profit" value={profitValue} sub={profitSub} muted={profit === null} />
       </dl>
       {c.why.length ? (
         <ul className="space-y-1 text-xs leading-snug" data-testid="radar-why">
@@ -150,8 +152,11 @@ export function FindMore({ open }: { open: boolean }) {
           <Link href="/sellers" className="inline-flex min-h-11 items-center text-core underline underline-offset-4">Open Seller Intelligence</Link>
         </li>
         <li className="space-y-1">
-          <p className="font-medium">3. Save supplier products you&apos;re considering</p>
-          <p className="text-xs text-muted-foreground">Open the product on Amazon UK (or another supplier) and press the Companion. Arbitra matches it to eBay demand it has already seen.</p>
+          <p className="font-medium">3. Capture a supplier list</p>
+          <a href="https://www.amazon.co.uk/gp/bestsellers" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-core underline underline-offset-4" data-testid="radar-open-bestsellers">
+            Open Amazon UK Best Sellers <ArrowUpRight className="size-3.5" aria-hidden />
+          </a>
+          <p className="text-xs text-muted-foreground">Pick a category (or search Amazon) and press the Companion on the list. Every priced product lands here and is matched to eBay demand Arbitra has seen. Amazon&apos;s ranking is never counted as eBay sales.</p>
         </li>
       </ol>
     </details>

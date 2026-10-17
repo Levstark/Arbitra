@@ -38,6 +38,9 @@ const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
 /** eBay search filters kept on /sch/ pages (query, sold/completed, condition, format, price range, sort, page). */
 const EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat", "_ssn", "_sasl"];
 
+/** Amazon search parameters kept on /s pages: the words, department, refinements and page — never crid/qid/ref/sprefix. */
+const AMAZON_SEARCH_PARAMS = ["k", "i", "rh", "page", "s"];
+
 /** Query parameters kept per site (everything else — tracking, sessions, tokens — is dropped). */
 function keptParams(host: string): string[] {
   if (/(^|\.)trends\.google\./.test(host)) return ["q", "geo", "date", "gprop", "cat"];
@@ -71,7 +74,8 @@ export function sanitizeCaptureUrl(raw: string): SafeUrl | { ok: false; reason: 
   // eBay listings → /itm/<item number>
   const itm = /(^|\.)ebay\./.test(host) ? u.pathname.match(/\/itm\/(?:[^/]+\/)?(\d{9,15})(?:[/?]|$)/)?.[1] : null;
   if (itm) out.pathname = `/itm/${itm}`;
-  const keep = /(^|\.)ebay\./.test(host) && !u.pathname.startsWith("/sch/") ? [] : keptParams(host);
+  // eBay keeps its filters only on /sch/ result pages; Amazon only on /s search pages (the search, department, refinements, page)
+  const keep = /(^|\.)ebay\./.test(host) ? (u.pathname.startsWith("/sch/") ? keptParams(host) : []) : /(^|\.)amazon\./.test(host) ? (u.pathname === "/s" ? AMAZON_SEARCH_PARAMS : []) : keptParams(host);
   for (const [k, v] of u.searchParams) if (keep.includes(k.toLowerCase()) && v.length <= 200) out.searchParams.set(k, v);
   return { ok: true, url: out.toString(), domain: host.replace(/^www\./, "") };
 }
