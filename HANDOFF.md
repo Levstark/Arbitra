@@ -126,6 +126,9 @@ Remaining plan: D (performance, UX, unified dashboard), E (price, stock and perf
   - ui-flow 93/93
   - mobile-flow 28/28
   - a11y-audit: 46 page audits, 0 blocking
+- **Database:** migration 0014 applied to the deployed Supabase database with `npm run db:migrate`. `scripts/verify-database.mjs` found 45 tables, 15 migrations and 0 issues; the draft and market ownership probes passed and were rolled back.
+- **Secret scan:** 0 findings across 1,880 files and 1,367 history blobs; `.env.local` ignored.
+- Not re-run in C: obsidian-flow (offline). Obsidian code is untouched.
 
 ### Known limitations
 - The radar is only as wide as what the user captures. No background crawling until the robots checkpoint (I), and even then only permitted sources.
