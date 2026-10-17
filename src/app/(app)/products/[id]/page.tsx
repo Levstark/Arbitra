@@ -170,7 +170,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             <Freshness at={result.calculatedAt} now={new Date()} label="analysed" />
           </div> : null}
         </div>
-        <SecondaryActions>
+        <SecondaryActions collapsed={Boolean(summary)}>
           <Button asChild variant="outline" size="sm">
             <Link href={`/analyst?product=${product.id}`} data-testid="ask-analyst">
               <Sparkles className="size-4" /> Ask the analyst

@@ -520,6 +520,7 @@ await step("data inbox: supplier capture creates a real (non-demo) product", asy
   if (!capturedProductUrl) throw new Error("no product link");
   await page.goto(`${BASE}${capturedProductUrl}`);
   await page.locator('[data-testid="imported-evidence"]').waitFor({ timeout: 20000 });
+  await page.locator("#intelligence").waitFor({ state: "visible", timeout: 20000 }); // detail sections open after hydration
   const card = await page.locator("#intelligence").innerText();
   if (!/SUPPLIER OBSERVATION/.test(card)) throw new Error("supplier provenance badge missing");
   if (/DEMO DATA/.test(card)) throw new Error("capture product labelled demo");
@@ -541,8 +542,10 @@ await step("data inbox: Product Research capture refreshes the product's intelli
   if (!/refreshed/.test(await out.innerText())) throw new Error("product not refreshed");
   await activePanel().locator('[data-testid="research-list"]').waitFor({ timeout: 20000 });
   await page.goto(`${BASE}${capturedProductUrl}`);
+  await page.locator('[data-testid="imported-evidence"]').waitFor({ state: "visible", timeout: 20000 }); // detail sections open after hydration
   const ev = await page.locator('[data-testid="imported-evidence"]').innerText();
   if (!/Combined into the scores/.test(ev) || !/EBAY PRODUCT RESEARCH/.test(ev)) throw new Error("research evidence not combined");
+  await page.locator("#intelligence").waitFor({ state: "visible", timeout: 20000 }); // detail sections open after hydration
   const intel = await page.locator("#intelligence").innerText();
   if (!/Product Research/.test(intel)) throw new Error("demand not explained from Product Research");
   await shot("data-inbox-product-with-research");
@@ -701,8 +704,10 @@ await step("companion: history and capture details show provenance per field", a
 
 await step("companion: product page shows DIRECTLY OBSERVED evidence and refreshed intelligence", async () => {
   await page.goto(`${BASE}/products/${companionProductId}`);
+  await page.locator('[data-testid="imported-evidence"]').waitFor({ state: "visible", timeout: 20000 }); // detail sections open after hydration
   const ev = await page.locator('[data-testid="imported-evidence"]').innerText({ timeout: 20000 });
   if (!/DIRECTLY OBSERVED/.test(ev) || !/Combined into the scores/.test(ev)) throw new Error("companion evidence not shown/combined");
+  await page.locator("#intelligence").waitFor({ state: "visible", timeout: 20000 }); // detail sections open after hydration
   const intel = await page.locator("#intelligence").innerText();
   if (!/DIRECTLY OBSERVED/.test(intel) || /DEMO DATA/.test(intel)) throw new Error("intelligence provenance wrong");
   await assertCleanText("companion product");
