@@ -31,6 +31,8 @@ export function MarketResearchDialog({ productId, title, query, action }: { prod
   const [started, setStarted] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const busy = useRef(false);
+  // focus the first step, not the search box — on a phone that would pop the keyboard over the steps
+  const soldRef = useRef<HTMLAnchorElement>(null);
   const q = search.trim();
   const links = q ? ebaySearchLinks(q) : null;
 
@@ -71,7 +73,7 @@ export function MarketResearchDialog({ productId, title, query, action }: { prod
       <DialogTrigger asChild>
         <Button className="min-h-11 w-full sm:w-auto" data-testid="primary-market-action">{action === "REFRESH_MARKET_DATA" ? "REFRESH MARKET DATA" : "GET EBAY MARKET DATA"}</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto p-5" data-testid="market-research-dialog">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto p-5" data-testid="market-research-dialog" onOpenAutoFocus={(e) => { e.preventDefault(); soldRef.current?.focus(); }}>
         <DialogHeader>
           <DialogTitle>{action === "REFRESH_MARKET_DATA" ? "Refresh eBay market data" : "Get eBay market data"}</DialogTitle>
           <DialogDescription>Open the two eBay searches below and press the Arbitra Companion on each. They&apos;re saved to this product automatically.</DialogDescription>
@@ -89,7 +91,7 @@ export function MarketResearchDialog({ productId, title, query, action }: { prod
               {soldDone ? <span className="text-xs font-normal text-muted-foreground" data-testid="step-sold-done">{status!.sold.count} matched sales saved</span> : null}
             </p>
             <Button asChild className="min-h-11 w-full" variant={soldDone ? "outline" : "default"} disabled={!links}>
-              <a href={links ? attachGuidedMarketContext(links.sold, productId, "sold") : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!links} onClick={(e) => { if (!links) e.preventDefault(); else start(); }} data-testid="market-open-sold">
+              <a ref={soldRef} href={links ? attachGuidedMarketContext(links.sold, productId, "sold") : undefined} target="_blank" rel="noopener noreferrer" aria-disabled={!links} onClick={(e) => { if (!links) e.preventDefault(); else start(); }} data-testid="market-open-sold">
                 Open eBay sold results <ArrowUpRight aria-hidden />
               </a>
             </Button>
