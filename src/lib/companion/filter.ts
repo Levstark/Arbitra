@@ -83,8 +83,19 @@ export function filterCapture(c: BrowserCapture): { ok: true; value: FilteredCap
     : null;
   const supplier = c.supplier ? { ...c.supplier, name: txt(c.supplier.name, 120), url: link(c.supplier.url), deliveryEstimate: personal(c.supplier.deliveryEstimate, 200), variation: txt(c.supplier.variation, 200) } : null;
   const trend = c.trend ? { ...c.trend, query: txt(c.trend.query, 200), region: txt(c.trend.region, 60), period: txt(c.trend.period, 60), relatedQueries: c.trend.relatedQueries.map((e) => txt(e, 120)).filter((e): e is string => Boolean(e)), relatedTopics: c.trend.relatedTopics.map((e) => txt(e, 120)).filter((e): e is string => Boolean(e)) } : null;
+  // results pages: titles/sellers/notes are free text; links re-sanitised; nothing personal is on them
+  const results = c.results
+    ? {
+        ...c.results,
+        query: txt(c.results.query, 200),
+        items: c.results.items
+          .map((i) => ({ ...i, title: txt(i.title, 300) ?? "", url: link(i.url), condition: txt(i.condition, 80), seller: txt(i.seller, 160), endedText: txt(i.endedText, 80), quantitySoldText: txt(i.quantitySoldText, 60) }))
+          .filter((i) => i.title),
+      }
+    : null;
   const capture: BrowserCapture = {
     ...c,
+    results,
     source: { url: safe.url, domain: safe.domain, pageTitle: txt(c.source.pageTitle, 300) },
     product,
     listing,
@@ -93,11 +104,11 @@ export function filterCapture(c: BrowserCapture): { ok: true; value: FilteredCap
     trend,
     notes: personal(c.notes, 1000),
   };
-  const sections = { product, listing, reviews, supplier, trend } as Parameters<typeof fieldValue>[0];
+  const sections = { product, listing, reviews, supplier, trend, results } as Parameters<typeof fieldValue>[0];
   const userOnly = c.captureMethod === "manual_entry" || c.captureMethod === "paste";
   const origins: Record<string, FieldOrigin> = {};
   for (const [path, origin] of Object.entries(c.fieldOrigins)) {
-    if (!/^(product|listing|reviews|supplier|trend)\.[A-Za-z]+$/.test(path)) continue;
+    if (!/^(product|listing|reviews|supplier|trend|results)\.[A-Za-z]+$/.test(path)) continue;
     const v = fieldValue(sections, path);
     if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) continue;
     origins[path] = userOnly ? "user_supplied" : origin;
@@ -110,6 +121,6 @@ export function filterCapture(c: BrowserCapture): { ok: true; value: FilteredCap
     }
   }
   const comp = completeness(sections, c.pageType);
-  const unavailable = [...new Set([...comp.missing, ...c.unavailable.filter((p) => /^(product|listing|reviews|supplier|trend)\.[A-Za-z]+$/.test(p) && (fieldValue(sections, p) === null || fieldValue(sections, p) === undefined))])];
+  const unavailable = [...new Set([...comp.missing, ...c.unavailable.filter((p) => /^(product|listing|reviews|supplier|trend|results)\.[A-Za-z]+$/.test(p) && (fieldValue(sections, p) === null || fieldValue(sections, p) === undefined))])];
   return { ok: true, value: { capture, url: safe.url, domain: safe.domain, origins, unavailable, confidence: comp.confidence } };
 }

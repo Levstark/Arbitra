@@ -3,6 +3,9 @@ import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import { ownSalesEvidenceFor, type OwnSale } from "@/lib/ingestion/own-business";
+import { resolveSettings } from "@/lib/domain/settings";
+import { marketEvidence } from "@/lib/market/intelligence";
+import { loadMarketHistory, marketIntelligenceFor } from "../market/market-intelligence-service";
 import type { ImportedEvidence, ListingEvidence, ResearchEvidence, ReviewEvidence, SupplierEvidence, TrendEvidence, VisibleIndicator } from "@/lib/intelligence/evidence";
 
 /**
@@ -145,8 +148,11 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
     db.select().from(schema.marketResearchObservations).where(and(eq(schema.marketResearchObservations.userId, userId), inArray(schema.marketResearchObservations.productId, ids))).orderBy(desc(schema.marketResearchObservations.observedAt)),
     db.select().from(schema.supplierObservations).where(and(eq(schema.supplierObservations.userId, userId), inArray(schema.supplierObservations.productId, ids))).orderBy(desc(schema.supplierObservations.observedAt)),
     db.select().from(schema.trendObservations).where(and(eq(schema.trendObservations.userId, userId), inArray(schema.trendObservations.productId, ids))).orderBy(desc(schema.trendObservations.observedAt)),
-    db.select({ id: schema.products.id, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId }).from(schema.products).where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.products.id, ids))),
+    db.select({ id: schema.products.id, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId, title: schema.products.title, category: schema.products.category }).from(schema.products).where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.products.id, ids))),
   ]);
+  // eBay market history → the same market engine the product page uses
+  const [marketHistory, settingsRow] = await Promise.all([loadMarketHistory(db, userId, products.map((p) => p.id), now), db.select({ settings: schema.userSettings.settings }).from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1)]);
+  const strongSales30 = resolveSettings(settingsRow[0]?.settings).strongSales30;
   const refsByProduct = new Map<string, string[]>();
   for (const p of products) refsByProduct.set(p.id, [...new Set([p.asin, p.sourceProductId].filter((x): x is string => Boolean(x)).map((x) => x.toLowerCase()))]);
   const allRefs = [...new Set([...refsByProduct.values()].flat())];
@@ -194,8 +200,16 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
       reviews: rv.has(id) ? reviewRowToEvidence(rv.get(id)!) : null,
       listings: listingRowsToEvidence(listingRows.filter((x) => x.productId === id)),
       indicators: indicatorsBy.get(id) ?? [],
+      market: null,
     };
-    if (ev.research || ev.supplier || ev.trend || ev.ownSales || ev.reviews || ev.listings || ev.indicators?.length) out.set(id, ev);
+    const meta = products.find((p) => p.id === id);
+    const mh = marketHistory.get(id);
+    if (meta && mh?.snapshots.length) {
+      const res = r.get(id);
+      const intel = marketIntelligenceFor(meta, mh, { now, strongSales30, research: res ? { query: res.query, totalSold: res.totalSold, periodDays: res.periodDays, sellerCount: res.sellerCount, observedAt: res.observedAt.toISOString() } : null });
+      ev.market = marketEvidence(intel);
+    }
+    if (ev.research || ev.supplier || ev.trend || ev.ownSales || ev.reviews || ev.listings || ev.indicators?.length || ev.market) out.set(id, ev);
   }
   return out;
 }

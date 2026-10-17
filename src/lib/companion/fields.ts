@@ -24,10 +24,10 @@ export const ORIGIN_CATEGORY: Record<FieldOrigin, ProvenanceCategory> = { observ
 export const CAPTURE_METHODS = ["page_adapter", "user_selection", "manual_entry", "paste"] as const;
 export type CaptureMethod = (typeof CAPTURE_METHODS)[number];
 
-export const PAGE_TYPES = ["product", "listing", "reviews", "supplier", "trend", "generic"] as const;
+export const PAGE_TYPES = ["product", "listing", "reviews", "supplier", "trend", "generic", "search_results"] as const;
 export type PageType = (typeof PAGE_TYPES)[number];
 
-export const ADAPTER_IDS = ["amazon", "ebay_listing", "google_trends", "generic", "manual"] as const;
+export const ADAPTER_IDS = ["amazon", "ebay_listing", "ebay_search", "google_trends", "generic", "manual"] as const;
 export type AdapterId = (typeof ADAPTER_IDS)[number];
 
 export const STOCK_STATES = ["in_stock", "low_stock", "out_of_stock", "unknown"] as const;
@@ -41,6 +41,7 @@ export const CORE_FIELDS: Record<PageType, string[]> = {
   reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
   trend: ["trend.query", "trend.region", "trend.period", "trend.values"],
   generic: ["product.title", "product.price", "product.currency"],
+  search_results: ["results.query", "results.items", "results.totalResults"],
 };
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -80,12 +81,15 @@ export const FIELD_LABELS: Record<string, string> = {
   "trend.region": "Region",
   "trend.period": "Period",
   "trend.values": "Trend values",
+  "results.query": "Search term",
+  "results.items": "Result rows",
+  "results.totalResults": "Number of results",
 };
 
 const isPresent = (v: unknown) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0) && !(typeof v === "object" && !Array.isArray(v) && Object.values(v as object).every((x) => x === null || x === undefined));
 
 /** Read a "section.field" path from a capture-like object. */
-export function fieldValue(capture: Partial<Record<"product" | "listing" | "reviews" | "supplier" | "trend", Record<string, unknown> | null>>, path: string): unknown {
+export function fieldValue(capture: Partial<Record<"product" | "listing" | "reviews" | "supplier" | "trend" | "results", Record<string, unknown> | null>>, path: string): unknown {
   const [section, field] = path.split(".") as [keyof typeof capture, string];
   return capture[section]?.[field] ?? null;
 }

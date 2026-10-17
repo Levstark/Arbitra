@@ -254,8 +254,9 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
     detail: `${Math.round(ts.coreCoverage * 100)}% of key words found, ${Math.round(ts.precision * 100)}% of listing words relevant`,
   });
   if (ts.headMissing) {
-    differences.push(`Doesn't look like the same product type ("${ts.productType}")`);
-    caps.push({ cap: 50, reason: "Product type not found in listing" });
+    differences.push(gtinExact || exactCode || partialCode ? `Title words differ (no "${ts.head}") — identifier agrees` : `Doesn't look like the same product type ("${ts.productType}")`);
+    // an identical barcode or an agreeing model number outweighs title wording (sellers phrase titles differently)
+    if (!gtinExact && !exactCode && !partialCode) caps.push({ cap: 50, reason: "Product type not found in listing" });
   }
 
   // 5. Measurements ---------------------------------------------------------------------

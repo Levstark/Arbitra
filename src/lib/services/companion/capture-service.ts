@@ -19,6 +19,7 @@ import { analyseCaptureProduct, appendImportRecords, beginImport, finishImport, 
 import { getProductIntelligence } from "../intelligence/intelligence-service";
 import { loadUserSettings, recordImportObservation } from "../intelligence/observation-service";
 import { addToWatchlist } from "../watchlist-service";
+import { loadProductRow, storeMarketCapture } from "../market/market-capture";
 
 /**
  * Browser Companion captures → Arbitra.
@@ -39,7 +40,9 @@ export interface CaptureOutcome {
   refreshed: boolean;
   watchlisted: boolean;
   opportunity: { score: number | null; classification: string; confidence: string; headline: string; badges: string[] } | null;
-  saved: { supplierObservation: boolean; reviewObservation: boolean; listingObservation: boolean; trendObservation: boolean };
+  saved: { supplierObservation: boolean; reviewObservation: boolean; listingObservation: boolean; trendObservation: boolean; marketObservation?: boolean };
+  /** Results pages: rows stored and how many are the same product (EXACT/STRONG) or only possible matches. */
+  market?: { rows: number; matched: number; possible: number } | null;
   missing: string[];
   warnings: string[];
   links: { product: string | null; compare: string; history: string };
@@ -87,6 +90,10 @@ function matchProduct(products: ProductRef[], f: FilteredCapture): ProductRef | 
   }
   if (f.capture.pageType === "trend" && f.capture.trend?.query) {
     const hits = products.filter((x) => queryMatchesTitle(f.capture.trend!.query!, x.title));
+    if (hits.length === 1) return hits[0];
+  }
+  if (f.capture.pageType === "search_results" && f.capture.results?.query) {
+    const hits = products.filter((x) => queryMatchesTitle(f.capture.results!.query!, x.title));
     if (hits.length === 1) return hits[0];
   }
   return null;
@@ -244,7 +251,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   }
 
   // 3. duplicate: same page, same values, same day → recorded in history, no new observations
-  const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price]);
+  const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price, c.results ? `${c.results.kind}|${c.results.query}|${c.results.pageNumber}|${c.results.totalResults}|${c.results.items.map((i) => `${i.itemId ?? i.title}:${i.price}:${i.endedAt ?? ""}`).join(",")}` : null]);
   const [dup] = await d.select({ id: schema.companionCaptures.id, productId: schema.companionCaptures.productId }).from(schema.companionCaptures).where(and(eq(schema.companionCaptures.userId, userId), eq(schema.companionCaptures.dedupeKey, key), eq(schema.companionCaptures.status, "saved"))).limit(1);
   const baseRow = {
     userId,
@@ -260,7 +267,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     provenanceCategory: category,
     capturedAt: new Date(c.capturedAt),
     tokenId: opts.tokenId ?? null,
-    payload: { product: c.product, listing: c.listing, reviews: c.reviews, supplier: c.supplier, trend: c.trend, notes: c.notes },
+    payload: { product: c.product, listing: c.listing, reviews: c.reviews, supplier: c.supplier, trend: c.trend, results: c.results, notes: c.notes },
     fieldOrigins: f.origins,
     unavailable: f.unavailable,
     confidence: f.confidence,
@@ -297,10 +304,12 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     created = Boolean(row) && !products.some((p) => p.id === row.id);
   }
   if (!target && c.pageType === "listing") warnings.push("This listing isn't linked to one of your products — choose a product in the companion to compare it.");
+  if (!target && c.pageType === "search_results") warnings.push("These results aren't linked to one of your products — choose the product in the companion so Arbitra can match them.");
 
   // 5. capture history row
   const [captureRow] = await d.insert(schema.companionCaptures).values({ ...baseRow, productId: target?.id ?? null, status: "saved" }).returning();
-  const saved = { supplierObservation: false, reviewObservation: false, listingObservation: false, trendObservation: false };
+  const saved = { supplierObservation: false, reviewObservation: false, listingObservation: false, trendObservation: false, marketObservation: false };
+  let market: CaptureOutcome["market"] = null;
   let supplierImportId: string | null = null;
 
   // 6. supplier observation (through the import pipeline: validation, dedupe, provenance)
@@ -366,6 +375,17 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     saved.listingObservation = true;
   }
 
+  // 8b. market history: results pages and listing pages, identity-matched to the product (never overwritten)
+  if (c.pageType === "search_results" || c.pageType === "listing") {
+    const productRow = target ? await loadProductRow(d, target.id) : null;
+    const stored = await storeMarketCapture(d, userId, captureRow.id, c, productRow, captureProvenance(f, now, "browser_observed"), canonicalProductUrl(f.url));
+    if (stored.rows) {
+      saved.marketObservation = true;
+      market = { rows: stored.rows, matched: stored.matched, possible: stored.possible };
+      if (c.pageType === "search_results" && target && stored.matched === 0) warnings.push(stored.possible ? `${stored.possible} result${stored.possible === 1 ? " looks" : "s look"} similar but none is confirmed as this exact product — try a search with its brand and model.` : "None of these results match this product — check the search term.");
+    }
+  }
+
   // 9. Google Trends values (only those the page/user supplied)
   const tr = trendRecordFrom(f, now, target?.id ?? null);
   if (tr) {
@@ -414,6 +434,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     watchlisted,
     opportunity,
     saved,
+    market,
     missing: f.unavailable,
     warnings,
     links: { product: target ? `/products/${target.id}` : null, compare: `/companion/captures/${captureRow.id}`, history: "/companion" },

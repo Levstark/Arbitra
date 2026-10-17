@@ -8,7 +8,8 @@
     listing: ["listing.title", "listing.price", "listing.postage", "listing.condition", "listing.seller", "listing.listingId"],
     reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
     trend: ["trend.query", "trend.region", "trend.period", "trend.values"],
-    generic: ["product.title", "product.price", "product.currency"]
+    generic: ["product.title", "product.price", "product.currency"],
+    search_results: ["results.query", "results.items", "results.totalResults"]
   };
   var isPresent = (v) => v !== null && v !== void 0 && v !== "" && !(Array.isArray(v) && v.length === 0) && !(typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x === null || x === void 0));
   function fieldValue(capture, path) {
@@ -46,9 +47,11 @@
   }
   var PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)|\.(local|internal|lan|home|corp)$/i;
   var PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
+  var EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat"];
   function keptParams(host) {
     if (/(^|\.)trends\.google\./.test(host)) return ["q", "geo", "date", "gprop", "cat"];
-    if (/(^|\.)amazon\./.test(host) || /(^|\.)ebay\./.test(host)) return [];
+    if (/(^|\.)amazon\./.test(host)) return [];
+    if (/(^|\.)ebay\./.test(host)) return EBAY_SEARCH_PARAMS;
     return ["id", "pid", "product", "product_id", "productid", "item", "item_id", "sku", "variant", "v", "p", "asin"];
   }
   function sanitizeCaptureUrl(raw) {
@@ -68,7 +71,7 @@
     if (asin) out.pathname = `/dp/${asin.toUpperCase()}`;
     const itm = /(^|\.)ebay\./.test(host) ? u.pathname.match(/\/itm\/(?:[^/]+\/)?(\d{9,15})(?:[/?]|$)/)?.[1] : null;
     if (itm) out.pathname = `/itm/${itm}`;
-    const keep = keptParams(host);
+    const keep = /(^|\.)ebay\./.test(host) && !u.pathname.startsWith("/sch/") ? [] : keptParams(host);
     for (const [k, v] of u.searchParams) if (keep.includes(k.toLowerCase()) && v.length <= 200) out.searchParams.set(k, v);
     return { ok: true, url: out.toString(), domain: host.replace(/^www\./, "") };
   }
@@ -625,8 +628,163 @@
     }
   };
 
+  // src/lib/companion/adapters/ebay-search.ts
+  var MONTHS2 = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+  function parseEbayDate(text) {
+    if (!text) return null;
+    const t = text.replace(/\s+/g, " ");
+    let m = t.match(/(\d{1,2})\s+([A-Za-z]{3,5})\.?\s+(\d{4})/);
+    let day;
+    let mon;
+    let year;
+    if (m) {
+      day = Number(m[1]);
+      mon = MONTHS2[m[2].toLowerCase()];
+      year = Number(m[3]);
+    } else {
+      m = t.match(/([A-Za-z]{3,5})\.?\s+(\d{1,2}),?\s+(\d{4})/);
+      if (!m) return null;
+      mon = MONTHS2[m[1].toLowerCase()];
+      day = Number(m[2]);
+      year = Number(m[3]);
+    }
+    if (mon === void 0 || day < 1 || day > 31 || year < 2e3 || year > 2100) return null;
+    const d = new Date(Date.UTC(year, mon, day));
+    return d.getUTCDate() === day ? d.toISOString() : null;
+  }
+  function parseSoldCount(text) {
+    if (!text) return null;
+    const m = text.match(/(\d[\d.,]*)\s*([kKmM])?\+?\s*sold/);
+    if (!m) return null;
+    const base = Number(m[1].replace(/,(?=\d{3}\b)/g, "").replace(",", "."));
+    if (!Number.isFinite(base)) return null;
+    const mult = m[2] ? /[kK]/.test(m[2]) ? 1e3 : 1e6 : 1;
+    return Math.round(base * mult);
+  }
+  function parseResultCount(text) {
+    if (!text) return null;
+    const m = text.replace(/\s+/g, " ").match(/(\d[\d,.]*)\s*\+?\s*results?/i);
+    if (!m) return null;
+    const v = Number(m[1].replace(/[,.](?=\d{3}\b)/g, ""));
+    return Number.isFinite(v) ? v : null;
+  }
+  var ITEM_SELECTORS = ["li.s-item", "li.s-card", "div.s-item", "div.s-card"];
+  var txt = (el, max = 300) => clean(el?.textContent ?? null, max);
+  function pick(el, selectors, max = 300) {
+    for (const s of selectors) {
+      const t = txt(el.querySelector(s), max);
+      if (t) return t;
+    }
+    return null;
+  }
+  function itemIdOf(el) {
+    const attr = el.getAttribute("data-listingid") ?? el.getAttribute("data-itemid");
+    const link = el.querySelector("a.s-item__link, a.su-link, a[href*='/itm/']");
+    const href = link?.getAttribute("href") ?? null;
+    const id = (attr && /^\d{9,15}$/.test(attr) ? attr : null) ?? href?.match(/\/itm\/(?:[^/?#]+\/)?(\d{9,15})/)?.[1] ?? null;
+    return { id, url: id ? `https://www.ebay.co.uk/itm/${id}` : null };
+  }
+  function postageOf(el) {
+    const text = pick(el, [".s-item__shipping", ".s-item__logisticsCost", ".s-item__freeXDays", ".s-card__shipping"], 120) ?? [...el.querySelectorAll(".s-card__attribute-row, .su-styled-text")].map((n) => txt(n, 120)).find((t) => t && /postage|delivery|shipping/i.test(t)) ?? null;
+    if (!text) return { value: null, text: null };
+    if (/free\s+(postage|delivery|shipping)/i.test(text)) return { value: 0, text };
+    if (/not specified|collection only|collection in person/i.test(text)) return { value: null, text };
+    return { value: parseAmount(text), text };
+  }
+  function sellerOf(el) {
+    const t = pick(el, [".s-item__seller-info-text", ".s-item__seller-info", ".s-card__seller"], 160) ?? [...el.querySelectorAll(".s-card__attribute-row, .su-styled-text")].map((n) => txt(n, 160)).find((x) => x && /\d+(?:\.\d)?%\s*positive|\(\d[\d,.]*[kK]?\)/.test(x)) ?? null;
+    if (!t) return null;
+    const name = t.replace(/^seller:\s*/i, "").split(/\s|\(/)[0];
+    return name && name.length >= 2 && name.length <= 64 ? name : null;
+  }
+  function extractResultItems(doc, ctx) {
+    const seen = /* @__PURE__ */ new Set();
+    const els = [];
+    for (const sel of ITEM_SELECTORS) doc.querySelectorAll(sel).forEach((e) => {
+      if (!seen.has(e) && ![...seen].some((p) => p.contains(e))) {
+        seen.add(e);
+        els.push(e);
+      }
+    });
+    const out = [];
+    for (const el of els) {
+      const rawTitle = pick(el, [".s-item__title", ".s-card__title", "[role=heading]", "h3"], 400);
+      const title = rawTitle?.replace(/^(new listing|sponsored)\s*/i, "").replace(/\s*opens in a new window or tab$/i, "").trim().slice(0, 300) ?? null;
+      if (!title || /^shop on ebay$/i.test(title)) continue;
+      const { id, url } = itemIdOf(el);
+      const priceText = pick(el, [".s-item__price", ".s-card__price"], 80);
+      const price = priceText && /\bto\b/i.test(priceText) ? null : parseAmount(priceText);
+      const currency = currencyFromText(priceText) ?? (price !== null ? currencyFromDomain(ctx.domain) : null);
+      const postage = postageOf(el);
+      const allText = clean(el.textContent, 2e3) ?? "";
+      const endedText = pick(el, [".s-item__caption--signal", ".s-item__title--tagblock .POSITIVE", ".s-item__title--tagblock .NEGATIVE", ".s-item__ended-date", ".s-item__endedDate", ".s-card__caption"], 80) ?? allText.match(/\b(Sold|Ended)\s+\d{1,2}\s+[A-Za-z]{3,5}\.?\s+\d{4}/)?.[0] ?? null;
+      const endedAt = parseEbayDate(endedText);
+      const status = ctx.kind === "search" ? "active" : endedText && /^\s*ended/i.test(endedText) ? "unsold" : ctx.kind === "sold" || endedText && /sold/i.test(endedText) ? "sold" : "unsold";
+      const soldText = pick(el, [".s-item__quantitySold", ".s-item__hotness", ".s-card__hotness"], 60) ?? allText.match(/\b\d[\d.,]*\s*[kKmM]?\+?\s+sold\b/)?.[0] ?? null;
+      const bestOffer = /best\s*offer\s*accepted/i.test(allText) ? "accepted" : /or\s+best\s+offer/i.test(allText) ? "available" : "none";
+      const promoted = Boolean(el.querySelector("[aria-label*='Sponsored'], .s-item__sep [role=text]")) || /(^|\s)Sponsored(\s|$)/.test(allText);
+      out.push({
+        itemId: id,
+        title,
+        url,
+        price,
+        postage: postage.value,
+        currency: currency ?? null,
+        condition: pick(el, [".SECONDARY_INFO", ".s-item__subtitle .SECONDARY_INFO", ".s-card__subtitle"], 80),
+        seller: sellerOf(el),
+        status,
+        endedAt: status === "active" ? null : endedAt,
+        endedText: status === "active" ? null : endedText,
+        quantitySoldText: soldText && /sold/i.test(soldText) ? soldText : null,
+        quantitySold: soldText ? parseSoldCount(soldText) : null,
+        bestOffer,
+        promoted,
+        position: out.length + 1
+      });
+      if (out.length >= 240) break;
+    }
+    return out;
+  }
+  var ebaySearchAdapter = {
+    id: "ebay_search",
+    version: 1,
+    label: "eBay search results",
+    matches: (u) => /(^|\.)ebay\.(co\.uk|com|de|fr|it|es|ca|com\.au|ie)$/.test(u.hostname) && u.pathname.startsWith("/sch/"),
+    extract(doc, ctx) {
+      const o = new OriginTracker();
+      const u = new URL(ctx.url);
+      const p = (k) => [...u.searchParams.entries()].find(([key]) => key.toLowerCase() === k.toLowerCase())?.[1] ?? null;
+      const sold = p("LH_Sold") === "1";
+      const completed = p("LH_Complete") === "1";
+      const kind = sold ? "sold" : completed ? "completed" : "search";
+      const filters = {};
+      for (const [k, v] of u.searchParams) if (k !== "_nkw") filters[k] = v.slice(0, 100);
+      const items = extractResultItems(doc, { domain: ctx.domain, kind });
+      const countText = [".srp-controls__count-heading", ".srp-controls__count", "h1.srp-controls__count-heading"].map((s) => clean(doc.querySelector(s)?.textContent ?? null, 200)).find(Boolean) ?? null;
+      const totalResults = parseResultCount(countText);
+      const page = Number(p("_pgn") ?? "1");
+      const results = {
+        kind,
+        query: o.set("results.query", clean(p("_nkw"), 200), "observed"),
+        filters,
+        pageNumber: Number.isInteger(page) && page >= 1 ? page : 1,
+        totalResults: o.set("results.totalResults", totalResults, "observed"),
+        // the engine checks the dates itself; it never assumes the sort order from the URL
+        sortedByRecent: null,
+        items: o.set("results.items", items, "observed") ?? []
+      };
+      const dated = items.filter((i) => i.endedAt).length;
+      const notes = [
+        `${items.length} result${items.length === 1 ? "" : "s"} on this page${totalResults !== null ? ` of ${totalResults.toLocaleString("en-GB")}` : ""}.`,
+        kind === "sold" ? `${dated} with a visible sold date. eBay shows about 90 days of sold listings; capture again over time to build history.` : kind === "completed" ? "Completed results include listings that ended without selling." : "Active listings \u2014 asking prices, not sold prices.",
+        "\u201CN sold\u201D counters are kept as text and never treated as dated sales."
+      ].join(" ");
+      return { pageType: "search_results", pageTitle: clean(doc.title, 300), results, fieldOrigins: o.origins, unavailable: totalResults === null ? ["results.totalResults"] : [], notes };
+    }
+  };
+
   // src/lib/companion/adapters/index.ts
-  var ADAPTERS = [amazonAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
+  var ADAPTERS = [amazonAdapter, ebaySearchAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
   function pickAdapter(rawUrl) {
     try {
       const u = new URL(rawUrl);
@@ -653,7 +811,7 @@
     } catch (err) {
       return { ok: false, blocked: false, reason: `Couldn't read this page (${err instanceof Error ? err.message : "unknown error"}) \u2014 use generic capture and type the values.` };
     }
-    const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null) };
+    const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null), results: out.results ?? null };
     const pageType = out.pageType;
     const c = completeness(sections, pageType);
     const draft = {

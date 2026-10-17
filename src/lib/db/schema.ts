@@ -767,7 +767,7 @@ export const companionCaptures = pgTable("companion_captures", {
   index("companion_captures_user_dedupe_idx").on(t.userId, t.dedupeKey),
   index("companion_captures_user_time_idx").on(t.userId, t.receivedAt),
   index("companion_captures_product_time_idx").on(t.productId, t.capturedAt),
-  check("companion_captures_page_type_check", sql`${t.pageType} in ('product', 'listing', 'reviews', 'supplier', 'trend', 'generic')`),
+  check("companion_captures_page_type_check", sql`${t.pageType} in ('product', 'listing', 'reviews', 'supplier', 'trend', 'generic', 'search_results')`),
   check("companion_captures_method_check", sql`${t.captureMethod} in ('page_adapter', 'user_selection', 'manual_entry', 'paste')`),
   check("companion_captures_category_check", sql`${t.provenanceCategory} in ('DIRECTLY_OBSERVED', 'USER_SUPPLIED')`),
   check("companion_captures_status_check", sql`${t.status} in ('saved', 'duplicate')`),
@@ -828,6 +828,83 @@ export const listingObservations = pgTable("listing_observations", {
   index("listing_obs_product_time_idx").on(t.productId, t.observedAt),
   index("listing_obs_user_time_idx").on(t.userId, t.observedAt),
   check("listing_obs_values_check", sql`(${t.price} is null or ${t.price} >= 0) and (${t.postage} is null or ${t.postage} >= 0) and (${t.soldCount} is null or ${t.soldCount} >= 0)`),
+]);
+
+// ---------------------------------------------------------------------------
+// Market observations (public eBay pages the user captured) — historical, never overwritten
+// ---------------------------------------------------------------------------
+
+/** One captured public results page (search / sold / completed) or listing page. */
+export const marketSnapshots = pgTable("market_snapshots", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  captureRowId: uuid("capture_row_id").notNull().references(() => companionCaptures.id, { onDelete: "cascade" }),
+  marketplace: text("marketplace").notNull().default("ebay_uk"),
+  /** search (active results) · sold · completed · listing */
+  kind: text("kind").notNull(),
+  query: text("query"),
+  /** The page's own filters (sold, completed, condition, buy-it-now, price range, sort). */
+  filters: jsonb("filters").notNull().default({}),
+  pageNumber: integer("page_number"),
+  /** The visible "N results" figure, when the page showed it. */
+  totalResults: integer("total_results"),
+  rowsOnPage: integer("rows_on_page").notNull(),
+  sortedByRecent: boolean("sorted_by_recent"),
+  sourceUrl: text("source_url").notNull(),
+  currency: text("currency"),
+  observedAt: ts("observed_at").notNull(),
+  provenance: jsonb("provenance").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("market_snapshots_user_time_idx").on(t.userId, t.observedAt),
+  index("market_snapshots_product_time_idx").on(t.productId, t.observedAt),
+  check("market_snapshots_kind_check", sql`${t.kind} in ('search', 'sold', 'completed', 'listing')`),
+  check("market_snapshots_counts_check", sql`${t.rowsOnPage} >= 0 and (${t.totalResults} is null or ${t.totalResults} >= 0) and (${t.pageNumber} is null or ${t.pageNumber} >= 1)`),
+]);
+
+/** One result row exactly as the page showed it, with its identity match to the linked product. */
+export const marketObservations = pgTable("market_observations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  snapshotId: uuid("snapshot_id").notNull().references(() => marketSnapshots.id, { onDelete: "cascade" }),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  itemId: text("item_id"),
+  title: text("title").notNull(),
+  url: text("url"),
+  price: money("price"),
+  postage: money("postage"),
+  currency: text("currency"),
+  condition: text("condition"),
+  /** Public seller name as shown; scrubbed by the eBay account-deletion handler. */
+  seller: text("seller"),
+  /** active · sold · unsold (ended without selling) */
+  status: text("status").notNull(),
+  /** Sold / ended date shown on the page. */
+  endedAt: ts("ended_at"),
+  quantitySold: integer("quantity_sold"),
+  quantitySoldText: text("quantity_sold_text"),
+  /** none · available ("or Best Offer") · accepted ("Best offer accepted": the real price isn't shown) */
+  bestOffer: text("best_offer").notNull().default("none"),
+  promoted: boolean("promoted").notNull().default(false),
+  position: integer("position"),
+  pageNumber: integer("page_number"),
+  identifiers: jsonb("identifiers").notNull().default({}),
+  itemSpecifics: jsonb("item_specifics").notNull().default({}),
+  matchClass: text("match_class").notNull(),
+  matchScore: integer("match_score").notNull(),
+  matchReasons: jsonb("match_reasons").notNull().default({}),
+  observedAt: ts("observed_at").notNull(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("market_obs_product_time_idx").on(t.productId, t.observedAt),
+  index("market_obs_user_time_idx").on(t.userId, t.observedAt),
+  index("market_obs_snapshot_idx").on(t.snapshotId),
+  index("market_obs_user_item_idx").on(t.userId, t.itemId),
+  check("market_obs_status_check", sql`${t.status} in ('active', 'sold', 'unsold')`),
+  check("market_obs_best_offer_check", sql`${t.bestOffer} in ('none', 'available', 'accepted')`),
+  check("market_obs_match_check", sql`${t.matchClass} in ('EXACT', 'STRONG', 'POSSIBLE', 'WEAK', 'NONE') and ${t.matchScore} between 0 and 100`),
+  check("market_obs_values_check", sql`(${t.price} is null or ${t.price} >= 0) and (${t.postage} is null or ${t.postage} >= 0) and (${t.quantitySold} is null or ${t.quantitySold} >= 0)`),
 ]);
 
 // ---------------------------------------------------------------------------

@@ -81,7 +81,8 @@ export function gapActions(productId: string, url?: string | null) {
   const sales = { label: "Import your Seller Hub sales", href: "/data" };
   const target = { label: "Set a target price", href: `/calculator?product=${productId}` };
   const postage = { label: "Set your postage cost", href: "/settings#fees" };
-  return { capture, manual, research, sales, target, postage };
+  const market = { label: "Capture eBay sold results", href: `/companion?product=${productId}&market=1` };
+  return { capture, manual, research, sales, target, postage, market };
 }
 
 /** How strong the evidence behind a product's decision is, and exactly what is missing. */
@@ -98,13 +99,15 @@ export function evidenceStrength(d: ProductDossier, now: Date, opts: { contradic
 
   const se = d.salesEvidence;
   const matched = (d.market.competitorCount ?? 0) > 0;
-  const demandScope: DemandScope = se === "own_sales" || ((se === "real" || se === "observed") && matched) ? "product" : se === "research" || se === "real" || se === "observed" ? "query" : se === "estimated" ? "estimate" : "none";
-  if (demandScope === "none") gaps.push({ key: "demand", label: "Demand evidence", why: "Nothing shows this item actually sells. Page indicators, review counts and search interest are context, not sales.", blocking: true, actions: [a.research, a.sales] });
+  // eBay sold results the user captured that Arbitra matched to THIS product (EXACT/STRONG) are product-level
+  const marketProduct = se === "observed" && ev?.market?.demandScope === "product";
+  const demandScope: DemandScope = se === "own_sales" || ((se === "real" || se === "observed") && matched) || marketProduct ? "product" : se === "research" || se === "real" || se === "observed" ? "query" : se === "estimated" ? "estimate" : "none";
+  if (demandScope === "none") gaps.push({ key: "demand", label: "Demand evidence", why: "Nothing shows this item actually sells. Page indicators, review counts and search interest are context, not sales.", blocking: true, actions: [a.market, a.research, a.sales] });
   if (d.market.uniqueSellers === null && ev?.research?.sellerCount == null) gaps.push({ key: "competition", label: "Competition", why: "The number of competing sellers is unknown.", blocking: false, actions: [a.research] });
   if (p.ownPostage === null && p.supplierPrice !== null && p.salePrice !== null) gaps.push({ key: "postage", label: "Your postage cost", why: "Profit shown EXCLUDES what you pay to post each order — set it once in Settings.", blocking: false, actions: [a.postage] });
 
   const supplierAgeDays = p.supplierPriceSource === "supplier_observation" && ev?.supplier ? ageDays(ev.supplier.observedAt, now) : p.supplierPrice !== null && d.analysedAt ? ageDays(d.analysedAt, now) : null;
-  const demandAgeDays = se === "research" && ev?.research ? ageDays(ev.research.observedAt, now) : se === "own_sales" && ev?.ownSales ? ageDays(ev.ownSales.lastSaleAt, now) : demandScope !== "none" && d.analysedAt ? ageDays(d.analysedAt, now) : null;
+  const demandAgeDays = se === "research" && ev?.research ? ageDays(ev.research.observedAt, now) : se === "own_sales" && ev?.ownSales ? ageDays(ev.ownSales.lastSaleAt, now) : marketProduct && ev?.market?.latestObservedAt ? ageDays(ev.market.latestObservedAt, now) : demandScope !== "none" && d.analysedAt ? ageDays(d.analysedAt, now) : null;
 
   let strength: EvidenceStrength;
   if (gaps.some((g) => g.blocking)) {
@@ -116,13 +119,20 @@ export function evidenceStrength(d: ProductDossier, now: Date, opts: { contradic
       demandScope === "product"
         ? se === "own_sales"
           ? "Demand comes from your own verified sales of this item."
-          : "Demand comes from reported sold data on listings matched to this exact item."
+          : marketProduct
+            ? `Demand comes from eBay sold results matched to this exact item (${ev!.market!.sameProductSales} sales on ${ev!.market!.independentCaptures} capture day${ev!.market!.independentCaptures === 1 ? "" : "s"}).`
+            : "Demand comes from reported sold data on listings matched to this exact item."
         : demandScope === "query"
           ? se === "research"
             ? `Demand comes from eBay Product Research for “${ev?.research?.query ?? "your search"}” — a search, which may include similar items.`
             : "Sold data covers similar listings, not a confirmed exact match."
           : "Demand is only an estimate (lifetime sold ÷ listing age), not reported sales.",
     );
+    if (marketProduct && ev?.market && ev.market.confidence !== "STRONG") {
+      // one capture day, few matched sales or an older capture: real, but not yet strong
+      strength = capStrength(strength, ev.market.confidence === "MODERATE" ? "MODERATE" : "WEAK");
+      reasons.push(ev.market.independentCaptures < 2 ? "Matched sold results come from one capture day — capture again on another day to confirm." : "Not enough matched sold results yet for strong evidence.");
+    }
     if (p.salePriceBasis === "target") {
       strength = capStrength(strength, "MODERATE");
       reasons.push("The selling price is your own target, not sold-price evidence.");
@@ -138,11 +148,11 @@ export function evidenceStrength(d: ProductDossier, now: Date, opts: { contradic
       strength = "MODERATE";
       reasons.push(`The supplier price is ${days(supplierAgeDays)} old.`);
     }
-    const demandLimit = se === "own_sales" ? STRENGTH_FRESHNESS.ownSales : se === "research" ? STRENGTH_FRESHNESS.demand : STRENGTH_FRESHNESS.analysis;
+    const demandLimit = se === "own_sales" ? STRENGTH_FRESHNESS.ownSales : se === "research" || marketProduct ? STRENGTH_FRESHNESS.demand : STRENGTH_FRESHNESS.analysis;
     if (demandAgeDays !== null && demandAgeDays > demandLimit) {
       strength = down(strength);
       reasons.push(`The demand evidence is ${days(demandAgeDays)} old.`);
-      gaps.push({ key: "stale_demand", label: "Fresh demand evidence", why: `The demand evidence is ${days(demandAgeDays)} old.`, blocking: false, actions: [se === "own_sales" ? a.sales : a.research] });
+      gaps.push({ key: "stale_demand", label: "Fresh demand evidence", why: `The demand evidence is ${days(demandAgeDays)} old.`, blocking: false, actions: [se === "own_sales" ? a.sales : marketProduct ? a.market : a.research] });
     }
     if ((opts.contradictions ?? 0) > 0 && strength === "STRONG") {
       strength = "MODERATE";

@@ -92,6 +92,13 @@
       "when": 1791474908126,
       "tag": "0012_draft_revision_history",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1792195230200,
+      "tag": "0013_market_observations",
+      "breakpoints": true
     }
   ]
 }

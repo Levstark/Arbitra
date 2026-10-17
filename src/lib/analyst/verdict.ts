@@ -120,7 +120,7 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
   if (rank(v) < rank("SELL") && rank(v) >= rank("RESEARCH_MORE")) {
     if (!soldDemand) upgradeIf.push("Sold-data evidence: import eBay Product Research for this product's search, or your own Seller Hub sales.");
     if (d.profit.marginPct === null) upgradeIf.push("A supplier price and a selling price, so the margin can be calculated.");
-    else if (d.profit.salePriceBasis !== "research_sold" && d.profit.salePriceBasis !== "target") upgradeIf.push("An average SOLD price (eBay Product Research) instead of asking prices.");
+    else if (d.profit.salePriceBasis !== "research_sold" && d.profit.salePriceBasis !== "observed_sold" && d.profit.salePriceBasis !== "target") upgradeIf.push("An average SOLD price (eBay Product Research) instead of asking prices.");
     if (contradictions.length) upgradeIf.push("Evidence that resolves the contradiction(s) above (e.g. newer own-store data).");
     if (!d.evidence?.supplier) upgradeIf.push("A recent supplier capture (price, stock, delivery).");
     if (d.isDemo) upgradeIf.push("Real data — analyse the product with a live source or import your own data.");

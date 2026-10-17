@@ -24,6 +24,7 @@ interface Outcome {
   refreshed: boolean;
   watchlisted: boolean;
   opportunity: { score: number | null; classification: string; confidence: string; headline: string } | null;
+  market?: { rows: number; matched: number; possible: number } | null;
   missing: string[];
   warnings: string[];
   links: { product: string | null; compare: string; history: string };
@@ -37,10 +38,13 @@ const state: {
   edits: Record<string, EditValue>;
   includeExcerpts: boolean;
   createProduct: boolean;
+  /** Your products (from the session check) and the one a results / listing page is compared with. */
+  products: Array<{ id: string; title: string }>;
+  productId: string | null;
   outcome: Outcome | null;
   busy: boolean;
   message: { kind: "error" | "info"; text: string } | null;
-} = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, outcome: null, busy: false, message: null };
+} = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, products: [], productId: null, outcome: null, busy: false, message: null };
 
 const root = () => document.getElementById("app") as HTMLElement;
 
@@ -62,12 +66,14 @@ const GROUPS: Record<string, string[]> = {
   product: ["product.title", "product.price", "product.currency", "product.previousPrice", "product.availability", "product.deliveryEstimate", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.sku", "product.brand", "product.model", "product.mpn", "product.gtin", "product.colour", "product.size", "product.material", "product.category", "product.variation", "supplier.name"],
   listing: ["listing.title", "listing.price", "listing.postage", "listing.currency", "listing.condition", "listing.seller", "listing.sellerFeedbackPct", "listing.listingId", "listing.soldIndicator"],
   trend: ["trend.query", "trend.region", "trend.period"],
+  results: ["results.query", "results.totalResults"],
 };
 const EXTRA_LABELS: Record<string, string> = { "product.sku": "SKU / product ID", "supplier.name": "Supplier", "listing.sellerFeedbackPct": "Seller feedback %", "listing.soldIndicator": "Sold indicator (as shown)" };
 
 function groupFor(d: CaptureDraft): string[] {
   if (d.pageType === "listing") return GROUPS.listing;
   if (d.pageType === "trend") return GROUPS.trend;
+  if (d.pageType === "search_results") return GROUPS.results;
   return GROUPS.product;
 }
 
@@ -157,7 +163,7 @@ async function send(opts: { addToWatchlist?: boolean } = {}): Promise<Outcome | 
   state.message = null;
   render();
   try {
-    const payload = buildPayload(d, { createProduct: state.createProduct, addToWatchlist: opts.addToWatchlist });
+    const payload = buildPayload(d, { createProduct: state.createProduct, addToWatchlist: opts.addToWatchlist, productId: state.productId });
     const out = await api<Outcome>("/api/companion/capture", { method: "POST", body: payload });
     state.outcome = out;
     return out;
@@ -247,6 +253,30 @@ function renderCapture(): HTMLElement[] {
     const dist = d.reviews.distribution ? Object.entries(d.reviews.distribution).sort((a, b) => Number(b[0]) - Number(a[0])).map(([k, v]) => `${k}★ ${v}%`).join(" · ") : null;
     parts.push(el("p", { class: "note" }, `Reviews: ${d.reviews.averageRating ?? "—"}★ from ${d.reviews.reviewCount?.toLocaleString("en-GB") ?? "—"} ratings${dist ? ` (${dist})` : ""}${d.reviews.excerpts?.length ? ` · ${d.reviews.excerpts.length} excerpt(s)` : ""}`));
   }
+  if (d.pageType === "search_results" && d.results) {
+    const items = d.results.items;
+    const dated = items.filter((i) => i.endedAt).length;
+    const sponsored = items.filter((i) => i.promoted).length;
+    parts.push(el("p", { class: "note", "data-testid": "results-summary" }, `${d.results.kind === "sold" ? "SOLD results" : d.results.kind === "completed" ? "COMPLETED results" : "Active listings"} · ${items.length} row${items.length === 1 ? "" : "s"}${d.results.kind !== "search" ? ` (${dated} with a sold/ended date)` : ""}${sponsored ? ` · ${sponsored} sponsored` : ""}. Arbitra matches each row to your product — similar items never count as its sales.`));
+  }
+  if (d.pageType === "search_results" || d.pageType === "listing") {
+    parts.push(
+      el(
+        "label",
+        { class: "block" },
+        el("span", { class: "k" }, "Compare with your product"),
+        el(
+          "select",
+          { "data-testid": "link-product", onchange: (e) => { state.productId = (e.target as HTMLSelectElement).value || null; } },
+          ...[{ id: "", title: "Match automatically (by the search term)" }, ...state.products].map((p) => {
+            const opt = el("option", { value: p.id }, p.title);
+            if ((state.productId ?? "") === p.id) opt.selected = true;
+            return opt;
+          }),
+        ),
+      ),
+    );
+  }
   if (d.notes) parts.push(el("p", { class: "note", "data-testid": "adapter-note" }, d.notes));
   if (d.product?.salesIndicator) parts.push(el("p", { class: "note" }, `Visible indicator: “${d.product.salesIndicator}” — saved as text, never treated as sales.`));
   parts.push(
@@ -272,6 +302,7 @@ function renderOutcome(o: Outcome): HTMLElement {
     { class: "outcome", "data-testid": "outcome" },
     el("p", { class: "ok" }, o.status === "saved" ? "Saved to Arbitra" : "Already captured — saved in your history"),
     o.product ? el("p", {}, `${o.product.created ? "New product: " : "Product: "}${o.product.title}${o.product.isDemo ? " (demo — not combined)" : ""}`) : el("p", {}, "Not linked to a product."),
+    o.market ? el("p", { class: "note" }, `${o.market.rows} row${o.market.rows === 1 ? "" : "s"} saved to market history · ${o.market.matched} matched this product${o.market.possible ? ` · ${o.market.possible} only similar (not counted)` : ""}`) : null,
     el("p", { class: "tags" }, el("span", { class: "chip observed" }, PROVENANCE_CATEGORY_LABELS[o.provenanceCategory]), o.refreshed ? el("span", { class: "chip ok" }, "INTELLIGENCE UPDATED") : null, o.watchlisted ? el("span", { class: "chip ok" }, "ON WATCHLIST") : null),
     o.opportunity
       ? o.opportunity.score === null
@@ -352,6 +383,12 @@ function renderSetup() {
 async function main() {
   state.settings = await loadSettings();
   if (!state.settings.token) return renderSetup();
+  try {
+    const s = await api<{ products?: Array<{ id: string; title: string }> }>("/api/companion/session");
+    state.products = Array.isArray(s.products) ? s.products.slice(0, 50) : [];
+  } catch {
+    state.products = []; // offline: captures still work and match automatically
+  }
   await readPage();
 }
 

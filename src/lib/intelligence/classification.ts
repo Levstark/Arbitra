@@ -244,7 +244,10 @@ export function detectConcerns(input: Omit<ClassificationInput, "opportunity" | 
 
   // --- match
   const directCount = r.listings.filter((l) => l.role === "competitor").length;
-  if (directCount === 0 && r.listings.length === 0 && research) {
+  const marketMatched = ev?.market && ev.market.demandScope === "product" && ev.market.sameProductSales > 0;
+  if (marketMatched) {
+    // eBay sold results the user captured were matched to this exact item (EXACT/STRONG) — no match concern
+  } else if (directCount === 0 && r.listings.length === 0 && research) {
     out.push({
       code: "WEAK_MATCH",
       dimension: "match",

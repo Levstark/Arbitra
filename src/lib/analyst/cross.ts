@@ -111,7 +111,7 @@ export function crossAnalyseProduct(d: ProductDossier, e: DossierEvidenceIds, op
     f("supplier_sale", ["Supplier price", "Selling price"], "unknown", "Supplier price × selling price", "The spread between supplier price and selling price can't be measured yet.", ids(e.supplierPrice, e.salePrice), [sp === null ? "Supplier price" : "", sale === null ? "A selling price (eBay Product Research sold price, matched listings or your target)" : ""].filter(Boolean));
   } else {
     const ratio = sale / sp;
-    const basis = d.profit.salePriceBasis === "research_sold" ? "average sold price" : d.profit.salePriceBasis === "target" ? "your target price" : "asking prices (not sold prices)";
+    const basis = d.profit.salePriceBasis === "observed_sold" ? "median matched sold price" : d.profit.salePriceBasis === "research_sold" ? "average sold price" : d.profit.salePriceBasis === "target" ? "your target price" : "asking prices (not sold prices)";
     const ev2 = ids(e.supplierPrice, e.salePrice, e.margin);
     if (ratio >= T.wideSpread) f("supplier_sale", ["Supplier price", "Selling price"], "supports", "Wide price spread", `Supplier ${money(sp, d.currency)} vs ${money(sale, d.currency)} ${basis} — ${ratio.toFixed(1)}× before fees.`, ev2);
     else if (ratio < T.thinSpread) f("supplier_sale", ["Supplier price", "Selling price"], "warns", "Thin price spread", `Supplier ${money(sp, d.currency)} vs ${money(sale, d.currency)} ${basis} — only ${ratio.toFixed(2)}×; eBay fees take most of the difference.`, ev2);
@@ -192,7 +192,7 @@ export function crossAnalyseProduct(d: ProductDossier, e: DossierEvidenceIds, op
   if (margin !== null) {
     const weakBasis = d.isDemo || d.profit.salePriceBasis === "market_asking" || d.profit.salePriceBasis === "listing_asking";
     if (weakBasis) f("profit_confidence", ["Profit", "Confidence"], "warns", "Margin rests on weak inputs", d.isDemo ? "The margin is calculated from DEMO data — not real prices." : `The margin uses ${d.profit.salePriceBasis === "listing_asking" ? "asking prices of listings you viewed" : "competitor asking prices"}, not sold prices — real sale prices may be lower.`, ids(e.margin, e.salePrice));
-    else f("profit_confidence", ["Profit", "Confidence"], "supports", "Margin from evidenced prices", `The margin uses ${d.profit.salePriceBasis === "research_sold" ? "an average SOLD price you imported" : "your own target price"} and a ${d.profit.supplierPriceSource === "supplier_observation" ? "captured supplier price" : "stored supplier price"}.`, ids(e.margin, e.salePrice, e.supplierPrice));
+    else f("profit_confidence", ["Profit", "Confidence"], "supports", "Margin from evidenced prices", `The margin uses ${d.profit.salePriceBasis === "observed_sold" ? "the median SOLD price of eBay sales matched to this product" : d.profit.salePriceBasis === "research_sold" ? "an average SOLD price you imported" : "your own target price"} and a ${d.profit.supplierPriceSource === "supplier_observation" ? "captured supplier price" : "stored supplier price"}.`, ids(e.margin, e.salePrice, e.supplierPrice));
   }
 
   // 15. Search interest × your actual conversion (the classic contradiction)

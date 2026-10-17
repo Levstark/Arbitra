@@ -77,7 +77,7 @@ export interface ProductDossier {
     supplierPriceSource: DataSource | null;
     salePrice: number | null;
     /** Where the sale price came from — asking prices are never presented as sold prices. */
-    salePriceBasis: "research_sold" | "market_asking" | "listing_asking" | "target" | "none";
+    salePriceBasis: "observed_sold" | "research_sold" | "market_asking" | "listing_asking" | "target" | "none";
     netProfit: number | null;
     marginPct: number | null;
     roiPct: number | null;
@@ -268,7 +268,7 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
     display: money(d.profit.supplierPrice, d.currency),
     observedAt: d.profit.supplierPriceSource === "supplier_observation" ? (ev?.supplier?.observedAt ?? at) : at,
   });
-  const saleProv: ProvenanceClass = d.profit.salePriceBasis === "research_sold" ? "IMPORTED" : d.profit.salePriceBasis === "listing_asking" ? "DIRECTLY_OBSERVED" : d.profit.salePriceBasis === "target" ? "USER_SUPPLIED" : d.profit.salePriceBasis === "market_asking" ? mProv : "UNAVAILABLE";
+  const saleProv: ProvenanceClass = d.profit.salePriceBasis === "observed_sold" ? "DIRECTLY_OBSERVED" : d.profit.salePriceBasis === "research_sold" ? "IMPORTED" : d.profit.salePriceBasis === "listing_asking" ? "DIRECTLY_OBSERVED" : d.profit.salePriceBasis === "target" ? "USER_SUPPLIED" : d.profit.salePriceBasis === "market_asking" ? mProv : "UNAVAILABLE";
   ids.salePrice = pool.addKnown({
     ...base,
     id: p("sale-price"),
@@ -279,7 +279,7 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
     value: d.profit.salePrice,
     display: money(d.profit.salePrice, d.currency),
     observedAt: at,
-    note: d.profit.salePriceBasis === "research_sold" ? "Average SOLD price from eBay Product Research you supplied." : d.profit.salePriceBasis === "target" ? "Your own target price." : "Asking prices — not sold prices.",
+    note: d.profit.salePriceBasis === "observed_sold" ? "Median price buyers paid for eBay sales matched to this product (pages you captured)." : d.profit.salePriceBasis === "research_sold" ? "Average SOLD price from eBay Product Research you supplied." : d.profit.salePriceBasis === "target" ? "Your own target price." : "Asking prices — not sold prices.",
   });
   const calcNote = `Calculated by Arbitra from the supplier price (${money(d.profit.supplierPrice, d.currency)}) and selling price (${money(d.profit.salePrice, d.currency)}) with your fee settings.`;
   ids.netProfit = pool.addKnown({ ...base, id: p("net-profit"), kind: "profit", provenance: derived, source: "Profit Intelligence (calculation)", field: "Estimated net profit per sale", value: d.profit.netProfit, display: money(d.profit.netProfit, d.currency), observedAt: at, note: calcNote });
@@ -371,6 +371,7 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
 }
 
 export const SALE_BASIS_LABEL: Record<ProductDossier["profit"]["salePriceBasis"], string> = {
+  observed_sold: "Median sold price of eBay sales matched to this product (captured)",
   research_sold: "eBay Product Research average sold price (user supplied)",
   market_asking: "Competitor median asking price (matched listings)",
   listing_asking: "Median asking price of listings you viewed (Browser Companion)",

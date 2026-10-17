@@ -134,6 +134,43 @@ export const trendSchema = z.object({
   relatedTopics: textList(25, 120),
 });
 
+/** One row of a public eBay results page, exactly as shown. */
+export const resultItemSchema = z.object({
+  itemId: z.string().regex(/^\d{9,15}$/).nullable().optional().transform((v) => v ?? null),
+  title: z.string().trim().min(1).max(300),
+  url: httpUrl,
+  price: money,
+  postage: money,
+  currency,
+  condition: str(80),
+  seller: str(160),
+  status: z.enum(["active", "sold", "unsold"]),
+  /** Sold / ended date shown on the page (ISO). */
+  endedAt: z.string().max(40).refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date").nullable().optional().transform((v) => v ?? null),
+  endedText: str(80),
+  /** Visible "23 sold" text — a listing's lifetime counter, never a dated sale. */
+  quantitySoldText: str(60),
+  quantitySold: count,
+  bestOffer: z.enum(["none", "available", "accepted"]).optional().transform((v) => v ?? "none"),
+  promoted: z.boolean().optional().transform((v) => v ?? false),
+  position: z.number().int().min(1).max(10_000).nullable().optional().transform((v) => v ?? null),
+});
+
+/** A public eBay search / sold / completed results page (user-initiated capture). */
+export const resultsSchema = z.object({
+  kind: z.enum(["search", "sold", "completed"]),
+  query: str(200),
+  filters: z
+    .record(z.string().max(40), z.string().max(100))
+    .optional()
+    .transform((v) => v ?? {})
+    .refine((v) => Object.keys(v).length <= 20, "Too many filters"),
+  pageNumber: z.number().int().min(1).max(500).nullable().optional().transform((v) => v ?? null),
+  totalResults: count,
+  sortedByRecent: z.boolean().nullable().optional().transform((v) => v ?? null),
+  items: z.array(resultItemSchema).max(240).optional().transform((v) => v ?? []),
+});
+
 export const browserCaptureSchema = z.object({
   contractVersion: z.literal(BROWSER_CAPTURE_VERSION),
   /** Must be literally true — every capture is a deliberate user action. */
@@ -150,6 +187,7 @@ export const browserCaptureSchema = z.object({
   reviews: reviewsSchema.nullable().optional().transform((v) => v ?? null),
   supplier: supplierSchema.nullable().optional().transform((v) => v ?? null),
   trend: trendSchema.nullable().optional().transform((v) => v ?? null),
+  results: resultsSchema.nullable().optional().transform((v) => v ?? null),
   /** Origin per field path, e.g. { "product.price": "observed", "product.currency": "inferred" }. */
   fieldOrigins: z
     .record(z.string().max(60), z.enum(FIELD_ORIGINS))
@@ -178,3 +216,5 @@ export type ListingFields = z.output<typeof listingSchema>;
 export type ReviewFields = z.output<typeof reviewsSchema>;
 export type SupplierFields = z.output<typeof supplierSchema>;
 export type TrendFields = z.output<typeof trendSchema>;
+export type ResultsFields = z.output<typeof resultsSchema>;
+export type ResultItem = z.output<typeof resultItemSchema>;

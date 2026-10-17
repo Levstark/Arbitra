@@ -101,6 +101,8 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
 
           // Browser Companion: seller names seen on eBay listing pages the user captured.
           await tx.update(schema.listingObservations).set({ seller: DELETED_USER_LABEL }).where(sql`lower(${schema.listingObservations.seller}) = ${name}`);
+          // Market observations: seller names shown on captured eBay results pages.
+          await tx.update(schema.marketObservations).set({ seller: DELETED_USER_LABEL }).where(sql`lower(${schema.marketObservations.seller}) = ${name}`);
           await tx
             .update(schema.companionCaptures)
             .set({ payload: sql`regexp_replace(${schema.companionCaptures.payload}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb` })

@@ -111,8 +111,9 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
       salePriceBasis = target.source === "user" ? "target" : "market_asking";
     } else if (ep) {
       salePrice = ep.salePrice;
-      salePriceBasis = evidence?.research?.avgSoldPrice != null ? "research_sold" : "listing_asking";
+      salePriceBasis = ep.salePriceSource === "market" ? "observed_sold" : ep.salePriceSource === "listings" ? "listing_asking" : evidence?.research?.avgSoldPrice != null ? "research_sold" : "listing_asking";
     }
+    if (salePrice === null && evidence?.market?.priceBasis === "sold" && evidence.market.typicalPrice != null) { salePrice = evidence.market.typicalPrice; salePriceBasis = "observed_sold"; }
     if (salePrice === null && evidence?.research?.avgSoldPrice != null) { salePrice = evidence.research.avgSoldPrice; salePriceBasis = "research_sold"; }
     if (salePrice === null && evidence?.listings?.medianTotalPrice != null) { salePrice = evidence.listings.medianTotalPrice; salePriceBasis = "listing_asking"; }
     const supplierShipping = supplierFromCapture ? (evidence?.supplier?.postage ?? null) : result.profit.supplierShipping.value;

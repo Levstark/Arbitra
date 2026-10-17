@@ -16,7 +16,8 @@
     listing: ["listing.title", "listing.price", "listing.postage", "listing.condition", "listing.seller", "listing.listingId"],
     reviews: ["reviews.averageRating", "reviews.reviewCount", "reviews.distribution"],
     trend: ["trend.query", "trend.region", "trend.period", "trend.values"],
-    generic: ["product.title", "product.price", "product.currency"]
+    generic: ["product.title", "product.price", "product.currency"],
+    search_results: ["results.query", "results.items", "results.totalResults"]
   };
   var FIELD_LABELS = {
     "product.title": "Title",
@@ -58,7 +59,10 @@
     "trend.query": "Search term",
     "trend.region": "Region",
     "trend.period": "Period",
-    "trend.values": "Trend values"
+    "trend.values": "Trend values",
+    "results.query": "Search term",
+    "results.items": "Result rows",
+    "results.totalResults": "Number of results"
   };
   var isPresent = (v) => v !== null && v !== void 0 && v !== "" && !(Array.isArray(v) && v.length === 0) && !(typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => x === null || x === void 0));
   function fieldValue(capture, path) {
@@ -130,7 +134,7 @@
     });
   }
   function buildPayload(draft, opts = {}) {
-    const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend };
+    const sections = { product: draft.product, listing: draft.listing, reviews: draft.reviews, supplier: draft.supplier, trend: draft.trend, results: draft.results ?? null };
     const c = completeness(sections, draft.pageType);
     const origins = { ...draft.fieldOrigins };
     return {
@@ -147,6 +151,7 @@
       reviews: draft.reviews,
       supplier: draft.supplier,
       trend: draft.trend,
+      results: draft.results ?? null,
       fieldOrigins: origins,
       unavailable: [.../* @__PURE__ */ new Set([...c.missing, ...draft.unavailable.filter((p) => !(p in origins))])],
       confidence: c.confidence,
@@ -167,7 +172,7 @@
 
   // extension/src/popup.ts
   var DEFAULT_APP = "http://localhost:3000";
-  var state = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, outcome: null, busy: false, message: null };
+  var state = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, products: [], productId: null, outcome: null, busy: false, message: null };
   var root = () => document.getElementById("app");
   function el(tag, attrs = {}, ...children) {
     const n = document.createElement(tag);
@@ -183,12 +188,14 @@
   var GROUPS = {
     product: ["product.title", "product.price", "product.currency", "product.previousPrice", "product.availability", "product.deliveryEstimate", "product.shippingCost", "product.seller", "product.starRating", "product.reviewCount", "product.asin", "product.sku", "product.brand", "product.model", "product.mpn", "product.gtin", "product.colour", "product.size", "product.material", "product.category", "product.variation", "supplier.name"],
     listing: ["listing.title", "listing.price", "listing.postage", "listing.currency", "listing.condition", "listing.seller", "listing.sellerFeedbackPct", "listing.listingId", "listing.soldIndicator"],
-    trend: ["trend.query", "trend.region", "trend.period"]
+    trend: ["trend.query", "trend.region", "trend.period"],
+    results: ["results.query", "results.totalResults"]
   };
   var EXTRA_LABELS = { "product.sku": "SKU / product ID", "supplier.name": "Supplier", "listing.sellerFeedbackPct": "Seller feedback %", "listing.soldIndicator": "Sold indicator (as shown)" };
   function groupFor(d) {
     if (d.pageType === "listing") return GROUPS.listing;
     if (d.pageType === "trend") return GROUPS.trend;
+    if (d.pageType === "search_results") return GROUPS.results;
     return GROUPS.product;
   }
   function current() {
@@ -263,7 +270,7 @@
     state.message = null;
     render();
     try {
-      const payload = buildPayload(d, { createProduct: state.createProduct, addToWatchlist: opts.addToWatchlist });
+      const payload = buildPayload(d, { createProduct: state.createProduct, addToWatchlist: opts.addToWatchlist, productId: state.productId });
       const out = await api("/api/companion/capture", { method: "POST", body: payload });
       state.outcome = out;
       return out;
@@ -342,6 +349,32 @@
       const dist = d.reviews.distribution ? Object.entries(d.reviews.distribution).sort((a, b) => Number(b[0]) - Number(a[0])).map(([k, v]) => `${k}\u2605 ${v}%`).join(" \xB7 ") : null;
       parts.push(el("p", { class: "note" }, `Reviews: ${d.reviews.averageRating ?? "\u2014"}\u2605 from ${d.reviews.reviewCount?.toLocaleString("en-GB") ?? "\u2014"} ratings${dist ? ` (${dist})` : ""}${d.reviews.excerpts?.length ? ` \xB7 ${d.reviews.excerpts.length} excerpt(s)` : ""}`));
     }
+    if (d.pageType === "search_results" && d.results) {
+      const items = d.results.items;
+      const dated = items.filter((i) => i.endedAt).length;
+      const sponsored = items.filter((i) => i.promoted).length;
+      parts.push(el("p", { class: "note", "data-testid": "results-summary" }, `${d.results.kind === "sold" ? "SOLD results" : d.results.kind === "completed" ? "COMPLETED results" : "Active listings"} \xB7 ${items.length} row${items.length === 1 ? "" : "s"}${d.results.kind !== "search" ? ` (${dated} with a sold/ended date)` : ""}${sponsored ? ` \xB7 ${sponsored} sponsored` : ""}. Arbitra matches each row to your product \u2014 similar items never count as its sales.`));
+    }
+    if (d.pageType === "search_results" || d.pageType === "listing") {
+      parts.push(
+        el(
+          "label",
+          { class: "block" },
+          el("span", { class: "k" }, "Compare with your product"),
+          el(
+            "select",
+            { "data-testid": "link-product", onchange: (e) => {
+              state.productId = e.target.value || null;
+            } },
+            ...[{ id: "", title: "Match automatically (by the search term)" }, ...state.products].map((p) => {
+              const opt = el("option", { value: p.id }, p.title);
+              if ((state.productId ?? "") === p.id) opt.selected = true;
+              return opt;
+            })
+          )
+        )
+      );
+    }
     if (d.notes) parts.push(el("p", { class: "note", "data-testid": "adapter-note" }, d.notes));
     if (d.product?.salesIndicator) parts.push(el("p", { class: "note" }, `Visible indicator: \u201C${d.product.salesIndicator}\u201D \u2014 saved as text, never treated as sales.`));
     parts.push(
@@ -369,6 +402,7 @@
       { class: "outcome", "data-testid": "outcome" },
       el("p", { class: "ok" }, o.status === "saved" ? "Saved to Arbitra" : "Already captured \u2014 saved in your history"),
       o.product ? el("p", {}, `${o.product.created ? "New product: " : "Product: "}${o.product.title}${o.product.isDemo ? " (demo \u2014 not combined)" : ""}`) : el("p", {}, "Not linked to a product."),
+      o.market ? el("p", { class: "note" }, `${o.market.rows} row${o.market.rows === 1 ? "" : "s"} saved to market history \xB7 ${o.market.matched} matched this product${o.market.possible ? ` \xB7 ${o.market.possible} only similar (not counted)` : ""}`) : null,
       el("p", { class: "tags" }, el("span", { class: "chip observed" }, PROVENANCE_CATEGORY_LABELS[o.provenanceCategory]), o.refreshed ? el("span", { class: "chip ok" }, "INTELLIGENCE UPDATED") : null, o.watchlisted ? el("span", { class: "chip ok" }, "ON WATCHLIST") : null),
       o.opportunity ? o.opportunity.score === null ? el("p", { class: "note" }, "Not scored yet \u2014 add eBay Product Research (Arbitra \u2192 Data Inbox) or capture competitor listings so demand and competition can be measured.") : el("p", {}, `Opportunity ${o.opportunity.score}/100 \xB7 ${o.opportunity.classification.replace(/_/g, " ")} \xB7 confidence ${o.opportunity.confidence.replace(/_/g, " ").toLowerCase()}`) : null,
       ...o.warnings.map((w) => el("p", { class: "warn" }, w))
@@ -451,6 +485,12 @@
   async function main() {
     state.settings = await loadSettings();
     if (!state.settings.token) return renderSetup();
+    try {
+      const s = await api("/api/companion/session");
+      state.products = Array.isArray(s.products) ? s.products.slice(0, 50) : [];
+    } catch {
+      state.products = [];
+    }
     await readPage();
   }
   void main();

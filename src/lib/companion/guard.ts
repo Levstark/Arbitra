@@ -35,10 +35,14 @@ export function isSensitivePage(rawUrl: string): { sensitive: boolean; reason: s
 const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)|\.(local|internal|lan|home|corp)$/i;
 const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
 
+/** eBay search filters kept on /sch/ pages (query, sold/completed, condition, format, price range, sort, page). */
+const EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat"];
+
 /** Query parameters kept per site (everything else — tracking, sessions, tokens — is dropped). */
 function keptParams(host: string): string[] {
   if (/(^|\.)trends\.google\./.test(host)) return ["q", "geo", "date", "gprop", "cat"];
-  if (/(^|\.)amazon\./.test(host) || /(^|\.)ebay\./.test(host)) return [];
+  if (/(^|\.)amazon\./.test(host)) return [];
+  if (/(^|\.)ebay\./.test(host)) return EBAY_SEARCH_PARAMS;
   return ["id", "pid", "product", "product_id", "productid", "item", "item_id", "sku", "variant", "v", "p", "asin"];
 }
 
@@ -67,7 +71,7 @@ export function sanitizeCaptureUrl(raw: string): SafeUrl | { ok: false; reason: 
   // eBay listings → /itm/<item number>
   const itm = /(^|\.)ebay\./.test(host) ? u.pathname.match(/\/itm\/(?:[^/]+\/)?(\d{9,15})(?:[/?]|$)/)?.[1] : null;
   if (itm) out.pathname = `/itm/${itm}`;
-  const keep = keptParams(host);
+  const keep = /(^|\.)ebay\./.test(host) && !u.pathname.startsWith("/sch/") ? [] : keptParams(host);
   for (const [k, v] of u.searchParams) if (keep.includes(k.toLowerCase()) && v.length <= 200) out.searchParams.set(k, v);
   return { ok: true, url: out.toString(), domain: host.replace(/^www\./, "") };
 }

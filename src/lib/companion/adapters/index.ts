@@ -3,10 +3,11 @@ import { isSensitivePage, sanitizeCaptureUrl } from "../guard";
 import { amazonAdapter } from "./amazon";
 import type { Doc } from "./dom";
 import { ebayListingAdapter, genericAdapter, googleTrendsAdapter } from "./generic";
+import { ebaySearchAdapter } from "./ebay-search";
 import type { CaptureDraft, ExtractResult, PageAdapter } from "./types";
 
 /** Supported page adapters, most specific first; the generic adapter matches everything else. */
-export const ADAPTERS: PageAdapter[] = [amazonAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
+export const ADAPTERS: PageAdapter[] = [amazonAdapter, ebaySearchAdapter, ebayListingAdapter, googleTrendsAdapter, genericAdapter];
 
 export function pickAdapter(rawUrl: string): PageAdapter {
   try {
@@ -40,7 +41,7 @@ export function extractCapture(doc: Doc, rawUrl: string, opts: { now?: Date; sel
   } catch (err) {
     return { ok: false, blocked: false, reason: `Couldn't read this page (${err instanceof Error ? err.message : "unknown error"}) — use generic capture and type the values.` };
   }
-  const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null) };
+  const sections = { product: nonEmpty(out.product ?? null), listing: nonEmpty(out.listing ?? null), reviews: nonEmpty(out.reviews ?? null), supplier: nonEmpty(out.supplier ?? null), trend: nonEmpty(out.trend ?? null), results: out.results ?? null };
   const pageType: PageType = out.pageType;
   const c = completeness(sections as Parameters<typeof completeness>[0], pageType);
   const draft: CaptureDraft = {
@@ -58,5 +59,5 @@ export function extractCapture(doc: Doc, rawUrl: string, opts: { now?: Date; sel
   return { ok: true, draft };
 }
 
-export { amazonAdapter, ebayListingAdapter, genericAdapter, googleTrendsAdapter };
+export { amazonAdapter, ebayListingAdapter, ebaySearchAdapter, genericAdapter, googleTrendsAdapter };
 export type { CaptureDraft, ExtractResult, PageAdapter };

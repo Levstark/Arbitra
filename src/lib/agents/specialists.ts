@@ -328,7 +328,7 @@ function profitJudge(ctx: AgentContext, d: ProductDossier, data: AnalystData) {
     const strong = p.marginPct >= Math.max(30, min * 1.5) && !asking && !d.isDemo;
     verdict = strong ? "STRONG" : "ADEQUATE";
     stance = asking ? "caution" : "positive";
-    note = `estimated ${pct(p.marginPct)} margin, net ${money(p.netProfit, d.currency)} per sale${asking ? " — but the selling price is an ASKING price, not a sold price" : p.salePriceBasis === "research_sold" ? " from an average SOLD price" : ""}`;
+    note = `estimated ${pct(p.marginPct)} margin, net ${money(p.netProfit, d.currency)} per sale${asking ? " — but the selling price is an ASKING price, not a sold price" : p.salePriceBasis === "research_sold" ? " from an average SOLD price" : p.salePriceBasis === "observed_sold" ? " from matched eBay SOLD prices" : ""}`;
   }
   const ev = ids(c.ids.netProfit, c.ids.margin, c.ids.supplierPrice, c.ids.salePrice, c.ids.riskAdjusted, c.ids.minViable, c.ids.researchAvgSold);
   const draft = draftFor((dr) => productAnswer({ ...ctx.plan, intent: "PROFIT_ANALYSIS", productIds: [d.productId] }, data, ctx.pool, dr));
@@ -340,7 +340,7 @@ function profitJudge(ctx: AgentContext, d: ProductDossier, data: AnalystData) {
   const claims: Claim[] = [];
   if (p.marginPct !== null && c.ids.margin) claims.push({ kind: "margin", text: `Estimated margin ${pct(p.marginPct)}.`, value: p.marginPct, evidenceIds: [c.ids.margin], subjectId: d.productId });
   if (p.salePrice !== null && c.ids.salePrice) {
-    if (p.salePriceBasis === "research_sold") claims.push({ kind: "sold_price", text: `Selling price ${money(p.salePrice, d.currency)} is an average SOLD price.`, value: p.salePrice, evidenceIds: ids(c.ids.salePrice, c.ids.researchAvgSold), subjectId: d.productId });
+    if (p.salePriceBasis === "research_sold" || p.salePriceBasis === "observed_sold") claims.push({ kind: "sold_price", text: `Selling price ${money(p.salePrice, d.currency)} is an average SOLD price.`, value: p.salePrice, evidenceIds: ids(c.ids.salePrice, c.ids.researchAvgSold), subjectId: d.productId });
     else if (asking) claims.push({ kind: "asking_price", text: `Selling price ${money(p.salePrice, d.currency)} is an asking price.`, value: p.salePrice, evidenceIds: [c.ids.salePrice], subjectId: d.productId });
   }
   const missing = p.missing.map((m) => st(`${m} — unavailable.`, [], "warning"));
@@ -389,7 +389,7 @@ const PROFIT_ANALYST: AgentDefinition = {
     if (products[0]) {
       const c = ctx.caseFor(products[0]);
       const p = products[0].profit;
-      out.nextAction = p.marginPct === null ? st("Capture the supplier page and import eBay Product Research (sold prices) so the margin can be calculated.", ids(c.ids.supplierPrice, c.ids.salePrice), "warning") : p.salePriceBasis !== "research_sold" && p.salePriceBasis !== "target" ? st("Confirm the margin against an average SOLD price (eBay Product Research) — it currently rests on asking prices.", [c.ids.salePrice], "warning") : st(`Don't list below the minimum viable price ${money(p.minViable, products[0].currency)}.`, [c.ids.minViable]);
+      out.nextAction = p.marginPct === null ? st("Capture the supplier page and import eBay Product Research (sold prices) so the margin can be calculated.", ids(c.ids.supplierPrice, c.ids.salePrice), "warning") : p.salePriceBasis !== "research_sold" && p.salePriceBasis !== "observed_sold" && p.salePriceBasis !== "target" ? st("Confirm the margin against an average SOLD price (eBay Product Research) — it currently rests on asking prices.", [c.ids.salePrice], "warning") : st(`Don't list below the minimum viable price ${money(p.minViable, products[0].currency)}.`, [c.ids.minViable]);
     }
     return { ...out, findings: dedupe(out.findings), risks: dedupe(out.risks), assumptions: [...new Set(out.assumptions)], ...summarise(out.subjects, "No analysed product to assess.") };
   },

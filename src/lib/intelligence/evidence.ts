@@ -1,4 +1,5 @@
 import type { DataSource } from "@/lib/domain/types";
+import type { MarketEvidence } from "@/lib/market/intelligence";
 import { capConfidence, clamp01, computeConfidence, logScale, providerReliability, round1, SCOPE_CAP_MEDIUM, type Confidence, type Reason } from "./core";
 
 /**
@@ -172,12 +173,14 @@ export interface ImportedEvidence {
   reviews?: ReviewEvidence | null;
   listings?: ListingEvidence | null;
   indicators?: VisibleIndicator[];
+  /** eBay market history the user captured (results / sold pages), from the market engine. */
+  market?: MarketEvidence | null;
 }
 
 export const NO_IMPORTED_EVIDENCE: ImportedEvidence = { research: null, supplier: null, trend: null, ownSales: null };
 
 export function hasImportedEvidence(e: ImportedEvidence | null | undefined): e is ImportedEvidence {
-  return Boolean(e && (e.research || e.supplier || e.trend || e.ownSales || e.reviews || e.listings || e.indicators?.length));
+  return Boolean(e && (e.research || e.supplier || e.trend || e.ownSales || e.reviews || e.listings || e.indicators?.length || e.market));
 }
 
 export const STALE_DAYS = { research: 30, supplier: 7, trend: 45 } as const;
