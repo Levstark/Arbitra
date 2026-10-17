@@ -1,4 +1,5 @@
 import { formatDay, formatMoney } from "@/lib/domain/format";
+import { MARKETPLACE_POLICY_RETAILER } from "@/lib/domain/marketplace-policy";
 import { calculateFees } from "@/lib/domain/profit";
 import type { FeeSettings } from "@/lib/domain/settings";
 import type { SourceProduct } from "@/lib/domain/types";
@@ -16,7 +17,8 @@ import { DECISION_LABELS, DECISION_MEANING, decisionFromVerdict, STRENGTH_LABELS
  */
 
 export type Certainty = "KNOWN" | "USER_ASSUMPTION" | "ESTIMATE" | "UNKNOWN";
-export const CERTAINTY_LABELS: Record<Certainty, string> = { KNOWN: "KNOWN", USER_ASSUMPTION: "USER ASSUMPTION", ESTIMATE: "ESTIMATE", UNKNOWN: "UNKNOWN" };
+/** How sure each profit input is — shown as CONFIRMED / USER SET / ESTIMATED / NEEDS EVIDENCE (never "unknown"). */
+export const CERTAINTY_LABELS: Record<Certainty, string> = { KNOWN: "CONFIRMED", USER_ASSUMPTION: "USER SET", ESTIMATE: "ESTIMATED", UNKNOWN: "NEEDS EVIDENCE" };
 
 export interface BriefFact {
   label: string;
@@ -71,11 +73,17 @@ export interface ProductBrief {
     inputs: { supplierPrice: number | null; supplierShipping: number | null; salePrice: number | null; salePriceNote: string; ownPostage: number | null };
   };
   questions: BriefQuestion[];
+  /** Product-specific listing checks (e.g. a VeRO brand). Shown once, in the risk answer. */
   compliance: string[];
+  /**
+   * The marketplace sourcing rule that applies to this supplier (e.g. eBay's rule on retailer
+   * drop-shipping). Shown ONCE as a small "Marketplace policy" info control, never as a banner.
+   */
+  policyNote: string | null;
 }
 
 const when = (iso: string | null | undefined, now: Date) => {
-  if (!iso) return "date unknown";
+  if (!iso) return "date not shown";
   const d = ageDays(iso, now);
   return d < 1 ? "today" : d < 2 ? "yesterday" : `${Math.round(d)} days ago`;
 };
@@ -100,7 +108,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
   const stock = ev?.supplier?.stockStatus ?? (product.availability.value === "limited" ? "low_stock" : product.availability.value);
   if (stock && stock !== "unknown") knows.push({ label: "Supplier stock", value: stock === "in_stock" ? "In stock" : stock === "low_stock" ? "Low stock" : "Out of stock", source: `${supplierName} · ${when(ev?.supplier?.observedAt ?? d.analysedAt, now)}` });
   if (p.salePrice !== null) {
-    const src = p.salePriceBasis === "research_sold" ? `Average SOLD price · eBay Product Research · ${when(ev?.research?.observedAt, now)}` : p.salePriceBasis === "target" ? "Your own target price" : p.salePriceBasis === "listing_asking" ? "Median ASKING price of listings you viewed (not sold prices)" : "Median ASKING price of matched listings (not sold prices)";
+    const src = p.salePriceBasis === "observed_sold" ? `Median SOLD price · eBay sales matched to this product (pages you captured) · ${when(ev?.market?.latestObservedAt, now)}` : p.salePriceBasis === "research_sold" ? `Average SOLD price · eBay Product Research · ${when(ev?.research?.observedAt, now)}` : p.salePriceBasis === "target" ? "Your own target price" : p.salePriceBasis === "listing_asking" ? "Median ASKING price of listings you viewed (not sold prices)" : "Median ASKING price of matched listings (not sold prices)";
     knows.push({ label: "Selling price reference", value: m(p.salePrice), source: src });
   }
   if (d.salesEvidence === "research" && ev?.research) {
@@ -108,11 +116,20 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
     knows.push({ label: "Demand (search-level)", value: sold30 !== null ? `≈ ${Math.round(sold30)} sold / 30 days${ev.research.sellThroughPct !== null ? ` · ${Math.round(ev.research.sellThroughPct)}% sell-through` : ""}` : `${Math.round(ev.research.sellThroughPct ?? 0)}% sell-through`, source: `eBay Product Research for “${ev.research.query}” · may include similar items · ${when(ev.research.observedAt, now)}` });
   } else if (d.salesEvidence === "own_sales" && ev?.ownSales) {
     knows.push({ label: "Your sales", value: `${ev.ownSales.units30 ?? ev.ownSales.unitsTotal} sold${ev.ownSales.units30 !== null ? " in the last 30 days" : ""}`, source: `Your Seller Hub orders · last sale ${when(ev.ownSales.lastSaleAt, now)}` });
+  } else if (d.salesEvidence === "observed" && ev?.market?.demandScope === "product" && ev.market.sellingNowPer30 !== null) {
+    const mk = ev.market;
+    knows.push({ label: "Demand (this product)", value: `${mk.sellingNowAtLeast ? "at least " : "≈ "}${Math.round(mk.sellingNowPer30!)} sold / 30 days`, source: `eBay sold results you captured · matched to this exact product · ${mk.independentCaptures} capture day${mk.independentCaptures === 1 ? "" : "s"} · latest ${when(mk.latestObservedAt, now)}` });
   } else if (d.salesEvidence === "real" || d.salesEvidence === "observed") {
     knows.push({ label: "Demand", value: d.scores.demand.summary, source: "Reported sold data on matched listings" });
   }
-  const sellers = d.market.uniqueSellers ?? ev?.research?.sellerCount ?? null;
-  if (sellers !== null) knows.push({ label: "Competing sellers", value: String(sellers), source: d.market.source ? "Matched marketplace listings" : `eBay Product Research for “${ev?.research?.query ?? "your search"}”` });
+  // one figure, labelled with where it came from: matched API listings > your captured listings (this product) > Product Research (a search)
+  const marketSellers = ev?.market?.competition.scope === "product" ? ev.market.competition.sellers : null;
+  const sellerFact: [number, string] | null =
+    d.market.uniqueSellers !== null && d.market.source ? [d.market.uniqueSellers, "Matched marketplace listings"]
+    : marketSellers !== null ? [marketSellers, "eBay listings you captured · matched to this product"]
+    : (d.market.uniqueSellers ?? ev?.research?.sellerCount ?? null) !== null ? [(d.market.uniqueSellers ?? ev?.research?.sellerCount)!, `eBay Product Research for “${ev?.research?.query ?? "your search"}” · may include similar items`]
+    : null;
+  if (sellerFact) knows.push({ label: "Competing sellers", value: String(sellerFact[0]), source: sellerFact[1] });
   const rating = ev?.reviews?.averageRating ?? product.rating.value;
   const reviews = ev?.reviews?.reviewCount ?? product.reviewCount.value;
   if (rating !== null) knows.push({ label: "Rating", value: `${rating.toFixed(1)}★${reviews !== null ? ` from ${reviews.toLocaleString("en-GB")} ratings` : ""}`, source: `${ev?.reviews?.sourceDomain ?? supplierName} — buyer satisfaction, not a sales figure`, contextOnly: true });
@@ -125,7 +142,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
   const supplierDelivery = p.supplierPriceSource === "supplier_observation" ? (ev?.supplier?.postage ?? null) : product.shipping.value;
   const postage = p.ownPostage === undefined ? null : p.ownPostage;
   const lines: ProfitLine[] = [
-    { label: "Selling price", amount: p.salePrice, certainty: p.salePrice === null ? "UNKNOWN" : p.salePriceBasis === "target" ? "USER_ASSUMPTION" : "ESTIMATE", note: p.salePrice === null ? "No sold price or target yet" : p.salePriceBasis === "research_sold" ? "Average sold price for a search" : p.salePriceBasis === "target" ? "Your target" : "Asking prices — not sold prices" },
+    { label: "Selling price", amount: p.salePrice, certainty: p.salePrice === null ? "UNKNOWN" : p.salePriceBasis === "target" ? "USER_ASSUMPTION" : "ESTIMATE", note: p.salePrice === null ? "No sold price or target yet" : p.salePriceBasis === "observed_sold" ? "Median sold price of matched eBay sales" : p.salePriceBasis === "research_sold" ? "Average sold price for a search" : p.salePriceBasis === "target" ? "Your target" : "Asking prices — not sold prices" },
     { label: "Supplier price", amount: p.supplierPrice === null ? null : -p.supplierPrice, certainty: supplierCertainty, note: supplierCertainty === "KNOWN" ? "Seen on the supplier page" : supplierCertainty === "USER_ASSUMPTION" ? "Entered by you" : "Not captured" },
     { label: "Supplier delivery", amount: deliveryKnown && supplierDelivery !== null ? -supplierDelivery : null, certainty: deliveryKnown && supplierDelivery !== null ? "KNOWN" : "UNKNOWN", note: deliveryKnown && supplierDelivery !== null ? (supplierDelivery === 0 ? "Free delivery shown" : "Shown on the supplier page") : "Not shown" },
     { label: "eBay fees", amount: fee ? -fee.total : null, certainty: fee ? "ESTIMATE" : "UNKNOWN", note: `${fees.finalValueFeePct}% final value + ${fees.regulatoryFeePct}% regulatory + per-order fee${fees.applyVatToFees && !fees.vatRegistered ? " + VAT" : ""} (your fee settings)` },
@@ -134,7 +151,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
   ];
   const excludesPostage = postage === null && p.netProfit !== null;
   const profitCertainty: Certainty = p.netProfit === null ? "UNKNOWN" : "ESTIMATE";
-  const profitNote = p.netProfit === null ? `Profit is UNKNOWN — missing ${[p.supplierPrice === null ? "supplier price" : null, p.salePrice === null ? "selling price" : null, !deliveryKnown ? "supplier delivery" : null].filter(Boolean).join(", ")}.` : `Estimate only, never guaranteed${excludesPostage ? " — EXCLUDES your postage (not set)" : ""}.`;
+  const profitNote = p.netProfit === null ? `Profit needs evidence — missing ${[p.supplierPrice === null ? "supplier price" : null, p.salePrice === null ? "selling price" : null, !deliveryKnown ? "supplier delivery" : null].filter(Boolean).join(", ")}.` : `Estimate only, never guaranteed${excludesPostage ? " — EXCLUDES your postage (not set)" : ""}.`;
 
   // ---------------- what Arbitra thinks ----------------
   const thinks: string[] = [];
@@ -148,9 +165,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
 
   // ---------------- compliance ----------------
   const compliance: string[] = [];
-  if (RETAILER.test(supplierName) || /amazon\./i.test(product.url ?? "")) {
-    compliance.push("eBay doesn't allow listing an item and then buying it from another retailer or marketplace (e.g. Amazon) to ship directly to your buyer. Buy the stock first and post it yourself, or use a wholesale supplier.");
-  }
+  const policyNote = RETAILER.test(supplierName) || /amazon\./i.test(product.url ?? "") ? MARKETPLACE_POLICY_RETAILER : null;
   if (d.classification?.concerns.some((k) => k.code === "IP_VERO") || d.productRisks.some((r) => r.code === "IP_VERO")) compliance.push("Branded item: check the brand's VeRO / reseller rules before listing.");
 
   // ---------------- what to do next ----------------
@@ -197,13 +212,13 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
   const risks = [...(d.classification?.concerns ?? []).map((k) => k.title), ...d.productRisks.map((r) => r.label)].filter((v, i, a) => a.indexOf(v) === i);
   const questions: BriefQuestion[] = [
     { id: "what", question: "What exactly is it?", status: has(factsKnown, !product.brand), answer: factsKnown ? `${product.title}${product.brand ? ` · ${product.brand}` : ""}${product.asin ? ` · ASIN ${product.asin}` : ""}` : "Only the link is known — capture the product page to see its title, price and features." },
-    { id: "cost", question: "What does it cost me to source?", status: has(p.supplierPrice !== null, !deliveryKnown), answer: p.supplierPrice !== null ? `${m(p.supplierPrice)}${deliveryKnown ? (supplierDelivery === 0 ? ", free delivery" : supplierDelivery ? ` + ${m(supplierDelivery)} delivery` : "") : " — delivery cost unknown"} (${CERTAINTY_LABELS[supplierCertainty]})` : "UNKNOWN — capture the supplier page or enter the price." },
-    { id: "price", question: "What could it sell for on eBay UK?", status: has(p.salePrice !== null, p.salePriceBasis !== "research_sold"), answer: p.salePrice !== null ? `${m(p.salePrice)} — ${lines[0].note.toLowerCase()}` : "UNKNOWN — import eBay Product Research (average sold price) or set your own target." },
+    { id: "cost", question: "What does it cost me to source?", status: has(p.supplierPrice !== null, !deliveryKnown), answer: p.supplierPrice !== null ? `${m(p.supplierPrice)}${deliveryKnown ? (supplierDelivery === 0 ? ", free delivery" : supplierDelivery ? ` + ${m(supplierDelivery)} delivery` : "") : " — delivery cost not shown yet"} (${CERTAINTY_LABELS[supplierCertainty]})` : "NEEDS EVIDENCE — capture the supplier page or enter the price." },
+    { id: "price", question: "What could it sell for on eBay UK?", status: has(p.salePrice !== null, p.salePriceBasis !== "research_sold" && p.salePriceBasis !== "observed_sold"), answer: p.salePrice !== null ? `${m(p.salePrice)} — ${lines[0].note.toLowerCase()}` : "NEEDS EVIDENCE — import eBay Product Research (average sold price) or set your own target." },
     { id: "demand", question: "Is there real demand?", status: has(s.demandScope !== "none", s.demandScope !== "product"), answer: s.demandScope === "none" ? "No sold-data evidence yet. Page indicators, ratings and search interest are context, not sales." : s.reasons.find((r) => /Demand/.test(r)) ?? d.scores.demand.summary },
-    { id: "competition", question: "How crowded is it?", status: has(sellers !== null, !d.market.source), answer: sellers !== null ? `${sellers} competing seller${sellers === 1 ? "" : "s"}${d.market.source ? "" : " for the research search (may include similar items)"}${d.scores.competition.score !== null ? ` · competition ${d.scores.competition.score}/100 (lower is better)` : ""}` : "UNKNOWN — import Product Research to see the seller count." },
+    { id: "competition", question: "How crowded is it?", status: has(sellerFact !== null, !(d.market.uniqueSellers !== null && d.market.source) && marketSellers === null), answer: sellerFact ? `${sellerFact[0]} competing seller${sellerFact[0] === 1 ? "" : "s"} — ${sellerFact[1].charAt(0).toLowerCase()}${sellerFact[1].slice(1)}${d.scores.competition.score !== null ? ` · competition ${d.scores.competition.score}/100 (lower is better)` : ""}` : "NEEDS EVIDENCE — capture an eBay search for this product, or import Product Research, to see the seller count." },
     { id: "profit", question: "What's my profit after eBay fees?", status: has(p.netProfit !== null, excludesPostage), answer: p.netProfit !== null && p.marginPct !== null ? `${m(p.netProfit)} per sale, ${Math.round(p.marginPct)}% margin (ESTIMATE${excludesPostage ? ", excludes your postage" : ""})` : profitNote },
-    { id: "risk", question: "What could go wrong?", status: risks.length || compliance.length ? "answered" : factsKnown ? "partial" : "unknown", answer: risks.length ? risks.slice(0, 3).join(" · ") : factsKnown ? "No specific product risks found in the captured facts — still check the listing rules for the category." : "Unknown until the product facts are captured.", detail: compliance.join(" ") || undefined },
-    { id: "timing", question: "Is the timing right?", status: d.seasonal ? "answered" : "unknown", answer: !d.seasonal ? "Unknown — no product facts to match against the UK calendar." : d.seasonal.evergreen ? "EVERGREEN — no UK seasonal event drives it, so timing isn't a factor." : best ? `SEASONAL — ${best.name}: ${best.phase === "closed" ? "window closed (too late)" : best.phase === "closing" ? `only ${best.daysRemaining} days left (late entry)` : best.phase === "selling" ? `selling now, ${best.daysRemaining} days left` : `selling starts ${formatDay(best.sellingStart)}`}.` : d.seasonal.summary },
+    { id: "risk", question: "What could go wrong?", status: risks.length || compliance.length ? "answered" : factsKnown ? "partial" : "unknown", answer: risks.length ? risks.slice(0, 3).join(" · ") : factsKnown ? "No specific product risks found in the captured facts — still check the listing rules for the category." : "Needs the product facts first — capture the product page.", detail: compliance.join(" ") || undefined },
+    { id: "timing", question: "Is the timing right?", status: d.seasonal ? "answered" : "unknown", answer: !d.seasonal ? "Not measured yet — capture the product facts to match them against the UK calendar." : d.seasonal.evergreen ? "EVERGREEN — no UK seasonal event drives it, so timing isn't a factor." : best ? `SEASONAL — ${best.name}: ${best.phase === "closed" ? "window closed (too late)" : best.phase === "closing" ? `only ${best.daysRemaining} days left (late entry)` : best.phase === "selling" ? `selling now, ${best.daysRemaining} days left` : `selling starts ${formatDay(best.sellingStart)}`}.` : d.seasonal.summary },
     { id: "trust", question: "How much can I trust this?", status: s.strength === "RESEARCH_REQUIRED" ? "unknown" : s.strength === "STRONG" ? "answered" : "partial", answer: `${STRENGTH_LABELS[s.strength]} — ${s.reasons[0] ?? ""}`.trim() },
     { id: "next", question: "What should I do next?", status: next.length ? "answered" : "partial", answer: next[0]?.label ?? "Nothing pressing — keep it on your watchlist." },
   ];
@@ -231,5 +246,6 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
     },
     questions,
     compliance,
+    policyNote,
   };
 }

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowRight, BrainCircuit, CheckCircle2, CircleDashed, CircleHelp, Database, ListChecks, Scale, ShieldAlert } from "lucide-react";
+import { ArrowRight, BrainCircuit, CheckCircle2, CircleDashed, CircleHelp, Database, ListChecks, Scale } from "lucide-react";
 import { CERTAINTY_LABELS, type Certainty, type ProductBrief } from "@/lib/analyst/brief";
 import { DECISION_TONE, STRENGTH_TONE } from "@/lib/analyst/decision";
 import { formatMoney } from "@/lib/domain/format";
+import { PolicyInfo } from "@/components/system/policy-info";
 import { Chip, VerdictChip } from "@/components/system/verdict";
 import { cn } from "@/lib/utils";
 
@@ -22,10 +23,10 @@ function Block({ title, icon: Icon, children, testId }: { title: string; icon: t
 /**
  * The product page's first screen: one decision (SELL / WATCH / AVOID / RESEARCH REQUIRED) with
  * its evidence strength, then WHAT ARBITRA KNOWS / THINKS / WHAT IS MISSING / WHAT TO DO NEXT,
- * a ten-question checklist (collapsed) and the profit line by line with KNOWN / USER ASSUMPTION / ESTIMATE /
- * UNKNOWN on every input. Detail sections live further down the page.
+ * a ten-question checklist (collapsed) and the profit line by line with CONFIRMED / USER SET /
+ * ESTIMATED / NEEDS EVIDENCE on every input. Detail sections live further down the page.
  */
-export function DecisionBrief({ brief, currency }: { brief: ProductBrief; currency: string }) {
+export function DecisionBrief({ brief, currency, showPolicy = true }: { brief: ProductBrief; currency: string; showPolicy?: boolean }) {
   const m = (n: number | null) => (n === null ? "—" : n < 0 ? `−${formatMoney(-n, currency)}` : formatMoney(n, currency));
   const answered = brief.questions.filter((q) => q.status === "answered").length;
   const partial = brief.questions.filter((q) => q.status === "partial").length;
@@ -138,15 +139,7 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
               </li>
             ))}
           </ol>
-          {brief.compliance.length ? (
-            <div className="mt-3 space-y-1.5 rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-xs leading-snug" data-testid="brief-compliance">
-              {brief.compliance.map((c) => (
-                <p key={c} className="flex gap-2">
-                  <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden /> <span>{c}</span>
-                </p>
-              ))}
-            </div>
-          ) : null}
+          {showPolicy && brief.policyNote ? <PolicyInfo note={brief.policyNote} className="mt-2 border-t border-border/60 pt-1.5" /> : null}
         </Block>
       </div>
 
@@ -174,7 +167,7 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
           <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 border-t border-border/80 pt-2">
             <span className="text-sm font-medium">Estimated profit per sale</span>
             <span className="font-mono text-lg font-semibold tabular-nums" data-testid="brief-net-profit">
-              {brief.profit.net === null ? "UNKNOWN" : m(brief.profit.net)}
+              {brief.profit.net === null ? "NEEDS EVIDENCE" : m(brief.profit.net)}
               {brief.profit.marginPct !== null && brief.profit.net !== null ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">{Math.round(brief.profit.marginPct)}% margin</span> : null}
             </span>
           </div>
@@ -185,7 +178,7 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
           <details className="group">
             <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
               <span className="font-medium">
-                {answered} answered{partial ? ` · ${partial} partly` : ""}{unknown ? ` · ${unknown} unknown` : ""}
+                {answered} answered{partial ? ` · ${partial} partly` : ""}{unknown ? ` · ${unknown} need evidence` : ""}
               </span>
               <span className="ml-auto text-xs text-core group-open:hidden">Show all 10</span>
               <span className="ml-auto hidden text-xs text-core group-open:inline">Hide</span>
@@ -193,7 +186,7 @@ export function DecisionBrief({ brief, currency }: { brief: ProductBrief; curren
           <ol className="mt-2 divide-y divide-border/60 text-sm">
             {brief.questions.map((q, i) => (
               <li key={q.id} className="flex gap-2.5 py-2 first:pt-0 last:pb-0">
-                {q.status === "answered" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" aria-label="Answered" /> : q.status === "partial" ? <CircleDashed className="mt-0.5 size-4 shrink-0 text-warn" aria-label="Partly answered" /> : <CircleHelp className="mt-0.5 size-4 shrink-0 text-subtle" aria-label="Unknown" />}
+                {q.status === "answered" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-good" aria-label="Answered" /> : q.status === "partial" ? <CircleDashed className="mt-0.5 size-4 shrink-0 text-warn" aria-label="Partly answered" /> : <CircleHelp className="mt-0.5 size-4 shrink-0 text-subtle" aria-label="Needs evidence" />}
                 <div className="min-w-0">
                   <p className="text-[12px] font-medium text-muted-foreground">
                     {i + 1}. {q.question}

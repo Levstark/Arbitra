@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { KeyValue, Metric } from "@/components/metrics/metric";
 import { SourceBadge } from "@/components/metrics/source-badge";
 
-const AVAIL: Record<string, string> = { in_stock: "In stock", limited: "Limited stock", out_of_stock: "Out of stock", unknown: "Unknown" };
+const AVAIL: Record<string, string> = { in_stock: "In stock", limited: "Limited stock", out_of_stock: "Out of stock", unknown: "Not shown" };
 
 export { ProductImage };
 

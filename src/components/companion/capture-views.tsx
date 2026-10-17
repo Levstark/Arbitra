@@ -43,7 +43,7 @@ export function CaptureHistory({ captures, titles }: { captures: CaptureRowView[
               </td>
               <td className={`${td} max-w-64`}>
                 <span className="line-clamp-1" title={c.pageTitle ?? c.sourceUrl}>
-                  {c.payload.product?.title ?? c.payload.listing?.title ?? c.payload.trend?.query ?? c.pageTitle ?? c.sourceUrl}
+                  {c.payload.product?.title ?? c.payload.listing?.title ?? c.payload.trend?.query ?? (c.payload.results?.query ? `eBay results — ${c.payload.results.query} (${c.payload.results.items.length} rows)` : null) ?? c.pageTitle ?? c.sourceUrl}
                 </span>
                 <span className="block text-[10px] text-muted-foreground">{c.sourceDomain}</span>
               </td>
@@ -85,7 +85,7 @@ const EXTRA: Record<string, string> = { "product.availabilityText": "Availabilit
 
 const MONEY_FIELDS = new Set(["product.price", "product.previousPrice", "product.shippingCost", "listing.price", "listing.postage", "supplier.price", "supplier.postage"]);
 const COUNT_FIELDS = new Set(["product.reviewCount", "reviews.reviewCount", "listing.sellerFeedbackScore", "listing.soldCount"]);
-const STOCK_WORDS: Record<string, string> = { in_stock: "In stock", low_stock: "Low stock", out_of_stock: "Out of stock", unknown: "Unknown" };
+const STOCK_WORDS: Record<string, string> = { in_stock: "In stock", low_stock: "Low stock", out_of_stock: "Out of stock", unknown: "Not shown" };
 const SYMBOL: Record<string, string> = { GBP: "£", EUR: "€", USD: "$" };
 
 /** A captured value in readable form: £ amounts, words for stock, thousands separators, 5★ first. */
@@ -147,6 +147,7 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
           </table>
         </div>
       ))}
+      {capture.payload.results ? <ResultRows results={capture.payload.results} /> : null}
       {capture.payload.reviews?.excerpts?.length ? (
         <div className="rounded-md border border-border/70 bg-surface-1/50 p-3 text-xs">
           <p className="mb-1 font-medium">Review excerpts you captured (no reviewer names)</p>
@@ -158,6 +159,56 @@ export function CaptureDetail({ capture }: { capture: CaptureRowView }) {
         </div>
       ) : null}
       {capture.payload.notes ? <p className="text-xs text-muted-foreground">Notes: {capture.payload.notes}</p> : null}
+    </div>
+  );
+}
+
+const RESULT_KIND: Record<string, string> = { sold: "Sold items", completed: "Completed items", search: "Active listings" };
+
+/** The rows of a captured eBay results page exactly as shown (first 100). */
+function ResultRows({ results }: { results: NonNullable<CaptureRowView["payload"]["results"]> }) {
+  const shown = results.items.slice(0, 100);
+  const money = (n: number | null, cur: string | null) => (n === null ? "—" : `${cur && cur !== "GBP" ? `${cur} ` : "£"}${n.toFixed(2)}`);
+  return (
+    <div className="space-y-2" data-testid="capture-results">
+      <p className="text-xs text-muted-foreground">
+        <strong className="text-foreground">{RESULT_KIND[results.kind] ?? results.kind}</strong>
+        {results.query ? <> for “{results.query}”</> : null} · page {results.pageNumber}
+        {results.totalResults !== null ? ` · ${results.totalResults.toLocaleString("en-GB")} results on eBay` : ""} · {results.items.length} rows captured. Every row is checked against the linked product; only EXACT and STRONG matches count as its sales.
+      </p>
+      <div tabIndex={0} role="region" aria-label="Captured result rows" className="overflow-x-auto rounded-md border border-border/70 focus-visible:ring-2 focus-visible:ring-core/40 focus-visible:outline-none">
+        <table className="w-full min-w-[640px] text-xs">
+          <thead className="bg-surface-2/70">
+            <tr>
+              <th className={th}>#</th>
+              <th className={th}>Title</th>
+              <th className={th}>Price</th>
+              <th className={th}>Postage</th>
+              <th className={th}>Condition</th>
+              <th className={th}>Seller</th>
+              <th className={th}>{results.kind === "search" ? "Sold counter" : "Sold / ended"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((i) => (
+              <tr key={`${i.position}-${i.itemId ?? i.title}`} className="border-t align-top">
+                <td className={`${td} font-mono text-muted-foreground`}>{i.position}</td>
+                <td className={`${td} max-w-80 break-words`}>
+                  {i.title}
+                  {i.promoted ? <Badge variant="muted" className="ml-1 text-[9.5px] uppercase">sponsored</Badge> : null}
+                  {i.bestOffer === "accepted" ? <Badge variant="muted" className="ml-1 text-[9.5px] uppercase">best offer accepted</Badge> : null}
+                </td>
+                <td className={`${td} font-mono whitespace-nowrap`}>{i.price === null && i.bestOffer === "accepted" ? "offer (hidden)" : money(i.price, i.currency)}</td>
+                <td className={`${td} font-mono whitespace-nowrap`}>{i.postage === 0 ? "free" : money(i.postage, i.currency)}</td>
+                <td className={td}>{i.condition ?? "—"}</td>
+                <td className={td}>{i.seller ?? "—"}</td>
+                <td className={`${td} whitespace-nowrap`}>{results.kind === "search" ? (i.quantitySoldText ?? "—") : i.endedAt ? i.endedAt.slice(0, 10) : "date not shown"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {results.items.length > shown.length ? <p className="text-xs text-muted-foreground">…and {results.items.length - shown.length} more rows (all stored).</p> : null}
     </div>
   );
 }

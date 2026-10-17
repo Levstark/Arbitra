@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RotateCcw, Save } from "lucide-react";
+import { MARKETPLACE_POLICY_RETAILER } from "@/lib/domain/marketplace-policy";
+import { PolicyInfo } from "@/components/system/policy-info";
 import { toast } from "sonner";
 import { DEFAULT_SETTINGS, PRIVATE_SELLER_FEES, DEFAULT_FEES, type ResearchSettings } from "@/lib/domain/settings";
 import { Input } from "@/components/ui/input";
@@ -138,9 +140,7 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Opt s={s} setS={setS} path="fees.postageCostPerOrder" label="Your postage cost / order (£)" step="0.01" hint="What you pay to post one order. Leave blank if you don't know yet — profit is then shown EXCLUDING postage. Enter 0 only if a wholesale supplier ships to your buyer." />
-            <p className="self-end rounded-md border border-warn/30 bg-warn/5 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground" data-testid="dropship-policy">
-              <strong className="text-warn">eBay drop-shipping rule:</strong> eBay allows drop-shipping from a wholesale supplier, but not listing an item and then buying it from another retailer or marketplace (such as Amazon) to ship directly to your buyer. When you source from a retailer, buy the stock first and post it yourself.
-            </p>
+            <PolicyInfo note={MARKETPLACE_POLICY_RETAILER} className="self-end" testId="dropship-policy" />
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <B s={s} setS={setS} path="fees.vatRegistered" label="I'm VAT registered" hint="Output VAT is deducted from sales; VAT on fees is reclaimable." />

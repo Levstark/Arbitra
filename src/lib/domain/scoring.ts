@@ -146,7 +146,7 @@ export function scoreDemand(sales: SalesSummary, settings: ResearchSettings): Sc
     accel = clamp01(0.1 + 0.6 * ratio);
     factors.push({ label: "Sales acceleration", value: `${ratio.toFixed(2)}× 30-day pace`, impact: ratio >= 1 ? "positive" : "negative", weight: 0.15 });
   } else {
-    factors.push({ label: "Sales acceleration", value: "Unknown", impact: "neutral", weight: 0.15 });
+    factors.push({ label: "Sales acceleration", value: "Not measured yet", impact: "neutral", weight: 0.15 });
   }
 
   let recency: number;
@@ -156,7 +156,7 @@ export function scoreDemand(sales: SalesSummary, settings: ResearchSettings): Sc
     factors.push({ label: "Last known sale", value: days < 1 ? "Today" : `${Math.round(days)} day(s) ago`, impact: days <= 7 ? "positive" : "negative", weight: 0.15 });
   } else {
     recency = s7 !== null && s7 > 0 ? 0.6 : sales.method === "lifetime_average" ? 0.35 : 0.3;
-    factors.push({ label: "Last known sale", value: "Unknown", impact: "neutral", weight: 0.15 });
+    factors.push({ label: "Last known sale", value: "No sale seen yet", impact: "neutral", weight: 0.15 });
   }
 
   // Consistency: share of disjoint periods that had sales
@@ -171,7 +171,7 @@ export function scoreDemand(sales: SalesSummary, settings: ResearchSettings): Sc
   const known = buckets.filter((b): b is number => b !== null);
   let consistency = 0.5;
   if (sales.method === "lifetime_average") {
-    factors.push({ label: "Consistency", value: "Unknown (average pace only)", impact: "neutral", weight: 0.15 });
+    factors.push({ label: "Consistency", value: "Not measured yet (average pace only)", impact: "neutral", weight: 0.15 });
   } else if (known.length >= 2) {
     consistency = known.filter((b) => b > 0.5).length / known.length;
     factors.push({ label: "Consistency", value: `Sales in ${known.filter((b) => b > 0.5).length}/${known.length} periods`, impact: consistency >= 0.6 ? "positive" : "negative", weight: 0.15 });
@@ -314,7 +314,7 @@ export function scoreRisk(r: RiskInput): ScoreResult & { warnings: string[] } {
 
   if (r.supplierAvailability === "out_of_stock") add(25, "Supplier stock", "Out of stock", "Supplier shows the item as unavailable");
   else if (r.supplierAvailability === "limited") add(10, "Supplier stock", "Limited", "Supplier stock is limited");
-  else if (r.supplierAvailability === "unknown") add(5, "Supplier stock", "Unknown", "Verify stock before making any selling decision");
+  else if (r.supplierAvailability === "unknown") add(5, "Supplier stock", "Not shown", "Verify stock before making any selling decision");
 
   if (r.dataConfidence < 75) {
     const n = Math.round((75 - r.dataConfidence) * 0.3);

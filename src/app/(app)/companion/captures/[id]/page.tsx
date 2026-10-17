@@ -18,7 +18,7 @@ export default async function CaptureDetailPage({ params }: { params: Promise<{ 
   const data = await getCaptureComparison(user.id, id);
   if (!data) notFound();
   const { capture, earlier, product } = data;
-  const title = capture.payload.product?.title ?? capture.payload.listing?.title ?? capture.payload.trend?.query ?? capture.pageTitle ?? "Capture";
+  const title = capture.payload.product?.title ?? capture.payload.listing?.title ?? capture.payload.trend?.query ?? (capture.payload.results?.query ? `eBay results — ${capture.payload.results.query}` : null) ?? capture.pageTitle ?? "Capture";
   return (
     <div className="space-y-5">
       <PageHeader

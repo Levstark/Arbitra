@@ -154,7 +154,7 @@ export const PROVENANCE_LABELS: Record<ProvenanceClass, string> = {
   EXTERNAL_API: "EXTERNAL SOURCE",
   THIRD_PARTY: "THIRD-PARTY DATA",
   DEMO: "DEMO DATA",
-  UNAVAILABLE: "UNAVAILABLE / UNKNOWN",
+  UNAVAILABLE: "NEEDS EVIDENCE",
 };
 
 export const PROVENANCE_HELP: Record<ProvenanceClass, string> = {

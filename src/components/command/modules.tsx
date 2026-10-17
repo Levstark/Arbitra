@@ -358,7 +358,7 @@ export function OwnBusinessHealth({ own, now }: { own: CommandCenter["own"]; now
         </div>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        {own.period ? `${own.period.start.slice(0, 10)} → ${own.period.end.slice(0, 10)}` : "period unknown"} · {own.units30 ?? "—"} units in the last 30 days of your data · profit known for {own.profitCoveragePct === null ? "—" : `${Math.round(own.profitCoveragePct)}%`} of revenue
+        {own.period ? `${own.period.start.slice(0, 10)} → ${own.period.end.slice(0, 10)}` : "period not shown"} · {own.units30 ?? "—"} units in the last 30 days of your data · profit known for {own.profitCoveragePct === null ? "—" : `${Math.round(own.profitCoveragePct)}%`} of revenue
       </p>
       <div className="flex items-center gap-2 text-[11px]">
         <Chip tone="good">OWN STORE VERIFIED</Chip>

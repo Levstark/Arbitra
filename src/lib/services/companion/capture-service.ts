@@ -461,7 +461,7 @@ export interface CaptureRowView {
   confidence: number;
   fieldOrigins: Record<string, string>;
   unavailable: string[];
-  payload: Pick<BrowserCapture, "product" | "listing" | "reviews" | "supplier" | "trend" | "notes">;
+  payload: Pick<BrowserCapture, "product" | "listing" | "reviews" | "supplier" | "trend" | "notes"> & { results?: BrowserCapture["results"] };
 }
 
 function rowView(r: typeof schema.companionCaptures.$inferSelect): CaptureRowView {

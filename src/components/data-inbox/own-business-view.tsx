@@ -74,7 +74,7 @@ export function OwnBusinessView({ ob }: { ob: OwnBusinessIntelligence }) {
                   <td className="px-2 py-1.5 tabular-nums">{num(p.units)}</td>
                   <td className="px-2 py-1.5 tabular-nums">{money(p.revenue, cur)}</td>
                   <td className="px-2 py-1.5 tabular-nums">{money(p.avgPrice, cur)}</td>
-                  <td className="px-2 py-1.5 tabular-nums">{p.profit === null ? <span className="text-muted-foreground">cost unknown</span> : money(p.profit, cur)}</td>
+                  <td className="px-2 py-1.5 tabular-nums">{p.profit === null ? <span className="text-muted-foreground">cost not set</span> : money(p.profit, cur)}</td>
                   <td className="px-2 py-1.5">{p.lastSaleAt.slice(0, 10)}</td>
                 </tr>
               ))}

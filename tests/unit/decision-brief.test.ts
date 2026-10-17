@@ -110,8 +110,10 @@ describe("product decision brief", () => {
     expect(line("Other costs").certainty).toBe("USER_ASSUMPTION");
     expect(b.profit.certainty).toBe("ESTIMATE");
     expect(b.knows.find((k) => k.label === "Supplier price")?.value).toBe("£11.00 · free delivery");
-    // Amazon is a retailer: eBay's drop-shipping rule is shown
-    expect(b.compliance.join(" ")).toMatch(/doesn't allow listing an item and then buying it from another retailer/);
+    // Amazon is a retailer: eBay's sourcing rule is attached ONCE as the small policy note — not repeated in compliance
+    expect(b.policyNote).toMatch(/not listing an item and then buying it from another retailer/);
+    expect(b.compliance.join(" ")).not.toMatch(/another retailer/);
+    expect(b.questions.find((q) => q.id === "risk")?.detail ?? "").not.toMatch(/another retailer/);
   });
   it("an unset postage cost makes profit an estimate EXCLUDING postage and holds the decision at WATCH", () => {
     const b = productBrief(caseOf(dossier({ profit: { ...dossier().profit, ownPostage: null } })), product(), DEFAULT_FEES, NOW);

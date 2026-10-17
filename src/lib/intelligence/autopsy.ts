@@ -50,7 +50,7 @@ export const AUTOPSY_STATUS_LABELS: Record<AutopsyStatus, string> = {
   LIKELY: "LIKELY",
   POSSIBLE: "POSSIBLE",
   NOT_INDICATED: "NOT INDICATED",
-  UNKNOWN: "UNKNOWN",
+  UNKNOWN: "NEEDS EVIDENCE",
 };
 
 /** Arbitra's listing guidelines (judgement calls, not eBay rules). */
@@ -305,7 +305,7 @@ function lowDemand(c: Ctx): Built {
   if (!c.a) {
     return {
       points: 0,
-      d: diag(cat, "UNKNOWN", `Demand is UNKNOWN — ${HISTORICAL_SALES_UNAVAILABLE}; no analysis is available.`, [`${HISTORICAL_SALES_UNAVAILABLE}.`, "No analysis available for this product."], ["Analyse the product to collect competitor data.", "Check eBay's sold listings (Advanced search → Sold items) for this product."], insufficient("No sold data or analysis")),
+      d: diag(cat, "UNKNOWN", `Demand needs evidence — ${HISTORICAL_SALES_UNAVAILABLE}; no analysis is available.`, [`${HISTORICAL_SALES_UNAVAILABLE}.`, "No analysis available for this product."], ["Analyse the product to collect competitor data.", "Check eBay's sold listings (Advanced search → Sold items) for this product."], insufficient("No sold data or analysis")),
     };
   }
   const a = c.a;
@@ -338,7 +338,7 @@ function lowDemand(c: Ctx): Built {
     }
     if (c.competitors.length) ev.push(`${pl(c.competitors.length, "closely matched competitor listing")} are live (${c.compLabel}) — live listings show supply, not sales.`);
     check.push("Check eBay's sold listings (Advanced search → Sold items) for this product over the last 30–90 days.", "Import sold data by CSV if you have it, so Arbitra can measure demand.");
-    return { points: 0, d: diag(cat, "UNKNOWN", `Demand is UNKNOWN — ${HISTORICAL_SALES_UNAVAILABLE}.`, ev, check, insufficient(HISTORICAL_SALES_UNAVAILABLE)) };
+    return { points: 0, d: diag(cat, "UNKNOWN", `Demand needs evidence — ${HISTORICAL_SALES_UNAVAILABLE}.`, ev, check, insufficient(HISTORICAL_SALES_UNAVAILABLE)) };
   }
 
   const source = a.sales.source;
@@ -392,7 +392,7 @@ function listingProblem(c: Ctx): Built {
   if (!supplied) {
     return {
       points: 0,
-      d: diag(cat, "UNKNOWN", "Listing quality is UNKNOWN — no details of your listing were supplied.", ["No title, images, item specifics, views or sales supplied for your listing."], ["Enter your listing's title, image count, item specifics count, views and sales under “Your listing performance”."], insufficient("No listing details supplied")),
+      d: diag(cat, "UNKNOWN", "Listing quality needs evidence — no details of your listing were supplied.", ["No title, images, item specifics, views or sales supplied for your listing."], ["Enter your listing's title, image count, item specifics count, views and sales under “Your listing performance”."], insufficient("No listing details supplied")),
     };
   }
   let points = 0;
@@ -512,7 +512,7 @@ function pricingProblem(c: Ctx): Built {
 
   if (price === null) {
     if (!c.a) {
-      return { points: 0, d: diag(cat, "UNKNOWN", "Pricing is UNKNOWN — no listing price or analysis.", ["No listing price supplied and no analysis available."], ["Enter your listing price under “Your listing performance”."], insufficient("No price data")) };
+      return { points: 0, d: diag(cat, "UNKNOWN", "Pricing needs evidence — no listing price or analysis.", ["No listing price supplied and no analysis available."], ["Enter your listing price under “Your listing performance”."], insufficient("No price data")) };
     }
     sources.push(c.compSource);
     if (med !== null && c.breakEven !== null && med < c.breakEven) {
@@ -534,7 +534,7 @@ function pricingProblem(c: Ctx): Built {
       d: diag(
         cat,
         status,
-        status === "POSSIBLE" ? "Market prices leave little room above your costs — pricing may be a problem at any competitive price." : "Pricing is UNKNOWN until you enter your listing price.",
+        status === "POSSIBLE" ? "Market prices leave little room above your costs — pricing may be a problem at any competitive price." : "Pricing needs evidence — enter your listing price.",
         ev,
         check,
         status === "UNKNOWN" ? insufficient("No listing price supplied") : confidenceFor(c, c.competitors.length, sources, { analysisBased: true, matchQuality: c.a.matchConfidence }),
@@ -600,7 +600,7 @@ function competitionProblem(c: Ctx): Built {
   const cat = "COMPETITION_PROBLEM";
   const ev: string[] = [];
   const check: string[] = [];
-  if (!c.a) return { points: 0, d: diag(cat, "UNKNOWN", "Competition is UNKNOWN — no analysis available.", ["No analysis available for this product."], ["Analyse the product to collect competitor listings."], insufficient("No analysis")) };
+  if (!c.a) return { points: 0, d: diag(cat, "UNKNOWN", "Competition needs evidence — no analysis available.", ["No analysis available for this product."], ["Analyse the product to collect competitor listings."], insufficient("No analysis")) };
   const a = c.a;
   if (!a.listings.length) {
     const r = c.research;
@@ -618,7 +618,7 @@ function competitionProblem(c: Ctx): Built {
         ),
       };
     }
-    return { points: 0, d: diag(cat, "UNKNOWN", "Competition is UNKNOWN — no eBay listings were returned.", ["No eBay listings were returned for this product's searches (the official eBay API isn't connected)."], ["Import eBay Product Research for this product's search to see the seller count."], insufficient("No listings returned")) };
+    return { points: 0, d: diag(cat, "UNKNOWN", "Competition needs evidence — no eBay listings were returned.", ["No eBay listings were returned for this product's searches (the official eBay API isn't connected)."], ["Import eBay Product Research for this product's search to see the seller count."], insufficient("No listings returned")) };
   }
   const comp = a.competition;
   const n = c.competitors.length;
@@ -809,7 +809,7 @@ function supplierProblem(c: Ctx): Built {
   }
   const status = statusFromPoints(points, known ? "NOT_INDICATED" : "UNKNOWN");
   if (status === "UNKNOWN") {
-    return { points: 0, d: diag(cat, "UNKNOWN", "Supplier reliability is UNKNOWN — no stock, price history or returns data.", ev.length ? ev : ["No supplier stock, price history or returns data."], ["Re-check the supplier listing and record your returns."], insufficient("No supplier data")) };
+    return { points: 0, d: diag(cat, "UNKNOWN", "Supplier reliability needs evidence — no stock, price history or returns data.", ev.length ? ev : ["No supplier stock, price history or returns data."], ["Re-check the supplier listing and record your returns."], insufficient("No supplier data")) };
   }
   const summary =
     status === "LIKELY"
@@ -901,7 +901,7 @@ export function productAutopsy(input: AutopsyInput): AutopsyResult {
 
   let salesDataNote: string | null = null;
   if ((!c.a || c.sales30 === null) && c.research && c.research.sold30 !== null) salesDataNote = `Demand comes from eBay Product Research for “${c.research.query}” — a search, which may include similar items.`;
-  else if (!c.a || c.sales30 === null) salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — demand is UNKNOWN, not low.`;
+  else if (!c.a || c.sales30 === null) salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — demand is not measured yet — not low.`;
   else if (!SOLD_HISTORY_SOURCES.includes(c.a.sales.source) && c.a.sales.source !== "demo") {
     salesDataNote = `${HISTORICAL_SALES_UNAVAILABLE} — 30-day sales are ${c.a.sales.source === "observed" ? "observed" : "estimated"}, not reported sold history.`;
   }

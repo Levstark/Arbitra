@@ -156,7 +156,7 @@ export function SellerDossierView({ dossier: d, performance, currency }: { dossi
         <Panel label="Pricing & postage" icon={Tag} meta={<span>incl. postage where known</span>} bodyClassName="grid grid-cols-2 gap-4 text-sm">
             <Stat label="Median listing price" value={d.priceSummary ? formatMoney(d.priceSummary.median, currency) : null} hint={d.priceSummary ? `${formatMoney(d.priceSummary.min, currency)} – ${formatMoney(d.priceSummary.max, currency)} across ${d.priceSummary.count}` : undefined} />
             <Stat label="Price vs market" value={d.pricePositioning ? d.pricePositioning.label : null} hint={d.pricePositioning?.text} />
-            <Stat label="Free postage" value={d.shippingStrategy ? pct(d.shippingStrategy.freeShare) : null} hint={d.shippingStrategy?.text ?? "Postage unknown for these listings"} />
+            <Stat label="Free postage" value={d.shippingStrategy ? pct(d.shippingStrategy.freeShare) : null} hint={d.shippingStrategy?.text ?? "Postage not shown for these listings"} />
             <Stat label="Observed price changes" value={d.observedActivity.priceChanges ? d.observedActivity.priceChanges.total : null} hint={d.observedActivity.priceChanges ? `${d.observedActivity.priceChanges.cuts} cuts, ${d.observedActivity.priceChanges.rises} rises` : "Needs repeated snapshots"} />
         </Panel>
       </div>

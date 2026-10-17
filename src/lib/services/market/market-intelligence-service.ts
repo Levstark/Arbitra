@@ -6,6 +6,7 @@ import { resolveSettings } from "@/lib/domain/settings";
 import { seasonalRelevance } from "@/lib/intelligence/seasonal";
 import { buildMarketIntelligence, rankInputFor, type MarketIntelligence, type ResearchInput } from "@/lib/market/intelligence";
 import { marketRank, type MarketRank } from "@/lib/market/ranking";
+import { ebaySearchLinks, marketQuery } from "@/lib/market/search-links";
 import { PERIOD_LABELS, PERIODS, type BestOffer, type MarketRow, type MarketSnapshot, type MatchClass, type Period, type RowStatus, type SnapshotKind } from "@/lib/market/types";
 
 /**
@@ -159,4 +160,33 @@ async function latestResearch(db: Db, userId: string, ids: string[]): Promise<Ma
     .orderBy(desc(schema.marketResearchObservations.observedAt));
   for (const r of rows) if (r.productId && !out.has(r.productId)) out.set(r.productId, { query: r.query, totalSold: r.totalSold, periodDays: r.periodDays, sellerCount: r.sellerCount, observedAt: r.observedAt.toISOString() });
   return out;
+}
+
+export interface MarketCaptureTarget {
+  id: string;
+  title: string;
+  query: string;
+  sold: string;
+  active: string;
+  snapshots: number;
+}
+
+/** The user's own real product with the eBay links to open for a market capture (null if not theirs). */
+export async function getMarketCaptureTarget(userId: string, productId: string, dbIn?: Db): Promise<MarketCaptureTarget | null> {
+  const db = dbIn ?? (await getDb());
+  const [p] = await db
+    .select({ id: schema.products.id, title: schema.products.title, brand: schema.products.brand, model: schema.products.model })
+    .from(schema.products)
+    .where(and(eq(schema.products.id, productId), eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
+    .limit(1);
+  if (!p) return null;
+  const query = marketQuery(p);
+  let snapshots = 0;
+  try {
+    const rows = await db.select({ id: schema.marketSnapshots.id }).from(schema.marketSnapshots).where(and(eq(schema.marketSnapshots.userId, userId), eq(schema.marketSnapshots.productId, productId))).limit(1000);
+    snapshots = rows.length;
+  } catch {
+    // market tables not migrated yet — the links still work
+  }
+  return { id: p.id, title: p.title, query, ...ebaySearchLinks(query), snapshots };
 }

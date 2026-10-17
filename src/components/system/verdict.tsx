@@ -32,8 +32,12 @@ export function verdictTone(code: string | null | undefined): ChipTone {
 }
 
 /** A verdict as a compact, high-contrast chip (STRONG SELL … STRONG AVOID, PASS / CAUTION / BLOCK). */
+/** Engine words that never reach the screen as-is: a missing input reads as what is needed. */
+const DISPLAY_WORD: Record<string, string> = { UNKNOWN: "NEEDS EVIDENCE" };
+const displayVerdict = (v: string) => DISPLAY_WORD[v.replace(/ /g, "_").toUpperCase()] ?? v.replace(/_/g, " ");
+
 export function VerdictChip({ verdict, size = "sm", tone, className, ...rest }: { verdict: string | null | undefined; size?: "sm" | "md" | "lg"; tone?: ChipTone; className?: string } & React.ComponentProps<"span">) {
-  const label = verdict ? verdict.replace(/_/g, " ") : "NO VERDICT";
+  const label = verdict ? displayVerdict(verdict) : "NO VERDICT";
   return (
     <span
       className={cn(
@@ -71,5 +75,5 @@ export function DecisionChip({ verdict, size = "sm", className, ...rest }: { ver
 /** The decision word for any verdict text (plain string, for headings and streams). */
 export function decisionWord(verdict: string | null | undefined): string {
   const d = decisionFromAnyVerdict(verdict);
-  return d ? DECISION_LABELS[d] : (verdict ?? "").replace(/_/g, " ");
+  return d ? DECISION_LABELS[d] : verdict ? displayVerdict(verdict) : "";
 }

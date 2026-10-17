@@ -100,7 +100,7 @@ export function EvidenceCard({ e, n, prefix }: { e: EvidenceRef; n: number; pref
       {e.subject ? <p className="truncate text-muted-foreground">{e.subject}</p> : null}
       <p className="text-muted-foreground">{e.source}</p>
       <p className="text-muted-foreground">
-        {e.freshness === "TIMELESS" ? FRESHNESS_LABELS.TIMELESS : `${e.observedAt ? formatDay(e.observedAt) : "date unknown"} · ${FRESHNESS_LABELS[e.freshness]}`}
+        {e.freshness === "TIMELESS" ? FRESHNESS_LABELS.TIMELESS : `${e.observedAt ? formatDay(e.observedAt) : "date not shown"} · ${FRESHNESS_LABELS[e.freshness]}`}
         {e.confidence !== null ? ` · record confidence ${Math.round(e.confidence * 100)}%` : ""}
       </p>
       {e.note ? <p className="text-[11px] text-muted-foreground italic">{e.note}</p> : null}

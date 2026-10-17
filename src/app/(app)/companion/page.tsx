@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth/session";
 import { listCaptures } from "@/lib/services/companion/capture-service";
 import { listCompanionTokens } from "@/lib/services/companion/token-service";
 import { listProductOptions } from "@/lib/services/ingestion/import-service";
+import { getMarketCaptureTarget } from "@/lib/services/market/market-intelligence-service";
 import { PageHeader } from "@/components/common/page-header";
 import { Note } from "@/components/intelligence/shared";
 import { CaptureHistory } from "@/components/companion/capture-views";
@@ -18,7 +19,7 @@ import { Freshness, StatusDot } from "@/components/system/status";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Browser Companion" };
 
-export default async function CompanionPage({ searchParams }: { searchParams: Promise<{ url?: string; product?: string }> }) {
+export default async function CompanionPage({ searchParams }: { searchParams: Promise<{ url?: string; product?: string; market?: string }> }) {
   const params = await searchParams;
   const sourceUrl = params.url ? canonicalProductUrl(params.url) : "";
   const user = await requireUser();
@@ -28,6 +29,7 @@ export default async function CompanionPage({ searchParams }: { searchParams: Pr
   const activeTokens = tokens.filter((t) => t.active).length;
   const lastUsed = tokens.map((t) => t.lastUsedAt).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null;
   const linked = captures.filter((c) => c.productId).length;
+  const market = params.market === "1" && params.product ? await getMarketCaptureTarget(user.id, params.product) : null;
   return (
     <div className="space-y-5">
       <PageHeader
@@ -51,6 +53,35 @@ export default async function CompanionPage({ searchParams }: { searchParams: Pr
         The companion reads <strong>only the page you choose to capture</strong>, after you click. It never runs in the background, never reads checkout, basket, sign-in or account pages, never reads form fields or reviewer names, and strips delivery addresses, postcodes, emails and phone numbers. It doesn&apos;t click, navigate, buy or solve CAPTCHAs. You review and edit everything before it&apos;s saved.
       </Note>
       {sourceUrl ? <Panel label="Capture this product"><a href={sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-core underline">Open source page</a><p className="text-sm">On the source page, click the Browser Companion extension, review the public product facts, then save. Matching ASINs automatically update the existing research record.</p>{products.some((p) => p.id === params.product) ? <Link className="inline-flex min-h-11 items-center text-core underline" href={`/products/${params.product}`}>Return to product and refresh</Link> : null}</Panel> : null}
+      {market ? (
+        <Panel label="Capture eBay market data" title={market.title} data-testid="market-capture-steps">
+          <ol className="list-decimal space-y-2 pl-5 text-sm">
+            <li>
+              <a href={market.sold} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-sold-link">
+                Open eBay UK sold results for “{market.query}”
+              </a>
+              <span className="block text-xs text-muted-foreground">Sold and completed listings, most recently ended first. Edit the search on eBay if it shows other products.</span>
+            </li>
+            <li>
+              Click the Browser Companion, choose <strong>{market.title.length > 60 ? `${market.title.slice(0, 57)}…` : market.title}</strong> under “Compare with your product”, review and save.
+            </li>
+            <li>
+              <a href={market.active} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-active-link">
+                Open the active listings
+              </a>{" "}
+              and capture them the same way — that&apos;s how competition is counted.
+            </li>
+            <li>Come back in a few days and capture the sold results again. Each capture is kept as history; nothing is overwritten.</li>
+          </ol>
+          <p className="mt-3 text-xs text-muted-foreground">
+            eBay shows about 90 days of sold results, and only what is on the page you capture counts — a single page is never treated as the whole market. Every row is checked against this product; similar items, parts and multipacks are kept but never counted as its sales.
+            {market.snapshots ? ` ${market.snapshots} market capture${market.snapshots === 1 ? "" : "s"} saved for this product so far.` : ""}
+          </p>
+          <Link className="inline-flex min-h-11 items-center text-sm text-core underline" href={`/products/${market.id}`}>
+            Return to the product
+          </Link>
+        </Panel>
+      ) : null}
       <ProvenanceLegend />
 
       <Panel label="Step 1" title="Connect the Chrome extension" icon={KeyRound}>

@@ -32,13 +32,20 @@ import { Freshness } from "@/components/system/status";
 import { Chip, VerdictChip } from "@/components/system/verdict";
 import { ProductExternalPanel } from "@/components/external/product-external-panel";
 import { getProductExternalView, type ProductExternalView } from "@/lib/services/external/view-service";
+import { getProductMarketView, type ProductMarketView } from "@/lib/services/market/market-intelligence-service";
+import { productSummary, type ProductSummary } from "@/lib/market/summary";
+import { parsePeriod } from "@/lib/market/types";
+import { ProductSummaryView } from "@/components/product/product-summary";
+import { AdvancedDetails } from "@/components/product/advanced-details";
+import { MarketDetails } from "@/components/product/market-details";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProductPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ analysis?: string }> }) {
+export default async function ProductPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ analysis?: string; period?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
-  const { analysis: analysisId } = await searchParams;
+  const { analysis: analysisId, period: periodParam } = await searchParams;
+  const period = parsePeriod(periodParam);
   const detail = await getProductDetail(user.id, id, analysisId);
   if (!detail) notFound();
   const { product, result } = detail;
@@ -90,6 +97,29 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       console.warn(JSON.stringify({ event: "product-brief-failed", error: err instanceof Error ? err.message : String(err) }));
     }
   }
+  // the eBay market picture (same engine as the decision) and the ADHD-first summary built from both
+  let marketView: ProductMarketView | null = null;
+  let summary: ProductSummary | null = null;
+  if (brief && !result.isDemo) {
+    try {
+      marketView = await getProductMarketView(user.id, product.id, new Date());
+      const rp = result.product;
+      summary = productSummary({
+        productId: product.id,
+        period,
+        currency: cur,
+        brief,
+        market: marketView.intel,
+        rank: marketView.rank,
+        evidence: intelligence?.evidence ?? null,
+        facts: { title: Boolean(rp.title), brand: Boolean(rp.brand), model: Boolean(rp.model), identifier: Boolean(rp.gtin || rp.asin), category: Boolean(rp.category) },
+        supplierPricePoints: detail.priceHistory.length,
+      });
+    } catch (err) {
+      // the classic page still renders (e.g. before migration 0013 is applied)
+      console.warn(JSON.stringify({ event: "product-market-failed", error: err instanceof Error ? err.message : String(err) }));
+    }
+  }
   let external: ProductExternalView | null = null;
   try {
     external = await getProductExternalView(user.id, product.id);
@@ -110,7 +140,8 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             {brief ? (
               <>
                 <VerdictChip verdict={brief.decisionLabel} tone={DECISION_TONE[brief.decision]} size="md" data-testid="header-decision" />
-                <Chip tone={STRENGTH_TONE[brief.strength]} className="font-mono text-[10.5px] tracking-[0.04em] uppercase">{brief.strengthLabel}</Chip>
+                {/* the verdict panel right below carries the strength when the summary is shown */}
+                {summary ? null : <Chip tone={STRENGTH_TONE[brief.strength]} className="font-mono text-[10.5px] tracking-[0.04em] uppercase">{brief.strengthLabel}</Chip>}
               </>
             ) : (
               // an earlier snapshot: its decision isn't re-derived — the latest analysis carries the current one
@@ -154,11 +185,15 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </Alert>
       ) : null}
 
-      {brief ? <DecisionBrief brief={brief} currency={cur} /> : null}
+      {summary && brief && marketView ? <ProductSummaryView productId={product.id} brief={brief} summary={summary} policyNote={brief.policyNote} /> : null}
+      <DetailsWrap advanced={Boolean(summary)}>
+      {summary && marketView ? <MarketDetails productId={product.id} intel={marketView.intel} rank={marketView.rank} period={period} currency={cur} /> : null}
+      {brief ? <DecisionBrief brief={brief} currency={cur} showPolicy={!summary} /> : null}
 
       <nav aria-label="Sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/70 bg-background/85 px-3 py-1.5 backdrop-blur sm:-mx-5 sm:px-5 md:-mx-8 md:px-8">
         <ul className="flex gap-1 text-xs whitespace-nowrap">
           {[
+            ...(summary ? [["#market-details", "eBay market"]] : []),
             ["#product", "Product"],
             ...(intelligence ? [["#intelligence", "Scores"], ["#evidence", "Evidence"]] : []),
             ["#profit", "Profit"],
@@ -329,6 +364,12 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           </CardContent>
         </Card>
       </div>
+      </DetailsWrap>
     </div>
   );
+}
+
+/** Detail sections: under a closed "Advanced details" when the summary is shown, as they are otherwise. */
+function DetailsWrap({ advanced, children }: { advanced: boolean; children: React.ReactNode }) {
+  return advanced ? <AdvancedDetails>{children}</AdvancedDetails> : <>{children}</>;
 }
