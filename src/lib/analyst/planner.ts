@@ -33,6 +33,7 @@ export const ANALYST_TOOL_IDS = [
   "searchSellers",
   "getSignals",
   "getExternalEvidence",
+  "getOpportunityRadar",
 ] as const;
 export type AnalystToolId = (typeof ANALYST_TOOL_IDS)[number];
 
@@ -346,7 +347,7 @@ const MODE_DEFAULT_INTENT: Record<AnalystMode, AnalystIntent | null> = {
 const PRODUCT_CORE: AnalystToolId[] = ["getProductIntelligence", "getImportedEvidence", "getBrowserEvidence", "getSignals"];
 
 export const INTENT_TOOLS: Record<AnalystIntent, AnalystToolId[]> = {
-  TOP_OPPORTUNITIES: ["searchProducts", "getMarketPulse", "getSeasonalOpportunities", "getWatchlist", "getExternalEvidence"],
+  TOP_OPPORTUNITIES: ["searchProducts", "getMarketPulse", "getSeasonalOpportunities", "getWatchlist", "getExternalEvidence", "getOpportunityRadar"],
   AVOID_LIST: ["searchProducts", "getMarketPulse", "getProductRisks"],
   PRODUCT_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getSeasonalOpportunities", "getHistoricalChanges", "getOwnBusinessPerformance", "getWatchlist", "getExternalEvidence"],
   EXPLAIN_VERDICT: [...PRODUCT_CORE, "getProfitAnalysis", "getProductRisks", "getReviewIntelligence", "getHistoricalChanges", "getExternalEvidence"],

@@ -35,17 +35,60 @@ function noProducts(draft: Draft) {
   draft.next.push(st("Analyse a product from the Analyse page, or import data in the Data Inbox.", []));
 }
 
+const RADAR_VERDICT: Record<NonNullable<AnalystData["radar"]>["items"][number]["decision"], AnalystVerdict> = { SELL: "SELL", WATCH: "WATCH", AVOID: "AVOID", RESEARCH_REQUIRED: "RESEARCH_MORE" };
+
+/** A radar candidate that isn't one of your products yet — what Arbitra saw, with its provenance. */
+function radarItem(i: NonNullable<AnalystData["radar"]>["items"][number], pool: EvidencePool, currency: string): AnswerItem {
+  const id = pool.add({
+    id: `radar:${i.id}`,
+    kind: "capture",
+    provenance: i.sources.every((s) => /Product Research/.test(s)) ? "IMPORTED" : "DIRECTLY_OBSERVED",
+    source: `Opportunity Radar — ${i.sources.join(", ")}`,
+    field: "opportunity",
+    value: i.labelText,
+    display: i.labelText,
+    subject: i.title,
+    observedAt: i.latestAt,
+    href: "/discover",
+    note: i.why[0] ?? null,
+  });
+  const money = (n: number | null) => (n === null ? "not captured" : new Intl.NumberFormat("en-GB", { style: "currency", currency }).format(n));
+  return {
+    productId: null,
+    sellerKey: null,
+    title: i.title,
+    href: `/discover#candidate-${encodeURIComponent(i.id)}`,
+    verdict: RADAR_VERDICT[i.decision],
+    badges: [i.labelText, "NOT RESEARCHED YET"],
+    metrics: [
+      { label: "Demand", display: i.demand ?? "not measured", evidenceId: id },
+      { label: "Typical sold price", display: money(i.soldPrice), evidenceId: id },
+      { label: "Supplier price", display: money(i.supplierPrice), evidenceId: id },
+      { label: "Est. profit", display: i.profit === null ? "needs both prices" : `${money(i.profit)}${i.excludesPostage ? " before your postage" : ""}`, evidenceId: id, inferred: true },
+    ],
+    reason: st(i.why.join(" "), [id]),
+  };
+}
+
 export function portfolioAnswer(plan: AnalystPlan, data: AnalystData, pool: EvidencePool, draft: Draft) {
-  if (!data.dossiers.length && plan.intent !== "SEASONAL") return noProducts(draft);
+  const radarFinds = (data.radar?.items ?? []).filter((i) => !i.productId && (i.label === "PROMISING" || i.label === "WATCH"));
+  if (!data.dossiers.length && plan.intent !== "SEASONAL" && !(plan.intent === "TOP_OPPORTUNITIES" && radarFinds.length)) return noProducts(draft);
   const cases = data.dossiers.map((d) => buildCase(d, pool, data));
   const byId = new Map(cases.map((c) => [c.d.productId, c]));
 
   switch (plan.intent) {
     case "TOP_OPPORTUNITIES": {
       const good = cases.filter((c) => isUp(c.verdict.code)).sort(byStrength).slice(0, 8);
-      draft.items = good.map((c) => caseItem(c));
+      const finds = radarFinds.slice(0, 5);
+      draft.items = [...good.map((c) => caseItem(c)), ...finds.map((i) => radarItem(i, pool, data.currency))];
+      if (finds.length) {
+        draft.next.push(st(`Open the Opportunity Radar and press RESEARCH THIS PRODUCT on ${finds.length === 1 ? "it" : "the strongest"} — Arbitra creates the product from what it already knows and reuses the eBay sales it was found in.`, []));
+        draft.assumptions.push("Radar candidates come only from eBay searches, sellers' pages and supplier pages you captured — a sample, never the whole market. None is a STRONG OPPORTUNITY until it is researched as your product.");
+      }
       if (good.length) {
-        draft.headline = `${good.length} product${good.length === 1 ? "" : "s"} worth pursuing on current evidence — strongest: “${good[0].d.title}” (${good[0].verdict.label})`;
+        draft.headline = `${good.length} product${good.length === 1 ? "" : "s"} worth pursuing on current evidence — strongest: “${good[0].d.title}” (${good[0].verdict.label})${finds.length ? `; plus ${finds.length} promising candidate${finds.length === 1 ? "" : "s"} from your captures` : ""}`;
+      } else if (finds.length) {
+        draft.headline = `None of your researched products qualifies yet — the Opportunity Radar found ${finds.length} candidate${finds.length === 1 ? "" : "s"} in your captures. Strongest: “${finds[0].title}” (${finds[0].labelText})`;
       } else {
         const closest = [...cases].sort(byStrength).slice(0, 3);
         draft.headline = "No product qualifies as a current opportunity on the evidence you have.";

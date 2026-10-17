@@ -74,6 +74,7 @@ export const TOOL_FIELDS: Record<AnalystToolId, Array<keyof AnalystData>> = {
   getWatchlist: ["watchlist"],
   getBrowserEvidence: ["captures"],
   getExternalEvidence: ["external"],
+  getOpportunityRadar: ["radar"],
 };
 
 /** Recursively freeze the shared data so no agent can change what another agent sees. */
@@ -155,6 +156,7 @@ export class AgentContext {
       catalogSellers: allowed.has("catalogSellers") ? d.catalogSellers : [],
       captures: allowed.has("captures") ? d.captures : [],
       external: allowed.has("external") ? d.external : null,
+      radar: allowed.has("radar") ? d.radar : null,
     };
   }
 

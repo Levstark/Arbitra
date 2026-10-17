@@ -1,5 +1,192 @@
 # HANDOFF — Arbitra (product research app)
 
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint C, 17 October 2026)
+
+Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
+
+| # | Capability | Status | Where / what remains |
+|---|---|---|---|
+| 1 | Product Hunter / Opportunity Radar | IMPLEMENTED (C) | `/discover`. Discover → dedupe → filter → research step → rank → explain → promote. Supply-side discovery from Amazon list pages: Checkpoint C2 (below). |
+| 2 | AI product research | IMPLEMENTED | Product case + market engine + AI Analyst use only Arbitra's evidence. No new work in C. |
+| 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
+| 4 | Competitor research | PARTIAL | Matched active listings, named-seller counts, price range, saturation and concentration exist. A "competitor changes over time" view is still to come (E). |
+| 5 | Seller analysis | PARTIAL | Checkpoint B plus fixes: public seller pages (API optional), product grouping, strongest products, demand and sold price. Seller-product momentum and history views still to come. |
+| 6–8 | AI listing / titles / descriptions | IMPLEMENTED (not re-verified in C) | Listing Studio builds from known facts only. Known issue: title scoring can rate a shortened title 100. |
+| 9 | One-click eBay listing | EXTERNAL BLOCKER | No legitimate eBay write provider. Fallback today: approved drafts plus export. Publish-ready queue and write-provider abstraction come in F. |
+| 10 | Bulk listing | IMPLEMENTED (publish: EXTERNAL BLOCKER) | Bulk Listing Studio: drafts, save, reload, edit, validation, export. |
+| 11 | Price monitoring | PARTIAL | Supplier and market price history from captures. Change views and alerts come in E. |
+| 12 | Stock monitoring | PARTIAL | Captured stock states (IN STOCK / LOW / OUT / not shown). Monitoring comes in E. |
+| 13 | Automatic price updates | NOT STARTED (write: EXTERNAL BLOCKER) | F: UPDATE REQUIRED queue with the exact proposed price. |
+| 14 | Automatic stock updates | NOT STARTED (write: EXTERNAL BLOCKER) | F: STOCK ACTION REQUIRED queue. |
+| 15 | Order automation | NOT STARTED | G. Own-store order data comes only from authorised imports. |
+| 16 | Supplier order processing | NOT STARTED | G. Prepared checklist; never checkout automation. |
+| 17 | Profit calculator / intelligence | IMPLEMENTED | Missing postage and costs stay missing; the radar uses the same fee maths. |
+| 18 | Product performance tracking | PARTIAL | Observation and verdict history exists. A unified improving / stable / deteriorating view comes in E. |
+| 19 | eBay marketplace integration | PARTIAL | READ: public pages, Companion, imports, optional API, provider router. WRITE: EXTERNAL BLOCKER. |
+| 20 | UK commerce dashboard | PARTIAL | Command Center exists and now links to the radar. Today's opportunities and change views come in D. |
+
+Remaining plan: C2 (Amazon list capture), then D (performance, UX, unified dashboard), E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint C — Opportunity Radar / Product Hunter / Winning Product Finder
+
+**Branch:** `milestone/live-market-research`.
+- Commits so far: Checkpoint A `bb6a223` and `efc6329` (OpenCode: verdict calibration, missing seller identities never counted as one seller) → B `9ca732a` (OpenCode: seller winning products from public pages, API optional) → B fixes `6268c2f` → C (this commit).
+
+### Checkpoint B fixes (`6268c2f`)
+- **Stale Companion bundle.** The committed bundle still dropped `_ssn`/`_sasl` from captured URLs, so seller pages never reached Seller Intelligence. It has been rebuilt.
+- **Exact seller matching.** Seller lookups used a substring match, so `clockhub_uk` also picked up `clockhub_uk2`. They now use the exact parsed seller filter (`src/lib/market/seller-scope.ts`).
+- **Seller pages kept out of product markets.** A seller page was auto-linked to a product when its keyword matched, which made one seller's listings that product's whole market. Seller pages are now never linked to a product, in either the popup or the server.
+- **Account deletion.** eBay account deletion now also removes the deleted seller's own captured search pages.
+- **Test timeout.** vitest `hookTimeout` is now 60s. In-memory PGlite migrations exceeded the 10s default when every worker was busy — a slow machine, not a code defect.
+
+### What the user gets
+"I don't know what to sell" → **Opportunity Radar** (`/discover`, nav "Opportunity Radar"):
+- **Input.** Arbitra reads only what the user has already captured or imported:
+  - their products (with the same decision engine as the product page);
+  - eBay searches captured with the Companion (rows grouped into products);
+  - sellers' pages (one seller's sales, labelled as such);
+  - supplier pages saved without making a product;
+  - Product Research rows (search-level, never this exact product);
+  - single eBay listings (asking price only).
+- **Pipeline.** The same product seen in several places becomes ONE candidate:
+  - matched by identity keys first, then by EXACT/STRONG peer identity;
+  - never across variants, pack sizes or "for / replacement" parts;
+  - two of your own products are never merged.
+- **Labels.** STRONG OPPORTUNITY / PROMISING / WATCH / NEEDS RESEARCH / REJECTED map to SELL / WATCH / WATCH / RESEARCH REQUIRED / AVOID.
+  - Only your researched products can be STRONG.
+  - A candidate found only in a wider search or one seller's pages is at most PROMISING.
+- **What gets rejected:**
+  - user choice ("Not interested", reversible);
+  - a product decision of AVOID;
+  - a serious product risk (an unread brand is a check, not a rejection);
+  - a loss, or profit below your minimums, but only when the buyers' postage is part of the sold price.
+- **Hidden noise.** One-off eBay items (≤ 1 sale, ≤ 1 listing, no supplier) are counted, not shown.
+- **Ranking:** label, then evidence scope, demand, recent sales, profit, freshness.
+- **Explanations.** At most three plain reasons per card and ONE next step.
+- **Each card shows:**
+  - demand (with its scope);
+  - typical SOLD price (never an asking price);
+  - supplier price;
+  - est. profit (fees from Settings; "before your postage" when postage isn't set);
+  - where it was seen.
+- **RESEARCH THIS PRODUCT.**
+  - Creates a normal product from what Arbitra already knows: title, brand, model, GTIN and the captured supplier offer, which is linked to the new product.
+  - Copies the wider eBay searches it was found in into the product's market history, re-matched to its identity. Seller pages are never copied.
+  - The product page opens with market data already present.
+  - With no supplier yet, the product starts as "Supplier not chosen yet". The next Companion capture of the SAME product's supplier page completes it instead of creating a duplicate.
+- **"What should I sell?"**
+  - The AI Analyst (TOP_OPPORTUNITIES) lists your qualifying products plus radar candidates, marked PROMISING · NOT RESEARCHED YET, with provenance and the next step.
+  - It makes no "bestseller", "#1" or "guaranteed" claims.
+- **Command Center.** The old product scatter is renamed "Your products map" and links to the radar. The official-API discover form moved to Advanced on the radar page.
+
+### Code
+- `src/lib/opportunity/cluster.ts` — blocked identity clustering (`clusterByIdentity`, `samePeer`). Seller grouping now uses it too.
+- `src/lib/opportunity/radar.ts` — `buildRadar`, pure.
+- `src/lib/opportunity/labels.ts` — client-safe vocabulary.
+- `src/lib/services/opportunity/radar-service.ts`:
+  - `loadRadarInput`, `getOpportunityRadar`, `promoteCandidate`, `rejectCandidate`, `restoreCandidate`;
+  - evidence reuse via `adoptSnapshot`.
+- `src/app/api/opportunities/route.ts` — GET and POST (promote / reject / restore).
+- `src/components/opportunity/radar-view.tsx`.
+- Analyst: new tool `getOpportunityRadar` (planner, catalogue, executor, agents' least-privilege map `radar`), plus `radarItem` in `compose-portfolio.ts`.
+- `capture-service.ts`: a "Supplier not chosen yet" product is completed by the matching supplier capture.
+- `seller-products.ts`: exports `groupObservedProducts`; products carry item ids, snapshot ids and identifiers.
+- Migration `0014_opportunity_radar`, additive with RLS:
+  - adds `opportunity_actions` (one row per candidate key: rejected / promoted, all identity keys, product id);
+  - widens the `companion_captures` page-type check for C2's `source_list`.
+
+### Verification (Checkpoint C code)
+- Typecheck and lint clean.
+- **vitest 974/974 across 65 files.** New suites:
+  - `opportunity-radar` (12): classification, profit, rejection, dedupe, ranking, blocked-matcher speed;
+  - `opportunity-radar-db` (10): real capture storage, discover → dedupe → reject/restore → promote with reused sales and supplier link → supplier completes a no-supplier product → analyst "What should I sell?".
+- Production build OK.
+- **Playwright on production builds:**
+  - new `opportunity-radar-flow.mjs` 12/12: empty state, captures, one PROMISING candidate, filters, reject/restore, analyst, RESEARCH THIS PRODUCT, same decision on radar and page, dashboard link, 390/430 phones, axe clean;
+  - live-market-flow 15/15
+  - market-intelligence-flow 14/14
+  - real-evidence-flow 65/65
+  - product-pipeline 40/40 + 24 axe audits
+  - ui-flow 93/93
+  - mobile-flow 28/28
+  - a11y-audit: 46 page audits, 0 blocking
+
+### Known limitations
+- The radar is only as wide as what the user captures. No background crawling until the robots checkpoint (I), and even then only permitted sources.
+- Wider-search groups count only rows grouped as the same product. Their demand is "at least" when coverage is partial, and the sold price may exclude buyers' postage (shown, and then never used to reject).
+- Supplier-side discovery from Amazon search / Best Sellers pages is C2.
+
+---
+
+## Live Market Data + Product Research Experience, 17 October 2026 (never tagged — work continued in the checkpoint plan above)
+
+**Branch:** `milestone/live-market-research`, cut from `arbitra-market-intelligence-v1` (`06e0ec5`). `main`, `arbitra-stable-v1` and `arbitra-market-intelligence-v1` untouched.
+- Checkpoints: A `0be94c7` (Codex work recovered) → B `c4b436d` (evidence integrity + orchestrator) → C `a0d0ed1` (STATUS regression, guided journey, one decision in the Companion) → C2 `2a61a74` → C3 `48f9d2e` (ARBITRA CORE agrees with the page) → `0e66827` (dialog focus) → `bac9dbf` (guided capture survives eBay's sign-in redirect).
+- Work started by Codex (research state, guided links, query builder, classification fix, adapter v2 fields) was recovered, completed and kept. Nothing was reset or reverted.
+
+### What the user does now
+Supplier product → **GET EBAY MARKET DATA** → open the eBay sold search → press the Companion → open the active search → press the Companion → back in Arbitra the result is complete: demand, momentum, competition, typical sold price, est. profit, market rank, SELL / WATCH / AVOID / RESEARCH REQUIRED, then the one next action (e.g. "Set your postage cost", CREATE LISTING). Providers, observations, imports and IDs stay out of sight; Product Research, Data Inbox and CSV imports are under Advanced details.
+
+### What changed
+- **STATUS classification:** "STATUS 4 Way Socket Extension Lead (4WS1M20)" was called a mains heating appliance because a bullet said it can power a heater.
+  - `applianceFields()` in `product-risk.ts` now reads only the title, category leaf and type specs, cuts at "for / compatible with", and excludes extension leads, power strips, lamps, lint removers and heater covers.
+  - Regression cases: extension lead, power strip, USB extension, electric heater, fan heater, kettle, lamp, lint remover.
+- **Evidence integrity (bugs found by Codex):**
+  - Unknown postage stays unknown. A row's total is only computed when postage is shown, and the median total is only used when at least half the rows show postage.
+  - Unnamed sellers are never counted as extra sellers. Seller metrics need at least 3 named sellers and 60% coverage; otherwise competition comes from the listing count, with the text "at least N sellers".
+  - Active listings older than 7 days (`CURRENT_ACTIVE_MAX_DAYS`) are history, not current competition. Gap `STALE_MARKET_DATA` → "STALE — REFRESH MARKET DATA".
+  - Profit's sale price comes, in priority order, from: matched SOLD results → Product Research sold price → your target → unavailable. Active asking prices never price a sale. Missing own postage shows "before your postage".
+- **One research orchestrator** (`src/lib/market/orchestrator.ts`, `orchestrateResearch`):
+  - Returns state, query, freshness (LIVE this session / FRESH ≤24h / RECENT ≤7d / STALE), evidence present/missing, coverage (NONE / LIMITED / FAIR / GOOD), ONE next action and at most two follow-ups.
+  - Product Research is offered only when Settings → Data sources says the user has it (`productResearchAvailable`, default off).
+- **Guided capture:**
+  - `market-research-dialog.tsx` has an editable generated query ("STATUS 4 way extension lead 1m white 4WS1M20") and links tagged `#arbitra_product=…&arbitra_step=sold|active`. It polls `GET /api/products/[id]/market-research?since=` only while open and ticks off each side.
+  - The Companion links a page whose search is the generated query automatically (server and popup), offers OPEN ACTIVE SEARCH, then RETURN TO ARBITRA.
+  - eBay now asks for sign-in before showing sold results (seen on the live site). Its redirect drops the URL fragment, so the popup infers the step from the page's own filters (`inferGuidedMarketContext`) and the dialog tells the user to sign in on eBay as usual. Sign-in pages are never captured.
+- **Companion:**
+  - On the Arbitra page it shows "CONNECTED TO ARBITRA — Open an Amazon or eBay page to capture it."
+  - When disconnected or expired it shows one setup action.
+  - After a save it shows Arbitra's own decision ("Arbitra's decision: WATCH · Moderate"), never a separate verdict.
+- **Product page:**
+  - The first screen has: image, title, source and cost; one verdict, score and evidence strength; market-data freshness; one primary action; six rows (Demand, Momentum, Competition, Typical sold price, Est. profit, Market rank); WHY in at most 3 lines; and "Then" follow-ups.
+  - 6M / 1Y read "BUILDING HISTORY" until 80% of the window is covered. Rank reads "Building market benchmark" until there are 5 comparables.
+  - Secondary actions sit in a More actions menu. Research evidence (coverage, ARBITRA OBSERVED SELL-THROUGH, limitations, imports) and the marketplace policy are in Advanced details, closed by default and remembered.
+- **Same decision everywhere:**
+  - The Evidence Auditor now accepts the matched-SOLD-median basis as sold evidence. This was the cause of ARBITRA CORE saying RESEARCH MORE while the page said WATCH.
+  - The AI Analyst's key facts name matched sold results, competition, freshness and evidence strength, and say "observed public market data, not complete platform-wide sales".
+- **Obsidian:** not rebuilt. Still user knowledge only; offline behaviour re-verified.
+
+### Verification
+- **Final code:**
+  - Typecheck and lint clean.
+  - **vitest 890/890 across 57 files**, run in four batches with `--maxWorkers=2`. New suites: live-market-identity, market-integrity (9), market-orchestrator (7), status-regression (7) and guided-market (2).
+  - Companion bundle regenerated.
+- **`0e66827` (production build):** new `live-market-flow.mjs` 15/15. It runs the STATUS journey through the real capture script and popup, on 390 / 393 / 430 phones, plus the dialog on a phone.
+- **Checkpoints C2 / C3 (production builds, disposable accounts):**
+  - market-intelligence-flow 14/14
+  - ui-flow 93/93
+  - mobile-flow 28/28
+  - a11y-audit: 46 page audits, 0 blocking
+  - real-evidence-flow 65/65
+  - product-pipeline 40/40 + 24 axe audits
+  - extension-load 3/3
+  - obsidian-flow (offline): 19 checks + 15 axe audits
+- **Cross-screen probe (STATUS):** Companion, product page, Command Center, Watchlist, History, Analyse, Market Pulse, Discover, Scanner, AI Analyst and Multi-Agent all show WATCH, before and after setting postage.
+- **Database:** `scripts/verify-database.mjs` found 44 tables, 14 migrations, RLS on every table and 0 issues; the market ownership probe passed. No new migration in this milestone.
+- **Secret scan:** 0 findings.
+
+### Known limitations
+- Public eBay sold results are a sample of roughly the last 90 days, visible only when signed in to eBay. 6M / 1Y build up from the user's repeated captures.
+- "Observed sell-through" is Arbitra's ratio of observed sold to observed active, never an official eBay figure.
+- Market rank needs at least 5 observed comparable products.
+- eBay's official API is still unavailable and is not circumvented. Every capture is started by the user; there is no background crawling and no private Seller Hub pages.
+- Momentum on a single, complete 90-day capture can read RISING FAST; it settles as captures repeat.
+- The AI Analyst's JSON keeps an internal `basedOn.classification` field (e.g. INVESTIGATE). It is never shown; the visible verdict is the one decision.
+- The user's real Obsidian vault runs on their Mac's localhost and couldn't be reached from the build session; offline mode was verified.
+- The live eBay UK sold page for the STATUS search was checked by hand by the user: sold listings, sold dates, prices and sellers were all present. The build session's browser, not signed in to eBay, was redirected to sign-in, so the Companion's reader was not re-run on the live page from there. Fixtures cover both the `.s-item` and `.s-card` layouts.
+
+---
+
 ## Market Intelligence Foundation, 17 October 2026 (tag `arbitra-market-intelligence-v1`)
 
 **Branch:** `milestone/market-intelligence-foundation`, cut from `arbitra-stable-v1` (`074f1b4`). `main` untouched. Checkpoints `ffa1a92` → `00c5f86` → `04fe24c` → `e6dc053` → this commit.

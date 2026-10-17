@@ -1,6 +1,7 @@
 import { competitionIntelligence } from "./competition";
 import { allWindows, historyDepthDays } from "./history";
-import { identifyMatch, rowSubject, type IdentitySubject } from "./identity";
+import { rowSubject, type IdentitySubject } from "./identity";
+import { clusterByIdentity } from "@/lib/opportunity/cluster";
 import { cleanObservations, soldCoverage } from "./observations";
 import { priceIntelligence, type PriceIntel } from "./price";
 import { DEMAND_ORDER, type CompetitionLevel, type DemandLevel, type MarketRow, type MarketSnapshot } from "./types";
@@ -54,6 +55,18 @@ export interface SellerProduct {
   competitionSummary: string;
   lastSoldAt: string | null;
   limitations: string[];
+  /** eBay item ids and captured pages behind this product (for reuse and stable identity). */
+  itemIds: string[];
+  snapshotIds: string[];
+  /** Identifiers seen on its rows (never invented). */
+  brand: string | null;
+  model: string | null;
+  gtin: string | null;
+  /** True when the typical sold price includes the postage buyers paid. */
+  soldPriceIncludesPostage: boolean;
+  /** Named sellers among its current listings (null when not measurable). */
+  sellers: number | null;
+  latestObservedAt: string | null;
 }
 
 export interface BuildSellerProductsInput {
@@ -82,7 +95,6 @@ export interface SellerProductsResult {
 }
 
 const titleKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const tokens = (s: string) => (s.trim() ? s.trim().split(/\s+/).length : 0);
 const share = (part: number, whole: number): number | null => (whole > 0 ? Math.round((part / whole) * 100) : null);
 
 const EVIDENCE_RANK: Record<SellerProductEvidence, number> = { OBSERVED_SOLD: 2, OBSERVED_ACTIVE: 1 };
@@ -104,26 +116,9 @@ interface Cluster {
   rep: IdentitySubject;
 }
 
-/** Group a seller's rows into products. An itemId never splits; otherwise EXACT/STRONG only. */
+/** Group rows into products. An itemId never splits; otherwise EXACT/STRONG only (blocked matcher). */
 function cluster(rows: SellerEvidenceRow[]): Cluster[] {
-  const clusters: Cluster[] = [];
-  for (const r of rows) {
-    const subj = subjectFor(r);
-    let target = r.itemId ? clusters.find((c) => c.rows.some((x) => x.itemId === r.itemId)) : undefined;
-    if (!target) {
-      target = clusters.find((c) => {
-        const m = identifyMatch(c.rep, subj);
-        return (m.matchClass === "EXACT" || m.matchClass === "STRONG") && !m.variationConflict && !m.isAccessory;
-      });
-    }
-    if (!target) {
-      target = { rows: [], rep: subj };
-      clusters.push(target);
-    }
-    target.rows.push(r);
-    if (tokens(subj.title) > tokens(target.rep.title)) target.rep = subj;
-  }
-  return clusters;
+  return clusterByIdentity(rows, (r) => ({ subject: subjectFor(r), keys: r.itemId ? [`item:${r.itemId}`] : [] })).map((c) => ({ rows: c.items, rep: c.rep }));
 }
 
 function metricsFor(cluster: Cluster, snapshots: MarketSnapshot[], now: Date, opts: { strongSales30?: number; currency?: string }): SellerProduct {
@@ -164,6 +159,14 @@ function metricsFor(cluster: Cluster, snapshots: MarketSnapshot[], now: Date, op
     competitionSummary: comp.summary,
     lastSoldAt: clean.soldEvents[0]?.endedAt ?? null,
     limitations: evidence === "OBSERVED_ACTIVE" ? ["No dated sales captured for this item yet — only active listings."] : [],
+    itemIds: [...new Set(cluster.rows.map((r) => r.itemId).filter((x): x is string => Boolean(x)))],
+    snapshotIds: snaps.map((x) => x.id),
+    brand: cluster.rows.find((r) => r.identifiers?.brand)?.identifiers?.brand ?? cluster.rep.brand ?? null,
+    model: cluster.rows.find((r) => r.identifiers?.model)?.identifiers?.model ?? cluster.rep.model ?? null,
+    gtin: cluster.rows.find((r) => r.identifiers?.gtin)?.identifiers?.gtin ?? cluster.rep.gtin ?? null,
+    soldPriceIncludesPostage: price.basis === "sold" && price.medianTotal !== null,
+    sellers: comp.sellers ?? null,
+    latestObservedAt: snaps.map((x) => x.capturedAt).sort().at(-1) ?? null,
   };
 }
 
@@ -179,21 +182,27 @@ function compare(a: SellerProduct, b: SellerProduct): number {
   );
 }
 
-export function buildSellerProducts(input: BuildSellerProductsInput): SellerProductsResult {
-  const sellerKey = input.seller.trim().toLowerCase();
-  // Keep the seller's own rows; a row with no visible seller name still belongs to the page we captured.
-  const scoped = input.rows.filter((r) => !r.seller || r.seller.trim().toLowerCase() === sellerKey);
-  const clusters = cluster(scoped);
-
-  const products = clusters.map((c) => metricsFor(c, input.snapshots, input.now, { strongSales30: input.strongSales30, currency: input.currency }));
-
+/**
+ * Group observed rows (any public eBay results pages) into products and describe each with the
+ * market engine — demand, sold price, competition — ranked by evidence then demand, never price.
+ * Shares are of the sales observed on THESE rows.
+ */
+export function groupObservedProducts(rows: SellerEvidenceRow[], snapshots: MarketSnapshot[], now: Date, opts: { strongSales30?: number; currency?: string } = {}): SellerProduct[] {
+  const products = cluster(rows).map((c) => metricsFor(c, snapshots, now, opts));
   const totalSold = products.reduce((s, p) => s + p.soldObserved, 0);
   const totalRecent = products.reduce((s, p) => s + p.soldIn30, 0);
   for (const p of products) {
     p.soldSharePct = share(p.soldObserved, totalSold);
     p.recentSharePct = share(p.soldIn30, totalRecent);
   }
-  products.sort(compare);
+  return products.sort(compare);
+}
+
+export function buildSellerProducts(input: BuildSellerProductsInput): SellerProductsResult {
+  const sellerKey = input.seller.trim().toLowerCase();
+  // Keep the seller's own rows; a row with no visible seller name still belongs to the page we captured.
+  const scoped = input.rows.filter((r) => !r.seller || r.seller.trim().toLowerCase() === sellerKey);
+  const products = groupObservedProducts(scoped, input.snapshots, input.now, { strongSales30: input.strongSales30, currency: input.currency });
 
   const captureDays = new Set(input.snapshots.map((s) => s.capturedAt.slice(0, 10))).size;
   const soldRows = scoped.filter((r) => r.status === "sold").length;
@@ -215,7 +224,7 @@ export function buildSellerProducts(input: BuildSellerProductsInput): SellerProd
     captureDays,
     soldRows,
     activeRows,
-    totalSoldEvents: totalSold,
+    totalSoldEvents: products.reduce((n, p) => n + p.soldObserved, 0),
     limitations,
   };
 }

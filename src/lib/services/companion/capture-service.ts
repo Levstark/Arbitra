@@ -23,6 +23,7 @@ import { loadUserSettings, recordImportObservation } from "../intelligence/obser
 import { addToWatchlist } from "../watchlist-service";
 import { loadProductRow, storeMarketCapture } from "../market/market-capture";
 import { sellerScopeOf } from "@/lib/market/seller-scope";
+import { samePeer } from "@/lib/opportunity/cluster";
 
 /**
  * Browser Companion captures → Arbitra.
@@ -106,6 +107,13 @@ function matchProduct(products: ProductRef[], f: FilteredCapture): ProductRef | 
     if (generated.length === 1) return generated[0];
     const hits = products.filter((x) => queryMatchesTitle(f.capture.results!.query!, x.title));
     if (hits.length === 1) return hits[0];
+  }
+  // A product you started from the Opportunity Radar without a supplier ("Supplier not chosen yet",
+  // no source page): the supplier page for the SAME product (EXACT/STRONG, never a variant) completes it.
+  if (["product", "supplier", "generic"].includes(f.capture.pageType) && p?.title) {
+    const subject = { title: p.title, brand: p.brand ?? null, model: p.model ?? null, gtin: p.gtin ?? null, mpn: p.mpn ?? null };
+    const ideas = products.filter((x) => !x.sourceUrl && !x.isDemo && samePeer({ title: x.title, brand: x.brand, model: x.model, gtin: x.gtin }, subject));
+    if (ideas.length === 1) return ideas[0];
   }
   return null;
 }

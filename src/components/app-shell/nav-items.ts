@@ -60,7 +60,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/sellers", label: "Seller Intelligence", icon: Store, keywords: "competitors sellers" },
       { href: "/competitors", label: "Competitors", icon: Users, keywords: "seller search" },
       { href: "/scanner", label: "Scanner", icon: Radar, keywords: "scan bulk" },
-      { href: "/discover", label: "Discover", icon: Compass, keywords: "ideas find products" },
+      { href: "/discover", label: "Opportunity Radar", icon: Compass, keywords: "discover ideas find products what should I sell winning products product hunter opportunities" },
     ],
   },
   {

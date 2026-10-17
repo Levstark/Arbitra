@@ -108,7 +108,34 @@ export interface AnalystData {
    * community product data — context only, never sales or demand. Agents never fetch these.
    */
   external: ExternalBrief | null;
+  /**
+   * Opportunity Radar: candidates Arbitra found in the user's OWN captures and imports (eBay searches,
+   * sellers' pages, supplier pages) — not yet researched as products unless productId is set.
+   */
+  radar: RadarBrief | null;
   toolRuns: Array<{ tool: string; ok: boolean; note: string | null }>;
+}
+
+export interface RadarBrief {
+  counts: Record<string, number>;
+  weakHidden: number;
+  items: Array<{
+    id: string;
+    title: string;
+    label: string;
+    labelText: string;
+    decision: "SELL" | "WATCH" | "AVOID" | "RESEARCH_REQUIRED";
+    why: string[];
+    productId: string | null;
+    href: string | null;
+    sources: string[];
+    latestAt: string | null;
+    demand: string | null;
+    soldPrice: number | null;
+    supplierPrice: number | null;
+    profit: number | null;
+    excludesPostage: boolean;
+  }>;
 }
 
 export function emptyAnalystData(now: Date, currency = "GBP"): AnalystData {
@@ -132,6 +159,7 @@ export function emptyAnalystData(now: Date, currency = "GBP"): AnalystData {
     captures: [],
     portfolioSize: 0,
     external: null,
+    radar: null,
     toolRuns: [],
   };
 }

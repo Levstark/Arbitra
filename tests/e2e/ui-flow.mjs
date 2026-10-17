@@ -917,7 +917,7 @@ const PAGES = [
   ["/companion", "Browser Companion"],
   ["/sellers", "Seller Intelligence"],
   ["/seasonal", "Seasonal Intelligence"],
-  ["/discover", "Discover"],
+  ["/discover", "Opportunity Radar"],
   ["/watchlist", "Watchlist"],
   ["/alerts", "Alerts"],
   ["/history", "History"],

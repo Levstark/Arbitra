@@ -99,6 +99,13 @@
       "when": 1792195230200,
       "tag": "0013_market_observations",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1792271810052,
+      "tag": "0014_opportunity_radar",
+      "breakpoints": true
     }
   ]
 }

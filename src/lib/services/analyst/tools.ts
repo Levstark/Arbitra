@@ -30,6 +30,35 @@ import { sellerSeries } from "../intelligence/analyst-service";
 import { buildDossiers, type DossierBundle } from "./dossier-service";
 import { loadExternalBrief } from "../external/observation-service";
 import { addExternalEvidence } from "@/lib/external/evidence";
+import { OPPORTUNITY_LABELS, SOURCE_KIND_LABELS } from "@/lib/opportunity/labels";
+import type { RadarResult } from "@/lib/opportunity/radar";
+import type { RadarBrief } from "@/lib/analyst/data";
+import { getOpportunityRadar } from "../opportunity/radar-service";
+
+/** The radar as the analyst sees it: facts and labels only, nothing the radar didn't establish. */
+function radarBrief(r: RadarResult, limit: number): RadarBrief {
+  return {
+    counts: r.counts,
+    weakHidden: r.weakHidden,
+    items: r.candidates.slice(0, limit).map((c) => ({
+      id: c.id,
+      title: c.title,
+      label: c.label,
+      labelText: OPPORTUNITY_LABELS[c.label],
+      decision: c.decision,
+      why: c.why,
+      productId: c.productId,
+      href: c.href,
+      sources: [...new Set(c.sources.map((s) => SOURCE_KIND_LABELS[s.kind]))],
+      latestAt: c.latestAt,
+      demand: c.demand && c.demand.soldIn30 !== null && ((c.demand.soldObserved ?? 0) > 0 || c.demand.scope === "search_level") ? `${c.demand.atLeast ? "at least " : ""}${c.demand.soldIn30} sales / 30 days (${c.demand.scope === "product_search" ? "matched to your product" : c.demand.scope === "broad_search" ? "in an eBay search you captured" : c.demand.scope === "one_seller" ? "one seller only" : "search-level, not this exact item"})` : null,
+      soldPrice: c.soldPrice?.value ?? null,
+      supplierPrice: c.supplier?.price ?? null,
+      profit: c.product?.netProfit ?? c.profit?.net ?? null,
+      excludesPostage: Boolean(c.product ? c.product.excludesPostage : c.profit?.excludesPostage),
+    })),
+  };
+}
 
 /**
  * The analyst's structured tools. Each REUSES an existing service or engine (dossiers →
@@ -70,6 +99,7 @@ export const ANALYST_TOOL_CATALOGUE: Record<AnalystToolId, { description: string
   searchSellers: { description: "Sellers that appear in the user's research.", input: z.object({ query: z.string().max(100).optional() }).default({}) },
   getSignals: { description: "Signals detected from the user's stored observations (optionally one product, last N days).", input: z.object({ productId: uuid.optional(), sinceDays: z.number().int().min(1).max(365).optional() }).default({}) },
   getExternalEvidence: { description: "Your STORED external observations for products (YouTube social interest, GDELT news attention, Companies House register, reference FX rates, Open Food Facts) — context with provenance; never sales or demand. Reads stored data only; never calls a provider.", input: z.object({ productIds: z.array(uuid).max(10).optional() }).default({}) },
+  getOpportunityRadar: { description: "Opportunity Radar: candidate products found in the user's OWN captures and imports (eBay searches, sellers' pages, supplier pages, Product Research), deduplicated and ranked as STRONG OPPORTUNITY / PROMISING / WATCH / NEEDS RESEARCH, each tied to SELL / WATCH / AVOID / RESEARCH REQUIRED. Reads stored data only.", input: z.object({ limit: z.number().int().min(1).max(50).optional() }).default({}) },
 };
 
 export function describeNewAnalystTools() {
@@ -288,6 +318,12 @@ export async function gatherAnalystData(ctx: ToolContext, plan: AnalystPlan, cat
       return data.external.items.length;
     }, (n) => `${n} stored external observation${n === 1 ? "" : "s"} (no provider called)`);
   }
+  if (tools.has("getOpportunityRadar")) {
+    await time("getOpportunityRadar", async () => {
+      data.radar = radarBrief(await getOpportunityRadar(ctx.userId, { now: ctx.now, db: ctx.db }), 20);
+      return data.radar.items.length;
+    }, (n) => `${n} radar candidate${n === 1 ? "" : "s"} from your captures`);
+  }
   // ---- sellers ----
   if (tools.has("getSellerIntelligence") && plan.sellerKeys.length) {
     await time("getSellerIntelligence", async () => {
@@ -425,6 +461,8 @@ export async function runNewAnalystTool(ctx: ToolContext, name: AnalystToolId, r
     }
     case "getSignals":
       return out({ signals: await loadSignals(ctx.db, ctx.userId, { productId: input.productId as string | undefined, sinceDays: (input.sinceDays as number | undefined) ?? 30, limit: 200 }) });
+    case "getOpportunityRadar":
+      return out(radarBrief(await getOpportunityRadar(ctx.userId, { now: ctx.now, db: ctx.db }), (input.limit as number | undefined) ?? 20), ["Built only from your own captures and imports — nothing was fetched.", "Only your researched products can be a STRONG OPPORTUNITY."]);
     case "getExternalEvidence": {
       const ids = (input.productIds as string[] | undefined) ?? [];
       if (ids.length) {

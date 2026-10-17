@@ -70,7 +70,7 @@ export default async function CommandCenterPage() {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.83fr)_minmax(0,1.17fr)]">
         <IntelligenceCore cc={cc} now={now} />
         <div className="grid min-w-0 gap-4">
-          <Panel label="Opportunity Radar" icon={Crosshair} title="Opportunity × evidence confidence" meta={<span>{cc.radar.filter((p) => p.opportunity !== null).length} of {cc.portfolio.products} plotted</span>} tone="core">
+          <Panel label="Your products map" icon={Crosshair} title="Opportunity × evidence confidence" meta={<span className="flex flex-wrap items-center gap-3"><span>{cc.radar.filter((p) => p.opportunity !== null).length} of {cc.portfolio.products} plotted</span><Link href="/discover" className="hover:text-foreground">Find new products →</Link></span>} tone="core">
             <OpportunityRadar points={cc.radar} />
           </Panel>
           <Panel label="Market State" icon={Activity} title="Market Pulse over your products" meta={<Link href="/pulse" className="hover:text-foreground">Open →</Link>}>

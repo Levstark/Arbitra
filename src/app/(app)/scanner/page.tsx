@@ -4,8 +4,6 @@ import { listScans } from "@/lib/services/scan-service";
 import { getUserContext, providersFor } from "@/lib/services/settings-service";
 import { DEMO_SELLERS } from "@/lib/providers/demo/catalog";
 import { PageHeader } from "@/components/common/page-header";
-import { StoredDiscovery } from "@/components/discover/stored-discovery";
-import { storedDiscovery } from "@/lib/services/intelligence/discovery-service";
 import { NewScanForm } from "@/components/scanner/new-scan-form";
 import { Radar } from "lucide-react";
 import { Panel } from "@/components/system/panel";
@@ -30,7 +28,12 @@ export default async function ScannerPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Intelligence · Scanner" title="Product Scanner" description="Find a seller's products that sell several times a month, then check competition and whether the same item can be sourced cheaper. Or bulk-analyse a list of Amazon products." />
-      {!demo ? <StoredDiscovery items={await storedDiscovery(user.id)} /> : null}
+      {!demo ? (
+        <p className="surface-panel rounded-lg px-4 py-3 text-sm" data-testid="scanner-radar-link">
+          Without the official eBay API, the{" "}
+          <Link href="/discover" className="text-core underline underline-offset-4">Opportunity Radar</Link> finds and ranks products from the eBay searches, sellers&apos; pages and supplier pages you capture.
+        </p>
+      ) : null}
       <NewScanForm
         defaults={{ minSales: ctx.settings.minSales, minPrice: ctx.settings.minSellingPrice, period: ctx.settings.salesPeriodDays }}
         initialSeller={seller}

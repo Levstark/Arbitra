@@ -767,7 +767,7 @@ export const companionCaptures = pgTable("companion_captures", {
   index("companion_captures_user_dedupe_idx").on(t.userId, t.dedupeKey),
   index("companion_captures_user_time_idx").on(t.userId, t.receivedAt),
   index("companion_captures_product_time_idx").on(t.productId, t.capturedAt),
-  check("companion_captures_page_type_check", sql`${t.pageType} in ('product', 'listing', 'reviews', 'supplier', 'trend', 'generic', 'search_results')`),
+  check("companion_captures_page_type_check", sql`${t.pageType} in ('product', 'listing', 'reviews', 'supplier', 'trend', 'generic', 'search_results', 'source_list')`),
   check("companion_captures_method_check", sql`${t.captureMethod} in ('page_adapter', 'user_selection', 'manual_entry', 'paste')`),
   check("companion_captures_category_check", sql`${t.provenanceCategory} in ('DIRECTLY_OBSERVED', 'USER_SUPPLIED')`),
   check("companion_captures_status_check", sql`${t.status} in ('saved', 'duplicate')`),
@@ -1175,4 +1175,27 @@ export const listingDraftRevisions = pgTable("listing_draft_revisions", {
 }, (t) => [
   uniqueIndex("draft_revisions_draft_revision_idx").on(t.draftId, t.revision),
   index("draft_revisions_user_idx").on(t.userId),
+]);
+
+/**
+ * Opportunity Radar — the user's own choices about discovered candidates (never marketplace data).
+ * One row per candidate key: REJECTED hides it from the radar; PROMOTED records the product it
+ * became. `keys` holds every identity key the candidate had (ASIN, GTIN, brand+model, eBay item
+ * ids, product id) so the choice sticks when the same product is seen again in a later capture.
+ */
+export const opportunityActions = pgTable("opportunity_actions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  candidateKey: text("candidate_key").notNull(),
+  keys: jsonb("keys").notNull().default([]),
+  state: text("state").notNull(),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  reason: text("reason"),
+  title: text("title"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("opportunity_actions_user_key_idx").on(t.userId, t.candidateKey),
+  index("opportunity_actions_user_state_idx").on(t.userId, t.state),
+  check("opportunity_actions_state_check", sql`${t.state} in ('rejected', 'promoted')`),
 ]);

@@ -95,7 +95,7 @@ export function OpportunityRadar({ points }: { points: RadarPoint[] }) {
         </div>
       ) : (
         <div className="grid items-start gap-3 md:grid-cols-[minmax(0,1fr)_13rem] xl:grid-cols-[minmax(0,1fr)_minmax(0,0.76fr)]">
-          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full select-none" role="group" aria-label={`Opportunity radar: ${plotted.length} products by opportunity and confidence`}>
+          <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full select-none" role="group" aria-label={`Your products map: ${plotted.length} products by opportunity and confidence`}>
             <defs>
               <pattern id={patternId} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(40)">
                 <line x1="0" x2="0" y1="0" y2="7" stroke="var(--core)" strokeOpacity="0.1" strokeWidth="1" />
