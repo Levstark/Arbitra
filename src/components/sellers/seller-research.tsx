@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ExternalLink, Loader2, Radar, Search, Shuffle, Store } from "lucide-react";
+import { ExternalLink, Loader2, Radar, Search, Shuffle, Store, Target } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/domain/format";
 import { Panel } from "@/components/system/panel";
@@ -126,6 +126,18 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
           </div>
           <ScanFilters value={filters} onChange={setFilters} show={["minSold", "period", "minPrice", "maxPrice"]} />
         </form>
+        <div className="mt-4 border-t border-border/60 pt-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={!seller.trim()}
+            onClick={() => router.push(`/sellers?seller=${encodeURIComponent(seller.trim())}`)}
+          >
+            <Target /> Find this seller&apos;s winning products
+          </Button>
+          <p className="mt-1 text-xs text-muted-foreground">Works without the official eBay API — it reads the seller&apos;s public pages captured with the Browser Companion.</p>
+        </div>
         {demoSellers.length ? (
           <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3 text-xs text-muted-foreground">
             <span className="label-caps mr-1">Demo sellers</span>

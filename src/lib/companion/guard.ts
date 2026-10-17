@@ -36,7 +36,7 @@ const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[
 const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
 
 /** eBay search filters kept on /sch/ pages (query, sold/completed, condition, format, price range, sort, page). */
-const EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat"];
+const EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat", "_ssn", "_sasl"];
 
 /** Query parameters kept per site (everything else — tracking, sessions, tokens — is dropped). */
 function keptParams(host: string): string[] {

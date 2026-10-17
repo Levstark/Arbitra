@@ -63,3 +63,34 @@ export function ebaySearchLinks(query: string): { sold: string; active: string }
     active: `https://www.ebay.co.uk/sch/i.html?_nkw=${q}&_ipg=240`,
   };
 }
+
+/** eBay usernames are public handles: letters, digits, dot, underscore, hyphen, asterisk (wildcard). */
+const EBAY_USERNAME = /^[A-Za-z0-9._*-]+$/;
+
+/**
+ * Keep only what could be a real eBay username. A blank, over-long or malformed value returns
+ * null so callers never build a link (or read a capture) for an identity we didn't recognise.
+ */
+export function normaliseSellerUsername(raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim();
+  if (!s || s.length > 64 || !EBAY_USERNAME.test(s)) return null;
+  return s;
+}
+
+/**
+ * Public eBay pages for one seller. eBay exposes a seller's listings through the `_ssn` search
+ * filter, so these are ordinary search-result pages: no sign-in, no private data, nothing that
+ * needs the official API. The user opens them; the Companion captures them like any other page.
+ */
+export function ebaySellerSearchLinks(seller: string, keyword?: string | null): { profile: string; active: string; sold: string } | null {
+  const user = normaliseSellerUsername(seller);
+  if (!user) return null;
+  const kw = (keyword ?? "").trim();
+  const nkw = kw ? `&_nkw=${encodeURIComponent(kw).replace(/%20/g, "+")}` : "";
+  const base = `https://www.ebay.co.uk/sch/i.html?_ssn=${encodeURIComponent(user)}${nkw}`;
+  return {
+    profile: `https://www.ebay.co.uk/usr/${encodeURIComponent(user)}`,
+    active: `${base}&_ipg=240`,
+    sold: `${base}&LH_Sold=1&LH_Complete=1&_sop=13&_ipg=240`,
+  };
+}

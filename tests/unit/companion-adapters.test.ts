@@ -42,6 +42,14 @@ describe("privacy guard", () => {
     for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "http://localhost:3000/dashboard", "http://192.168.1.10/item", "http://10.0.0.5/", "https://intranet.corp/p", "not a url"]) expect(sanitizeCaptureUrl(bad).ok, bad).toBe(false);
   });
 
+  it("keeps the seller filter on public eBay search pages (so seller captures stay seller-scoped)", () => {
+    const active = sanitizeCaptureUrl("https://www.ebay.co.uk/sch/i.html?_ssn=homeharbour_uk&_ipg=240&utm_source=x");
+    expect(active.ok && active.url).toBe("https://www.ebay.co.uk/sch/i.html?_ssn=homeharbour_uk&_ipg=240");
+    const sold = sanitizeCaptureUrl("https://www.ebay.co.uk/sch/i.html?_ssn=homeharbour_uk&_nkw=usb+cable&LH_Sold=1&LH_Complete=1&_sop=13&_ipg=240");
+    expect(sold.ok && sold.url).toContain("_ssn=homeharbour_uk");
+    expect(sold.ok && sold.url).toContain("LH_Sold=1");
+  });
+
   it("strips delivery addresses, postcodes, emails and phone numbers from text", () => {
     expect(stripPersonalText("FREE delivery Thursday, 8 October. Deliver to Jane Testperson - London W1A 1AA")).toBe("FREE delivery Thursday, 8 October");
     expect(stripPersonalText("Call 07700 900123 or mail jane@example.com")).toBe("Call or mail");
