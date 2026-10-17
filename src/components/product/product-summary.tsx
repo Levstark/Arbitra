@@ -100,7 +100,7 @@ export function ProductSummaryView({ productId, product, brief, summary, plan, n
               <time className="text-muted-foreground" dateTime={research.freshness.at!}>{ago(research.freshness.at!, now)}</time>
             </p>
           ) : null}
-          <div className="pt-1" data-testid="summary-next">
+          <div className="space-y-1.5 pt-1" data-testid="summary-next">
             {a.kind === "GET_EBAY_MARKET_DATA" || a.kind === "REFRESH_MARKET_DATA" ? (
               <MarketResearchDialog productId={productId} title={product.title} query={plan.query} action={a.kind} />
             ) : (
@@ -108,6 +108,8 @@ export function ProductSummaryView({ productId, product, brief, summary, plan, n
                 <Link href={a.href ?? `/products/${productId}`}>{a.label}</Link>
               </Button>
             )}
+            {/* one sentence on what the action does — only once there is market data to act on */}
+            {hasMarket ? <p className="mx-auto max-w-md text-[11px] leading-snug text-muted-foreground" data-testid="next-why">{a.why}</p> : null}
           </div>
         </div>
       </section>

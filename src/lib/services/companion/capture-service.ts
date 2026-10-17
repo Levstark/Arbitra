@@ -17,6 +17,7 @@ import type { OpportunityIntelligence } from "@/lib/intelligence/opportunity";
 import { isUuid } from "@/lib/validation/ids";
 import { analyseCaptureProduct, appendImportRecords, beginImport, finishImport, queryMatchesTitle } from "../ingestion/import-service";
 import { marketQuery } from "@/lib/market/search-links";
+import { DECISION_LABELS, STRENGTH_LABELS } from "@/lib/analyst/decision";
 import { getProductIntelligence } from "../intelligence/intelligence-service";
 import { loadUserSettings, recordImportObservation } from "../intelligence/observation-service";
 import { addToWatchlist } from "../watchlist-service";
@@ -41,6 +42,8 @@ export interface CaptureOutcome {
   refreshed: boolean;
   watchlisted: boolean;
   opportunity: { score: number | null; classification: string; confidence: string; headline: string; badges: string[] } | null;
+  /** The product's ONE decision after this capture (the same one every Arbitra screen shows). */
+  decision: { code: string; label: string; strength: string } | null;
   saved: { supplierObservation: boolean; reviewObservation: boolean; listingObservation: boolean; trendObservation: boolean; marketObservation?: boolean };
   /** Results pages: rows stored and how many are the same product (EXACT/STRONG) or only possible matches. */
   market?: { rows: number; matched: number; possible: number } | null;
@@ -222,6 +225,7 @@ async function outcomeForRow(db: Db, userId: string, row: typeof schema.companio
     refreshed: false,
     watchlisted: false,
     opportunity: null,
+    decision: null,
     saved: { supplierObservation: false, reviewObservation: false, listingObservation: false, trendObservation: false },
     missing: Array.isArray(row.unavailable) ? (row.unavailable as string[]) : [],
     warnings: [],
@@ -426,6 +430,18 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     warnings.push("This product uses demo data — your capture is saved and shown on it, but never combined with demo values.");
   }
 
+  // the one decision every screen shows (never the score classification's own word)
+  let decision: CaptureOutcome["decision"] = null;
+  if (refreshed && target && !target.isDemo) {
+    try {
+      const { getProductDecisions } = await import("../analyst/product-case-service");
+      const s = (await getProductDecisions(userId, [target.id], now, d)).get(target.id);
+      if (s) decision = { code: s.decision, label: DECISION_LABELS[s.decision], strength: STRENGTH_LABELS[s.strength] };
+    } catch {
+      // the capture is saved either way; Arbitra shows the decision on the product page
+    }
+  }
+
   // 11. watchlist
   let watchlisted = false;
   if (c.options.addToWatchlist && target) {
@@ -442,6 +458,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     refreshed,
     watchlisted,
     opportunity,
+    decision,
     saved,
     market,
     missing: f.unavailable,

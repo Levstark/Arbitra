@@ -25,6 +25,8 @@ interface Outcome {
   refreshed: boolean;
   watchlisted: boolean;
   opportunity: { score: number | null; classification: string; confidence: string; headline: string } | null;
+  /** The product's ONE decision (the same word every Arbitra screen shows). */
+  decision?: { code: string; label: string; strength: string } | null;
   market?: { rows: number; matched: number; possible: number } | null;
   missing: string[];
   warnings: string[];
@@ -332,10 +334,12 @@ function renderOutcome(o: Outcome): HTMLElement {
     o.product ? el("p", {}, `${o.product.created ? "New product: " : "Product: "}${o.product.title}${o.product.isDemo ? " (demo — not combined)" : ""}`) : el("p", {}, "Not linked to a product."),
     o.market ? el("p", { class: "note" }, `${o.market.rows} row${o.market.rows === 1 ? "" : "s"} saved to market history · ${o.market.matched} matched this product${o.market.possible ? ` · ${o.market.possible} only similar (not counted)` : ""}`) : null,
     el("p", { class: "tags" }, el("span", { class: "chip observed" }, PROVENANCE_CATEGORY_LABELS[o.provenanceCategory]), o.refreshed ? el("span", { class: "chip ok" }, "INTELLIGENCE UPDATED") : null, o.watchlisted ? el("span", { class: "chip ok" }, "ON WATCHLIST") : null),
-    o.opportunity
+    o.decision
+      ? el("p", { "data-testid": "outcome-decision" }, `Arbitra's decision: ${o.decision.label} · ${o.decision.strength.toLowerCase()}`)
+      : o.opportunity
       ? o.opportunity.score === null
         ? el("p", { class: "note" }, "More matched sold and active evidence is needed before Arbitra can score this product.")
-        : el("p", {}, `Opportunity ${o.opportunity.score}/100 · ${o.opportunity.classification.replace(/_/g, " ")} · confidence ${o.opportunity.confidence.replace(/_/g, " ").toLowerCase()}`)
+        : el("p", {}, `Opportunity ${o.opportunity.score}/100 · open Arbitra for the decision`)
       : null,
     ...o.warnings.map((w) => el("p", { class: "warn" }, w)),
   );

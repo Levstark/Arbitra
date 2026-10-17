@@ -476,7 +476,7 @@
       o.product ? el("p", {}, `${o.product.created ? "New product: " : "Product: "}${o.product.title}${o.product.isDemo ? " (demo \u2014 not combined)" : ""}`) : el("p", {}, "Not linked to a product."),
       o.market ? el("p", { class: "note" }, `${o.market.rows} row${o.market.rows === 1 ? "" : "s"} saved to market history \xB7 ${o.market.matched} matched this product${o.market.possible ? ` \xB7 ${o.market.possible} only similar (not counted)` : ""}`) : null,
       el("p", { class: "tags" }, el("span", { class: "chip observed" }, PROVENANCE_CATEGORY_LABELS[o.provenanceCategory]), o.refreshed ? el("span", { class: "chip ok" }, "INTELLIGENCE UPDATED") : null, o.watchlisted ? el("span", { class: "chip ok" }, "ON WATCHLIST") : null),
-      o.opportunity ? o.opportunity.score === null ? el("p", { class: "note" }, "More matched sold and active evidence is needed before Arbitra can score this product.") : el("p", {}, `Opportunity ${o.opportunity.score}/100 \xB7 ${o.opportunity.classification.replace(/_/g, " ")} \xB7 confidence ${o.opportunity.confidence.replace(/_/g, " ").toLowerCase()}`) : null,
+      o.decision ? el("p", { "data-testid": "outcome-decision" }, `Arbitra's decision: ${o.decision.label} \xB7 ${o.decision.strength.toLowerCase()}`) : o.opportunity ? o.opportunity.score === null ? el("p", { class: "note" }, "More matched sold and active evidence is needed before Arbitra can score this product.") : el("p", {}, `Opportunity ${o.opportunity.score}/100 \xB7 open Arbitra for the decision`) : null,
       ...o.warnings.map((w) => el("p", { class: "warn" }, w))
     );
   }

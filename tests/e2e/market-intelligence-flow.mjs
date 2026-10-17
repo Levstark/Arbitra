@@ -93,12 +93,11 @@ try {
   await step("before any eBay capture: the summary names every gap (no zeros, no UNKNOWN) and Advanced details is closed", async () => {
     await page.goto(`${BASE}/products/${pid}`);
     await page.getByTestId("product-summary").waitFor({ timeout: 30000 });
-    assert.equal(await page.getByTestId("tile-demand-value").innerText(), "NEEDS MARKET DATA");
-    assert.equal(await page.getByTestId("tile-rank-value").innerText(), "NEEDS MARKET DATA");
+    assert.equal(await page.getByTestId("tile-demand-value").innerText(), "Waiting for market data");
+    assert.equal(await page.getByTestId("tile-price-value").innerText(), "Waiting for market data");
     assert.equal(await page.getByTestId("advanced-details").getAttribute("open"), null);
     assert.equal(await page.getByTestId("market-details").isVisible(), false);
-    const next = await page.getByTestId("summary-next").innerText();
-    assert.match(next, /Capture eBay sold results/);
+    assert.equal((await page.getByTestId("primary-market-action").innerText()).trim(), "GET EBAY MARKET DATA");
     await clean(page, "empty");
     await page.screenshot({ path: path.join(OUT, "1440-before.png"), fullPage: true });
   });
@@ -166,35 +165,35 @@ try {
   });
 
   let decision30 = "";
-  await step("product page: one verdict, measured tiles, WHY / NEXT, evidence progress and a small policy control", async () => {
+  await step("product page: one verdict, measured answers, short WHY, one next action — policy only in Advanced", async () => {
     await page.goto(`${BASE}/products/${pid}`);
     await page.getByTestId("product-summary").waitFor({ timeout: 30000 });
     decision30 = (await page.getByTestId("summary-decision").innerText()).trim();
     assert.match(decision30, DECISION);
     assert.equal((await page.getByTestId("header-decision").innerText()).trim(), decision30);
     assert.equal(await page.getByTestId("tile-demand").getAttribute("data-state"), "measured");
-    assert.match(await page.getByTestId("tile-demand").innerText(), /sold \/ 30 days · sold results matched to this product/);
+    assert.match(await page.getByTestId("tile-demand-value").innerText(), /^(VERY HIGH|HIGH|MODERATE|LOW|VERY LOW)$/);
     assert.match(await page.getByTestId("tile-price-value").innerText(), /^£\d+\.\d\d$/);
     assert.match(await page.getByTestId("tile-competition-value").innerText(), /^(LOW|MODERATE|HIGH|VERY HIGH)$/);
-    assert.equal(await page.getByTestId("tile-rank-value").innerText(), "NOT ENOUGH COMPARABLES YET");
-    assert.equal(await page.getByTestId("progress-market").getAttribute("data-status"), "done");
+    assert.equal(await page.getByTestId("tile-rank-value").innerText(), "Building market benchmark");
     const why = await page.getByTestId("summary-why").locator("li").count();
-    assert(why >= 1 && why <= 4, `WHY lines: ${why}`);
-    assert((await page.getByTestId("summary-next").locator("li").count()) <= 3);
-    // the drop-shipping rule: once, small, closed by default — not a paragraph
+    assert(why >= 1 && why <= 3, `WHY lines: ${why}`);
+    assert.equal(await page.getByTestId("primary-market-action").count(), 1);
+    // the drop-shipping rule is not foregrounded while researching: once, under Advanced details
+    assert.equal(await page.getByTestId("product-summary").getByTestId("marketplace-policy").count(), 0);
     assert.equal(await page.getByTestId("marketplace-policy").count(), 1);
-    assert.equal(await page.getByTestId("marketplace-policy-text").isVisible(), false);
-    await page.getByTestId("marketplace-policy").locator("summary").click();
-    assert.match(await page.getByTestId("marketplace-policy-text").innerText(), /wholesale supplier/);
+    assert.equal(await page.getByTestId("marketplace-policy").isVisible(), false);
     assert.equal(await page.locator('[data-testid="brief-compliance"]').count(), 0);
     await clean(page, "summary");
     await axe(page, "1440-product-summary");
     await page.screenshot({ path: path.join(OUT, "1440-summary.png"), fullPage: true });
   });
 
-  await step("period selector: 7D / 3M / 1Y change the market tiles, never the decision", async () => {
+  await step("period selector: 7D / 30D / 3M change the market answers, never the decision; 6M / 1Y are building history", async () => {
     const seen = {};
-    for (const p of ["7d", "3m", "6m", "1y", "30d"]) {
+    assert.equal(await page.getByTestId("period-6m").innerText(), "6M · BUILDING HISTORY");
+    assert.equal(await page.getByTestId("period-1y").innerText(), "1Y · BUILDING HISTORY");
+    for (const p of ["7d", "3m", "30d"]) {
       await page.getByTestId(`period-${p}`).click();
       if (p === "30d") await page.waitForURL((u) => !u.search.includes("period="));
       else await page.waitForURL(`**/products/${pid}?period=${p}`);
@@ -203,9 +202,12 @@ try {
       assert.equal((await page.getByTestId("summary-decision").innerText()).trim(), decision30, `decision changed with ${p}`);
       await clean(page, `period ${p}`);
     }
-    assert.match(seen["7d"].note, /last 7 days/);
-    assert.match(seen["1y"].note, /last 12 months/);
-    assert.match(seen["1y"].demand, /AT LEAST|NO HISTORY YET/, "1Y must be a minimum or named gap — eBay shows ~90 days");
+    assert.match(seen["7d"].note, /last 7 days/i);
+    assert.match(seen["3m"].note, /last 3 months/i);
+    // a 1Y link typed by hand falls back to 30D while history is still building
+    await page.goto(`${BASE}/products/${pid}?period=1y`);
+    await page.getByTestId("product-summary").waitFor();
+    assert.match(await page.getByTestId("period-note").innerText(), /last 30 days/i);
   });
 
   await step("Advanced details: closed by default, opens with every period, remembers the choice, opens for #links", async () => {
@@ -262,12 +264,10 @@ try {
       p.on("pageerror", (e) => problems.push(`Uncaught browser error (${width}): ${e.message.slice(0, 120)}`));
       await p.goto(`${BASE}/products/${pid}?period=3m`);
       await p.getByTestId("product-summary").waitFor({ timeout: 30000 });
-      for (const sel of ["period-7d", "period-30d", "period-1y", "advanced-toggle"]) {
+      for (const sel of ["period-7d", "period-30d", "period-3m", "advanced-toggle", "primary-market-action"]) {
         const b = await p.getByTestId(sel).boundingBox();
         assert(b && b.height >= 44, `${sel} is ${b?.height}px tall`);
       }
-      const policy = await p.getByTestId("marketplace-policy").locator("summary").boundingBox();
-      assert(policy && policy.height >= 44, `policy control ${policy?.height}px`);
       const tiles = await p.getByTestId("summary-tiles").boundingBox();
       assert(tiles && tiles.x >= 0 && tiles.x + tiles.width <= width + 1, "tiles overflow");
       await clean(p, `${width} summary`);

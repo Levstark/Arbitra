@@ -205,7 +205,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
         ? `The evidence supports selling it (${STRENGTH_LABELS[s.strength].toLowerCase()}). Final checks before buying stock.`
         : decision === "AVOID"
           ? `Independent concerns outweigh the opportunity: ${(d.classification?.concerns ?? []).slice(0, 2).map((k) => k.title.toLowerCase()).join(", ") || "see below"}.`
-          : `Promising but not proven (${STRENGTH_LABELS[s.strength].toLowerCase()}) — ${c.verdict.blockers[0]?.text.replace(/\.$/, "") ?? "fill the gaps below before committing money"}.`;
+          : `Promising but not proven (${STRENGTH_LABELS[s.strength].toLowerCase()}) — ${c.verdict.blockers[0]?.text.replace(/\.$/, "") ?? "confirm it with more evidence before committing money"}.`;
 
   // ---------------- ten questions ----------------
   const has = (b: boolean, partial = false): BriefQuestion["status"] => (b ? (partial ? "partial" : "answered") : "unknown");
