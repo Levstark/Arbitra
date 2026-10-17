@@ -691,11 +691,34 @@
     if (/not specified|collection only|collection in person/i.test(text)) return { value: null, text };
     return { value: parseAmount(text), text };
   }
+  function sellerTextOf(el) {
+    return pick(el, [".s-item__seller-info-text", ".s-item__seller-info", ".s-card__seller"], 160) ?? [...el.querySelectorAll(".s-card__attribute-row, .su-styled-text")].map((n) => txt(n, 160)).find((x) => x && /\d+(?:\.\d)?%\s*positive|\(\d[\d,.]*[kK]?\)/.test(x)) ?? null;
+  }
   function sellerOf(el) {
-    const t = pick(el, [".s-item__seller-info-text", ".s-item__seller-info", ".s-card__seller"], 160) ?? [...el.querySelectorAll(".s-card__attribute-row, .su-styled-text")].map((n) => txt(n, 160)).find((x) => x && /\d+(?:\.\d)?%\s*positive|\(\d[\d,.]*[kK]?\)/.test(x)) ?? null;
+    const t = sellerTextOf(el);
     if (!t) return null;
     const name = t.replace(/^seller:\s*/i, "").split(/\s|\(/)[0];
     return name && name.length >= 2 && name.length <= 64 ? name : null;
+  }
+  function identifiersOf(el) {
+    const result = {};
+    for (const row of el.querySelectorAll(".s-item__detail, .s-item__details, .s-card__attribute-row")) {
+      const text = txt(row, 400);
+      if (!text || row.getAttribute("aria-hidden") === "true" || row.hasAttribute("hidden")) continue;
+      for (const match of text.matchAll(/(?:^|[|;·])\s*(Brand|Model|MPN|GTIN|EAN|UPC)\s*:\s*([^|;·]+)/gi)) {
+        const field = /gtin|ean|upc/i.test(match[1]) ? "gtin" : match[1].toLowerCase();
+        const value = match[2].trim().slice(0, 120);
+        if (value && (field !== "gtin" || /^\d{8,14}$/.test(value))) result[field] = value;
+      }
+    }
+    return result;
+  }
+  function feedbackOf(el) {
+    const text = sellerTextOf(el) ?? "";
+    const pct = text.match(/(\d{1,3}(?:\.\d+)?)%\s*positive/i);
+    const score = text.match(/\((\d[\d,.]*\s*[kKmM]?)\)/);
+    const percent = pct ? Number(pct[1]) : null;
+    return { sellerFeedbackPct: percent !== null && percent <= 100 ? percent : null, sellerFeedbackScore: score ? parseSoldCount(`${score[1]} sold`) : null };
   }
   function extractResultItems(doc, ctx) {
     const seen = /* @__PURE__ */ new Set();
@@ -732,6 +755,8 @@
         currency: currency ?? null,
         condition: pick(el, [".SECONDARY_INFO", ".s-item__subtitle .SECONDARY_INFO", ".s-card__subtitle"], 80),
         seller: sellerOf(el),
+        ...feedbackOf(el),
+        identifiers: identifiersOf(el),
         status,
         endedAt: status === "active" ? null : endedAt,
         endedText: status === "active" ? null : endedText,
@@ -747,7 +772,7 @@
   }
   var ebaySearchAdapter = {
     id: "ebay_search",
-    version: 1,
+    version: 2,
     label: "eBay search results",
     matches: (u) => /(^|\.)ebay\.(co\.uk|com|de|fr|it|es|ca|com\.au|ie)$/.test(u.hostname) && u.pathname.startsWith("/sch/"),
     extract(doc, ctx) {

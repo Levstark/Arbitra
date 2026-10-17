@@ -7,6 +7,7 @@ import type { RankInput } from "./ranking";
 import { seasonality, type CalendarContext, type SeasonalityIntel } from "./seasonality";
 import { DEMAND_ORDER, PERIOD_DAYS, PERIODS, isSameProduct, type DemandLevel, type EvidenceLevel, type EvidenceScope, type MarketRow, type MarketSnapshot, type Period, type QualityIssue, type TrendLevel } from "./types";
 import { levelFor, salesVelocity, thresholds, type VelocityResult, type VelocityView } from "./velocity";
+import { deriveResearchState, type MarketResearchState } from "./research";
 
 /**
  * MarketIntelligence — ONE calculation for a product's eBay market picture, per period.
@@ -27,6 +28,9 @@ export interface ResearchInput {
 }
 
 export interface MarketIntelligenceInput {
+  identity?: { title: string; brand?: string | null; model?: string | null };
+  decision?: string;
+  sessionStartedAt?: string;
   productId: string;
   category: string | null;
   snapshots: MarketSnapshot[];
@@ -45,6 +49,7 @@ export interface PeriodView {
 }
 
 export interface MarketIntelligence {
+  research: MarketResearchState;
   productId: string;
   generatedAt: string;
   hasMarketData: boolean;
@@ -63,6 +68,7 @@ export interface MarketIntelligence {
 
 /** The compact summary the product decision consumes (one source for every page). */
 export interface MarketEvidence {
+  research?: MarketResearchState;
   sellingNowPer30: number | null;
   sellingNowAtLeast: boolean;
   demandLevel: DemandLevel | null;
@@ -118,6 +124,7 @@ export function buildMarketIntelligence(i: MarketIntelligenceInput): MarketIntel
   const sameRows = clean.rows.filter((r) => isSameProduct(r.matchClass));
   const latest = clean.snapshots.map((s) => s.capturedAt).sort().at(-1) ?? null;
   return {
+    research: deriveResearchState({ ...i, active: clean.active, sold: clean.soldEvents, snapshots: clean.snapshots, rows: clean.rows, windows }),
     productId: i.productId,
     generatedAt: i.now.toISOString(),
     hasMarketData: sameRows.length > 0,
@@ -148,6 +155,7 @@ export function marketEvidence(m: MarketIntelligence): MarketEvidence {
   const price = p30.price.basis === "sold" ? p30.price : p90.price.basis === "sold" ? p90.price : p30.price.basis !== "none" ? p30.price : p90.price;
   const c = p30.competition;
   return {
+    research: m.research,
     sellingNowPer30: m.velocity.sellingNowPer30,
     sellingNowAtLeast: m.velocity.sellingNowAtLeast,
     demandLevel: m.velocity.sellingNowLevel,

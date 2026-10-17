@@ -56,7 +56,7 @@ interface StoredCounts {
 export async function storeMarketCapture(db: Db, userId: string, captureRowId: string, capture: BrowserCapture, product: ProductRow | null, provenance: Record<string, unknown>, sourceUrl: string): Promise<StoredCounts> {
   const observedAt = new Date(capture.capturedAt);
   const source = product && !product.isDemo ? productIdentity(product) : null;
-  const match = (title: string, condition: string | null, extra: { brand?: string | null; gtin?: string | null } = {}) => {
+  const match = (title: string, condition: string | null, extra: { brand?: string | null; model?: string | null; mpn?: string | null; gtin?: string | null } = {}) => {
     if (!source) return { matchClass: "NONE" as MatchClass, matchScore: 0, matchReasons: { note: "Not linked to a product" } };
     const m = identifyMatch(source, rowSubject({ title, condition, ...extra }));
     return { matchClass: m.matchClass, matchScore: Math.max(0, Math.min(100, m.score)), matchReasons: { label: m.label, matched: m.matched.slice(0, 8), differences: m.differences.slice(0, 8) } };
@@ -86,7 +86,7 @@ export async function storeMarketCapture(db: Db, userId: string, captureRowId: s
     let matched = 0;
     let possible = 0;
     const values = r.items.map((i) => {
-      const m = match(i.title, i.condition);
+      const m = match(i.title, i.condition, i.identifiers);
       if (m.matchClass === "EXACT" || m.matchClass === "STRONG") matched++;
       if (m.matchClass === "POSSIBLE") possible++;
       return {
@@ -109,8 +109,8 @@ export async function storeMarketCapture(db: Db, userId: string, captureRowId: s
         promoted: i.promoted,
         position: i.position,
         pageNumber: r.pageNumber,
-        identifiers: {},
-        itemSpecifics: {},
+        identifiers: i.identifiers ?? {},
+        itemSpecifics: { sellerFeedbackPct: i.sellerFeedbackPct ?? null, sellerFeedbackScore: i.sellerFeedbackScore ?? null },
         ...m,
         observedAt,
       };

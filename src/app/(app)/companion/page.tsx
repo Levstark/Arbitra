@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { attachGuidedMarketContext } from "@/lib/companion/guided-market";
 import { canonicalProductUrl } from "@/lib/domain/product-identity";
 import { History, KeyRound, PenLine, PlugZap } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
@@ -57,19 +58,19 @@ export default async function CompanionPage({ searchParams }: { searchParams: Pr
         <Panel label="Capture eBay market data" title={market.title} data-testid="market-capture-steps">
           <ol className="list-decimal space-y-2 pl-5 text-sm">
             <li>
-              <a href={market.sold} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-sold-link">
+              <a href={attachGuidedMarketContext(market.sold, market.id, "sold")} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-sold-link">
                 Open eBay UK sold results for “{market.query}”
               </a>
               <span className="block text-xs text-muted-foreground">Sold and completed listings, most recently ended first. Edit the search on eBay if it shows other products.</span>
             </li>
             <li>
-              Click the Browser Companion, choose <strong>{market.title.length > 60 ? `${market.title.slice(0, 57)}…` : market.title}</strong> under “Compare with your product”, review and save.
+              Click the Browser Companion. <strong>{market.title.length > 60 ? `${market.title.slice(0, 57)}…` : market.title}</strong> is linked automatically. Review and save, then choose <strong>OPEN ACTIVE SEARCH</strong>.
             </li>
             <li>
-              <a href={market.active} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-active-link">
+              <a href={attachGuidedMarketContext(market.active, market.id, "active")} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-medium text-core underline" data-testid="market-active-link">
                 Open the active listings
               </a>{" "}
-              and capture them the same way — that&apos;s how competition is counted.
+              and save the active evidence. Choose RETURN TO ARBITRA to see the updated product.
             </li>
             <li>Come back in a few days and capture the sold results again. Each capture is kept as history; nothing is overwritten.</li>
           </ol>

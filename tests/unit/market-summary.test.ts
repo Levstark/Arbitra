@@ -125,10 +125,10 @@ describe("ADHD-first product summary", () => {
 });
 
 describe("eBay search links the user opens", () => {
-  it("builds the query from brand + model, else the leading title words, and never fetches anything", async () => {
+  it("keeps the type with brand and model, removes marketing copy, and never fetches anything", async () => {
     const { marketQuery, ebaySearchLinks } = await import("@/lib/market/search-links");
-    expect(marketQuery({ title: "Fabrizo FZ026/00 Lint Remover", brand: "Fabrizo", model: "FZ026/00" })).toBe("Fabrizo FZ026/00");
-    expect(marketQuery({ title: "Steel Desktop Pen Holder with 3 Compartments for the Office" })).toBe("Steel Desktop Pen Holder 3 Compartments");
+    expect(marketQuery({ title: "Fabrizo FZ026/00 Lint Remover", brand: "Fabrizo", model: "FZ026/00" })).toBe("Fabrizo lint remover FZ026/00");
+    expect(marketQuery({ title: "Steel Desktop Pen Holder with 3 Compartments for the Office" })).toBe("steel desktop pen holder 3 compartments");
     const l = ebaySearchLinks("Fabrizo FZ026/00");
     expect(l.sold).toBe("https://www.ebay.co.uk/sch/i.html?_nkw=Fabrizo+FZ026%2F00&LH_Sold=1&LH_Complete=1&_sop=13&_ipg=240");
     expect(l.active).toBe("https://www.ebay.co.uk/sch/i.html?_nkw=Fabrizo+FZ026%2F00&_ipg=240");

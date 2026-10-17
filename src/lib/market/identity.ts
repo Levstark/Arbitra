@@ -66,6 +66,6 @@ export function identifyMatch(source: IdentitySubject, candidate: IdentitySubjec
 }
 
 /** A search-result row only shows a title (and sometimes condition): build its subject. */
-export function rowSubject(row: { title: string; condition?: string | null; brand?: string | null; gtin?: string | null; mpn?: string | null }): IdentitySubject {
-  return { title: row.title, condition: row.condition ?? null, brand: row.brand ?? null, gtin: row.gtin ?? null, mpn: row.mpn ?? null };
+export function rowSubject(row: { title: string; condition?: string | null; brand?: string | null; gtin?: string | null; mpn?: string | null; model?: string | null }): IdentitySubject {
+  return { title: row.title, condition: row.condition ?? null, brand: row.brand ?? null, gtin: row.gtin ?? null, mpn: row.mpn ?? null, model: row.model ?? null };
 }

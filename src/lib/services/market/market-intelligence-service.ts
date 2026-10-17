@@ -91,12 +91,17 @@ export interface ProductMeta {
   id: string;
   title: string;
   category: string | null;
+  brand?: string | null;
+  model?: string | null;
 }
 
 /** Run the engine for one product's stored history. */
-export function marketIntelligenceFor(p: ProductMeta, history: MarketHistory | undefined, opts: { now: Date; strongSales30: number; research?: ResearchInput | null }): MarketIntelligence {
+export function marketIntelligenceFor(p: ProductMeta, history: MarketHistory | undefined, opts: { now: Date; strongSales30: number; research?: ResearchInput | null; decision?: string; sessionStartedAt?: string }): MarketIntelligence {
   const rel = seasonalRelevance({ title: p.title, category: p.category }, opts.now);
   return buildMarketIntelligence({
+    identity: { title: p.title, brand: p.brand ?? null, model: p.model ?? null },
+    decision: opts.decision,
+    sessionStartedAt: opts.sessionStartedAt,
     productId: p.id,
     category: p.category,
     snapshots: history?.snapshots ?? [],
@@ -110,6 +115,8 @@ export function marketIntelligenceFor(p: ProductMeta, history: MarketHistory | u
 
 export interface ProductMarketView {
   intel: MarketIntelligence;
+  /** Research state for the product page: freshness, coverage, next action, query. */
+  research: MarketIntelligence["research"];
   /** Market rank per period against the user's other products with market evidence. */
   rank: Record<Period, MarketRank>;
 }
@@ -118,7 +125,7 @@ export interface ProductMarketView {
  * The product page's market picture: this product's intelligence plus its ARBITRA MARKET RANK
  * among the user's other researched products (same engine, same settings, same moment).
  */
-export async function getProductMarketView(userId: string, productId: string, now: Date = new Date(), dbIn?: Db): Promise<ProductMarketView> {
+export async function getProductMarketView(userId: string, productId: string, now: Date = new Date(), dbIn?: Db, opts: { decision?: string; sessionStartedAt?: string } = {}): Promise<ProductMarketView> {
   const db = dbIn ?? (await getDb());
   const [settingsRow] = await db.select({ settings: schema.userSettings.settings }).from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1);
   const settings = resolveSettings(settingsRow?.settings);
@@ -130,15 +137,15 @@ export async function getProductMarketView(userId: string, productId: string, no
     .limit(500);
   const ids = [...new Set([productId, ...withMarket.map((r) => r.id).filter((x): x is string => Boolean(x))])];
   const products = await db
-    .select({ id: schema.products.id, title: schema.products.title, category: schema.products.category })
+    .select({ id: schema.products.id, title: schema.products.title, category: schema.products.category, brand: schema.products.brand, model: schema.products.model })
     .from(schema.products)
     .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo), inArray(schema.products.id, ids)));
   const history = await loadMarketHistory(db, userId, ids, now);
   const research = await latestResearch(db, userId, ids);
   const intel = new Map<string, MarketIntelligence>();
-  for (const p of products) intel.set(p.id, marketIntelligenceFor(p, history.get(p.id), { now, strongSales30: settings.strongSales30, research: research.get(p.id) ?? null }));
+  for (const p of products) intel.set(p.id, marketIntelligenceFor(p, history.get(p.id), { now, strongSales30: settings.strongSales30, research: research.get(p.id) ?? null, ...(p.id === productId ? opts : {}) }));
   const me = products.find((p) => p.id === productId);
-  const mine = intel.get(productId) ?? marketIntelligenceFor(me ?? { id: productId, title: "", category: null }, undefined, { now, strongSales30: settings.strongSales30, research: research.get(productId) ?? null });
+  const mine = intel.get(productId) ?? marketIntelligenceFor(me ?? { id: productId, title: "", category: null }, undefined, { now, strongSales30: settings.strongSales30, research: research.get(productId) ?? null, ...opts });
   const rank = Object.fromEntries(
     PERIODS.map((period) => {
       const target = rankInputFor(mine, me?.category ?? null, period, settings.strongSales30);
@@ -146,7 +153,7 @@ export async function getProductMarketView(userId: string, productId: string, no
       return [period, marketRank(target, universe, { strongSales30: settings.strongSales30, periodLabel: PERIOD_LABELS[period] })];
     }),
   ) as Record<Period, MarketRank>;
-  return { intel: mine, rank };
+  return { intel: mine, research: mine.research, rank };
 }
 
 /** Latest Product Research per product (search-level fallback for velocity and competition). */

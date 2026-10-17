@@ -1,3 +1,4 @@
+import { guidedActiveSearchUrl, isArbitraPage, parseGuidedMarketContext, type GuidedMarketContext } from "@/lib/companion/guided-market";
 import type { CaptureDraft, ExtractResult } from "@/lib/companion/adapters/types";
 import { FIELD_LABELS, PROVENANCE_CATEGORY_LABELS, type FieldOrigin, type ProvenanceCategory } from "@/lib/companion/fields";
 import { applyEdits, buildPayload, parseTrendValues, type EditValue } from "@/lib/companion/payload";
@@ -41,10 +42,12 @@ const state: {
   /** Your products (from the session check) and the one a results / listing page is compared with. */
   products: Array<{ id: string; title: string }>;
   productId: string | null;
+  guided: GuidedMarketContext | null;
+  connection: "connected" | "offline" | "unauthenticated";
   outcome: Outcome | null;
   busy: boolean;
   message: { kind: "error" | "info"; text: string } | null;
-} = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, products: [], productId: null, outcome: null, busy: false, message: null };
+} = { settings: { appUrl: DEFAULT_APP, token: null }, tabId: null, tabUrl: null, draft: null, edits: {}, includeExcerpts: false, createProduct: true, products: [], productId: null, guided: null, connection: "offline", outcome: null, busy: false, message: null };
 
 const root = () => document.getElementById("app") as HTMLElement;
 
@@ -96,6 +99,10 @@ async function loadSettings(): Promise<Settings> {
   return { appUrl: typeof s.appUrl === "string" && s.appUrl ? s.appUrl : DEFAULT_APP, token: typeof s.token === "string" && s.token ? s.token : null };
 }
 
+class ConnectionError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 async function api<T>(path: string, init: { method?: string; body?: unknown; token?: string | null; appUrl?: string } = {}): Promise<T> {
   const base = (init.appUrl ?? state.settings.appUrl).replace(/\/+$/, "");
   let res: Response;
@@ -103,6 +110,7 @@ async function api<T>(path: string, init: { method?: string; body?: unknown; tok
     res = await fetch(`${base}${path}`, {
       method: init.method ?? "GET",
       credentials: "omit",
+      signal: AbortSignal.timeout(10_000),
       headers: { ...(init.body ? { "content-type": "application/json" } : {}), authorization: `Bearer ${init.token ?? state.settings.token ?? ""}` },
       body: init.body ? JSON.stringify(init.body) : undefined,
     });
@@ -110,7 +118,7 @@ async function api<T>(path: string, init: { method?: string; body?: unknown; tok
     throw new Error(`Can't reach Arbitra at ${base} — is it running?`);
   }
   const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } } & T;
-  if (!res.ok) throw new Error(json.error?.message ?? `Arbitra answered ${res.status}`);
+  if (!res.ok) throw new ConnectionError(json.error?.message ?? `Arbitra answered ${res.status}`, res.status);
   return json;
 }
 
@@ -127,6 +135,16 @@ async function readPage(opts: { useSelection?: boolean; forceGeneric?: boolean }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   state.tabId = tab?.id ?? null;
   state.tabUrl = tab?.url ?? null;
+  if (tab?.url && isArbitraPage(tab.url, state.settings.appUrl)) {
+    state.draft = null;
+    state.message = { kind: "info", text: state.connection === "connected" ? "Open an Amazon/eBay product or public search page, then click the Companion to capture it." : "Arbitra is offline. Start the app, then test the connection in Settings." };
+    return render();
+  }
+  if (state.guided && !state.products.some((p) => p.id === state.guided?.productId)) {
+    state.draft = null;
+    state.message = { kind: "error", text: state.connection === "offline" ? "Reconnect to Arbitra to verify this product before capturing." : "This research link is not available in your connected account. Open GET EBAY MARKET DATA from your product in Arbitra." };
+    return render();
+  }
   if (!tab?.id || !tab.url || !/^https?:/i.test(tab.url)) {
     state.draft = null;
     state.message = { kind: "info", text: "Open a product, listing, supplier or Google Trends page, then click the Arbitra button." };
@@ -168,6 +186,7 @@ async function send(opts: { addToWatchlist?: boolean } = {}): Promise<Outcome | 
     state.outcome = out;
     return out;
   } catch (err) {
+    if (err instanceof ConnectionError && err.status === 401) state.connection = "unauthenticated";
     state.message = { kind: "error", text: err instanceof Error ? err.message : "Couldn't save the capture." };
     return null;
   } finally {
@@ -185,7 +204,7 @@ function header(): HTMLElement {
   return el(
     "header",
     {},
-    el("div", { class: "brand" }, el("span", { class: "logo" }, "A"), el("strong", {}, "CAPTURE TO ARBITRA")),
+    el("div", { class: "brand" }, el("span", { class: "logo" }, "A"), el("strong", {}, state.tabUrl && isArbitraPage(state.tabUrl, state.settings.appUrl) && state.connection === "connected" ? "CONNECTED TO ARBITRA" : "CAPTURE TO ARBITRA")),
     el("button", { class: "icon", title: "Connection settings", "aria-label": "Settings", "data-testid": "open-settings", onclick: () => renderSetup() }, "⚙"),
     d ? el("p", { class: "sub" }, `${d.adapter.label} · ${d.source.domain}`) : null,
   );
@@ -228,6 +247,7 @@ function renderCapture(): HTMLElement[] {
   const payload = buildPayload(d);
   const missing = payload.unavailable ?? [];
   const parts: HTMLElement[] = [];
+  if (state.guided) parts.push(el("p", { class: "msg info", "data-testid": "guided-step" }, `${state.guided.step === "sold" ? "1 of 2 · SOLD MARKET" : "2 of 2 · ACTIVE MARKET"} · ${state.products.find((p) => p.id === state.productId)?.title ?? "Your product"}`));
   parts.push(el("section", { class: "fields", "data-testid": "fields" }, ...groupFor(d).map((p) => fieldRow(d, p))));
   if (d.pageType === "trend") {
     parts.push(
@@ -267,7 +287,7 @@ function renderCapture(): HTMLElement[] {
         el("span", { class: "k" }, "Compare with your product"),
         el(
           "select",
-          { "data-testid": "link-product", onchange: (e) => { state.productId = (e.target as HTMLSelectElement).value || null; } },
+          { "data-testid": "link-product", onchange: (e) => { state.productId = (e.target as HTMLSelectElement).value || null; state.guided = null; state.outcome = null; render(); } },
           ...[{ id: "", title: "Match automatically (by the search term)" }, ...state.products].map((p) => {
             const opt = el("option", { value: p.id }, p.title);
             if ((state.productId ?? "") === p.id) opt.selected = true;
@@ -306,7 +326,7 @@ function renderOutcome(o: Outcome): HTMLElement {
     el("p", { class: "tags" }, el("span", { class: "chip observed" }, PROVENANCE_CATEGORY_LABELS[o.provenanceCategory]), o.refreshed ? el("span", { class: "chip ok" }, "INTELLIGENCE UPDATED") : null, o.watchlisted ? el("span", { class: "chip ok" }, "ON WATCHLIST") : null),
     o.opportunity
       ? o.opportunity.score === null
-        ? el("p", { class: "note" }, "Not scored yet — add eBay Product Research (Arbitra → Data Inbox) or capture competitor listings so demand and competition can be measured.")
+        ? el("p", { class: "note" }, "More matched sold and active evidence is needed before Arbitra can score this product.")
         : el("p", {}, `Opportunity ${o.opportunity.score}/100 · ${o.opportunity.classification.replace(/_/g, " ")} · confidence ${o.opportunity.confidence.replace(/_/g, " ").toLowerCase()}`)
       : null,
     ...o.warnings.map((w) => el("p", { class: "warn" }, w)),
@@ -314,6 +334,18 @@ function renderOutcome(o: Outcome): HTMLElement {
 }
 
 function actions(): HTMLElement {
+  if (state.guided) {
+    const saved = state.outcome;
+    const nextActive = state.tabUrl && state.productId ? guidedActiveSearchUrl(state.tabUrl, state.productId) : null;
+    return el("footer", {},
+      saved && state.guided.step === "sold" && nextActive
+        ? el("button", { class: "primary", "data-testid": "next-active", onclick: () => void chrome.tabs.create({ url: nextActive }) }, "OPEN ACTIVE SEARCH")
+        : saved && saved.links.product
+          ? el("button", { class: "primary", "data-testid": "return-product", onclick: () => openInArbitra(saved.links.product!) }, "RETURN TO ARBITRA")
+          : el("button", { class: "primary", disabled: state.busy || !state.draft, "data-testid": "save", onclick: () => void send() }, state.busy ? "Saving…" : `SAVE ${state.guided.step === "sold" ? "SOLD" : "ACTIVE"} MARKET`),
+      saved?.links.product && state.guided.step === "sold" ? el("button", { "data-testid": "return-product", onclick: () => openInArbitra(saved.links.product!) }, "RETURN TO PRODUCT") : null,
+      el("button", { class: "ghost", onclick: () => window.close() }, "CLOSE"));
+  }
   const disabled = state.busy || !state.draft;
   return el(
     "footer",
@@ -329,7 +361,7 @@ function actions(): HTMLElement {
 function render() {
   const r = root();
   r.replaceChildren();
-  if (!state.settings.token) return renderSetup();
+  if (!state.settings.token || state.connection === "unauthenticated") return renderSetup(state.message?.text);
   r.append(header());
   if (state.message) r.append(el("p", { class: `msg ${state.message.kind}`, role: "status", "data-testid": "message" }, state.message.text));
   r.append(...renderCapture());
@@ -337,15 +369,16 @@ function render() {
   if (state.draft) r.append(actions());
 }
 
-function renderSetup() {
+function renderSetup(reason?: string) {
   const r = root();
   r.replaceChildren();
   const url = el("input", { id: "app-url", value: state.settings.appUrl, placeholder: DEFAULT_APP });
   const token = el("input", { id: "token", type: "password", value: state.settings.token ?? "", placeholder: "arbc_…", autocomplete: "off" });
-  const status = el("p", { class: "msg info", "data-testid": "setup-status" }, "Create a capture token in Arbitra → Browser Companion, then paste it here. It can only send captures and you can revoke it anytime.");
+  const status = el("p", { class: "msg info", "data-testid": "setup-status" }, reason ?? "Connect once, then capture from public product or eBay search pages. Open Arbitra setup to create a capture token and paste it below.");
   const appUrl = () => (url.value.trim() || DEFAULT_APP).replace(/\/+$/, "");
   r.append(
     el("header", {}, el("div", { class: "brand" }, el("span", { class: "logo" }, "A"), el("strong", {}, "CONNECT TO ARBITRA"))),
+    el("button", { class: "primary", "data-testid": "open-setup", onclick: () => void chrome.tabs.create({ url: `${appUrl()}/companion` }) }, "CONNECT TO ARBITRA"),
     el("label", { class: "block" }, el("span", { class: "k" }, "Arbitra address"), url),
     el("label", { class: "block" }, el("span", { class: "k" }, "Capture token"), token),
     status,
@@ -358,7 +391,9 @@ function renderSetup() {
         onclick: async () => {
           const base = appUrl();
           try {
-            const origin = new URL(base).origin;
+            const target = new URL(base);
+            if (!["http:", "https:"].includes(target.protocol) || target.username || target.password || target.search || target.hash || target.pathname !== "/") throw new Error("Enter only your Arbitra app address, such as http://localhost:3000.");
+            const origin = target.origin;
             if (!/^http:\/\/(localhost|127\.0\.0\.1):3000$/.test(origin) && !(await chrome.permissions.contains({ origins: [`${origin}/*`] }))) {
               if (!(await chrome.permissions.request({ origins: [`${origin}/*`] }))) throw new Error("Permission to contact that Arbitra address was declined.");
             }
@@ -366,14 +401,14 @@ function renderSetup() {
             await chrome.storage.local.set({ appUrl: base, token: token.value.trim() });
             state.settings = { appUrl: base, token: token.value.trim() };
             status.textContent = `Connected as ${s.account}.`;
-            await readPage();
+            await main();
           } catch (err) {
             status.className = "msg error";
             status.textContent = err instanceof Error ? err.message : "Couldn't connect.";
           }
         },
       }, "TEST & SAVE"),
-      el("button", { onclick: () => void chrome.tabs.create({ url: `${appUrl()}/companion` }) }, "GET A TOKEN"),
+
       state.settings.token ? el("button", { class: "ghost", onclick: async () => { await chrome.storage.local.remove(["token"]); state.settings.token = null; renderSetup(); } }, "DISCONNECT") : null,
       state.settings.token ? el("button", { class: "ghost", onclick: () => render() }, "BACK") : null,
     ),
@@ -383,11 +418,22 @@ function renderSetup() {
 async function main() {
   state.settings = await loadSettings();
   if (!state.settings.token) return renderSetup();
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  state.guided = tab?.url ? parseGuidedMarketContext(tab.url) : null;
   try {
-    const s = await api<{ products?: Array<{ id: string; title: string }> }>("/api/companion/session");
-    state.products = Array.isArray(s.products) ? s.products.slice(0, 50) : [];
-  } catch {
-    state.products = []; // offline: captures still work and match automatically
+    const requested = state.guided ? `?productId=${encodeURIComponent(state.guided.productId)}` : "";
+    const s = await api<{ products?: Array<{ id: string; title: string }> }>(`/api/companion/session${requested}`);
+    state.connection = "connected";
+    state.products = Array.isArray(s.products) ? s.products.slice(0, 51) : [];
+    state.productId = state.guided && state.products.some((p) => p.id === state.guided?.productId) ? state.guided.productId : null;
+  } catch (err) {
+    state.products = [];
+    state.productId = null;
+    if (err instanceof ConnectionError && err.status === 401) {
+      state.connection = "unauthenticated";
+      return renderSetup("Your connection has expired or was revoked. Open Arbitra setup to create a new capture token.");
+    }
+    state.connection = "offline";
   }
   await readPage();
 }

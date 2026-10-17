@@ -36,6 +36,7 @@ import { getProductMarketView, type ProductMarketView } from "@/lib/services/mar
 import { productSummary, type ProductSummary } from "@/lib/market/summary";
 import { parsePeriod } from "@/lib/market/types";
 import { ProductSummaryView } from "@/components/product/product-summary";
+import { SecondaryActions } from "@/components/product/secondary-actions";
 import { AdvancedDetails } from "@/components/product/advanced-details";
 import { MarketDetails } from "@/components/product/market-details";
 
@@ -102,7 +103,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   let summary: ProductSummary | null = null;
   if (brief && !result.isDemo) {
     try {
-      marketView = await getProductMarketView(user.id, product.id, new Date());
+      marketView = await getProductMarketView(user.id, product.id, new Date(), undefined, { decision: brief.decision });
       const rp = result.product;
       summary = productSummary({
         productId: product.id,
@@ -130,13 +131,13 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
           <Link href="/analyse" className="label-caps inline-flex items-center gap-1 hover:text-foreground">
             <ArrowLeft className="size-3" aria-hidden /> Product intelligence
           </Link>
-          <h1 className="line-clamp-2 text-lg font-semibold tracking-tight text-balance sm:text-xl">{product.title}</h1>
-          <div className="flex flex-wrap items-center gap-2">
+          {!summary ? <h1 className="line-clamp-2 text-lg font-semibold tracking-tight text-balance sm:text-xl">{product.title}</h1> : null}
+          {!summary ? <div className="flex flex-wrap items-center gap-2">
             {brief ? (
               <>
                 <VerdictChip verdict={brief.decisionLabel} tone={DECISION_TONE[brief.decision]} size="md" data-testid="header-decision" />
@@ -149,9 +150,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             )}
             {result.isDemo ? <VerdictChip verdict="DEMO DATA" tone="warn" /> : null}
             <Freshness at={result.calculatedAt} now={new Date()} label="analysed" />
-          </div>
+          </div> : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <SecondaryActions>
           <Button asChild variant="outline" size="sm">
             <Link href={`/analyst?product=${product.id}`} data-testid="ask-analyst">
               <Sparkles className="size-4" /> Ask the analyst
@@ -165,7 +166,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           <WatchButton productId={product.id} watched={!!detail.watch} />
           <AlertsDialog productId={product.id} alerts={detail.alerts.map((a) => ({ id: a.id, type: a.type, threshold: a.threshold, active: a.active }))} />
           <RefreshButton productId={product.id} />
-        </div>
+          <Button asChild variant="outline" size="sm"><Link href={`/studio/listing?product=${product.id}`}>Listing Studio</Link></Button>
+          <Button asChild variant="outline" size="sm"><Link href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></Button>
+        </SecondaryActions>
       </div>
 
       {!detail.isLatest ? (
@@ -185,10 +188,16 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </Alert>
       ) : null}
 
-      {summary && brief && marketView ? <ProductSummaryView productId={product.id} brief={brief} summary={summary} policyNote={brief.policyNote} /> : null}
+      {summary && brief && marketView ? <ProductSummaryView
+        productId={product.id}
+        product={{ title: product.title, imageUrl: result.product.imageUrl, sourceLabel: /amazon\./i.test(result.product.url) ? "Amazon" : new URL(result.product.url).hostname.replace(/^www\./, ""), sourceCost: brief.profit.inputs.supplierPrice, currency: cur }}
+        brief={brief}
+        summary={summary}
+        research={marketView.research}
+      /> : null}
       <DetailsWrap advanced={Boolean(summary)}>
       {summary && marketView ? <MarketDetails productId={product.id} intel={marketView.intel} rank={marketView.rank} period={period} currency={cur} /> : null}
-      {brief ? <DecisionBrief brief={brief} currency={cur} showPolicy={!summary} /> : null}
+      {brief ? <DecisionBrief brief={brief} currency={cur} showPolicy /> : null}
 
       <nav aria-label="Sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/70 bg-background/85 px-3 py-1.5 backdrop-blur sm:-mx-5 sm:px-5 md:-mx-8 md:px-8">
         <ul className="flex gap-1 text-xs whitespace-nowrap">

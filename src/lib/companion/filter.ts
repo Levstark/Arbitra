@@ -89,7 +89,7 @@ export function filterCapture(c: BrowserCapture): { ok: true; value: FilteredCap
         ...c.results,
         query: txt(c.results.query, 200),
         items: c.results.items
-          .map((i) => ({ ...i, title: txt(i.title, 300) ?? "", url: link(i.url), condition: txt(i.condition, 80), seller: txt(i.seller, 160), endedText: txt(i.endedText, 80), quantitySoldText: txt(i.quantitySoldText, 60) }))
+          .map((i) => ({ ...i, title: txt(i.title, 300) ?? "", url: link(i.url), condition: txt(i.condition, 80), seller: txt(i.seller, 160), identifiers: i.identifiers ? { brand: txt(i.identifiers.brand, 120), model: txt(i.identifiers.model, 120), mpn: txt(i.identifiers.mpn, 120), gtin: i.identifiers.gtin ?? null } : undefined, endedText: txt(i.endedText, 80), quantitySoldText: txt(i.quantitySoldText, 60) }))
           .filter((i) => i.title),
       }
     : null;

@@ -220,7 +220,7 @@ export function compareColours(a: string[], b: string[]): "match" | "conflict" |
 // ---------------------------------------------------------------------------
 
 const UNIT_SUFFIX =
-  /^\d+(?:\.\d+)?(mm|cm|m|in|inch|inches|ml|l|ltr|litre|g|kg|oz|lb|lbs|w|mah|gb|tb|v|pk|pack|packs|piece|pieces|pcs|pc|ct|count|set|sets|x|hz|k|p|d|th|st|nd|rd|pairs?)$/;
+  /^\d+(?:\.\d+)?(mm|cm|m|in|inch|inches|ml|l|ltr|litre|g|kg|oz|lb|lbs|w|mah|gb|tb|v|pk|pack|packs|piece|pieces|pcs|pc|ct|count|set|sets|x|hz|k|p|d|th|st|nd|rd|pairs?|way|gang|port|ports|a|amp|amps)$/;
 
 /** Find alphanumeric codes such as "WS-8480", "XR500", "A1234B" (excluding sizes like "12inch"). */
 export function extractModelCodes(text: string): string[] {

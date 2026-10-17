@@ -144,6 +144,14 @@ export const resultItemSchema = z.object({
   currency,
   condition: str(80),
   seller: str(160),
+  sellerFeedbackPct: z.number().finite().min(0).max(100).nullable().optional(),
+  sellerFeedbackScore: z.number().int().min(0).max(1_000_000_000).nullable().optional(),
+  identifiers: z.object({
+    brand: z.string().trim().max(120).nullable().optional(),
+    model: z.string().trim().max(120).nullable().optional(),
+    mpn: z.string().trim().max(120).nullable().optional(),
+    gtin: z.string().regex(/^\d{8,14}$/).nullable().optional(),
+  }).optional(),
   status: z.enum(["active", "sold", "unsold"]),
   /** Sold / ended date shown on the page (ISO). */
   endedAt: z.string().max(40).refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date").nullable().optional().transform((v) => v ?? null),

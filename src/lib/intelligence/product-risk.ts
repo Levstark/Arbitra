@@ -75,17 +75,18 @@ interface Field {
   label: "Title" | "Category" | "Spec" | "Feature";
   raw: string;
   text: string;
+  key?: string;
 }
 
 function fieldsOf(facts: ProductRiskInput["facts"]): Field[] {
   const out: Field[] = [];
-  const push = (label: Field["label"], raw: string | null | undefined) => {
+  const push = (label: Field["label"], raw: string | null | undefined, key?: string) => {
     if (typeof raw !== "string" || !raw.trim()) return;
-    out.push({ label, raw: raw.trim(), text: norm(raw) });
+    out.push({ label, raw: raw.trim(), text: norm(raw), key });
   };
   push("Title", facts.title);
   push("Category", facts.category);
-  for (const [k, v] of Object.entries(facts.specs ?? {})) if (typeof v === "string") push("Spec", `${k}: ${v}`);
+  for (const [k, v] of Object.entries(facts.specs ?? {})) if (typeof v === "string") push("Spec", `${k}: ${v}`, k);
   for (const f of facts.features ?? []) push("Feature", f);
   return out;
 }
@@ -149,7 +150,24 @@ function evidenceFor(field: Field, terms: string[]): string {
   return `${field.label} mentions ${quoted}`;
 }
 
+/** Appliance classification needs the identity of the item, not a list of compatible appliances. */
+function applianceFields(fields: Field[], heating: boolean): Field[] {
+  const title = fields.find((field) => field.label === "Title");
+  // A cable/strip/cover remains that product even when its title or taxonomy mentions a heater.
+  if (heating && title && /\b(?:extension (?:lead|cord|cable)|power strip|socket extension|lint remover|fabric shaver|lamp|(?:heater|kettle|toaster) (?:cover|stand|base|replacement|spare))\b/.test(title.text)) return [];
+  return fields.flatMap((field) => {
+    if (field.label === "Feature") return [];
+    if (field.label === "Spec" && !/^(?:product type|item type|appliance type|type|power source|power supply|input voltage|voltage)$/i.test(field.key ?? "")) return [];
+    // Taxonomy ancestors can name unrelated appliances; only a specific leaf is identity evidence.
+    const raw = field.label === "Category" ? field.raw.split(/\s*[>»|/]\s*/).at(-1)! : field.raw;
+    if (field.label === "Category" && (/[,;&]/.test(raw) || norm(raw).split(" ").length > 5)) return [];
+    const identity = raw.split(/\b(?:for|compatible with|suitable for|used with|use with|designed for|not for|not suitable for)\b/i)[0];
+    return [{ ...field, raw: identity.trim(), text: norm(identity) }];
+  });
+}
+
 function scanFamily(f: CompiledFamily, fields: Field[]): string[] {
+  if (f.id === "mains-heating" || f.id === "mains-electrical") fields = applianceFields(fields, f.id === "mains-heating");
   const evidence: string[] = [];
   for (const field of fields) {
     const hits = matchTerms(f, field);
@@ -179,7 +197,8 @@ const FAMILIES: Family[] = [
     severity: 1,
     title: "Mains-powered electrical item",
     detail: "Mains-powered items (including plug-in adaptors) must meet UK electrical safety rules. Check for UKCA/CE marking and a compliant UK plug or adaptor.",
-    terms: ["mains", "mains powered", "mains adaptor", "mains adapter", "mains plug", "plug in", "uk plug", "3 pin plug", "230v", "240v", "220v", "220 240v", "ac adaptor", "ac adapter", "extension lead", "power strip", "multi plug"],
+    terms: ["mains", "mains powered", "mains adaptor", "mains adapter", "mains plug", "plug in", "uk plug", "3 pin plug", "230v", "240v", "220v", "220 240v", "ac adaptor", "ac adapter", "extension lead", "extension cord", "power strip", "multi plug"],
+    exclude: ["usb extension lead", "usb extension cord", "usb extension cable"],
   },
   {
     id: "cosmetics",

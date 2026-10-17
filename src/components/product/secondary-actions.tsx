@@ -1,0 +1,9 @@
+import { Ellipsis } from "lucide-react";
+
+/** Lower-priority controls stay available without competing with the research action. */
+export function SecondaryActions({ children }: { children: React.ReactNode }) {
+  return <details className="relative shrink-0" data-testid="product-secondary-actions">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-core [&::-webkit-details-marker]:hidden"><Ellipsis className="size-4" aria-hidden /><span>More actions</span></summary>
+    <div className="absolute top-full right-0 z-30 mt-2 flex w-64 max-w-[calc(100vw-3rem)] flex-wrap gap-2 rounded-lg border border-border-strong bg-card p-3 shadow-lg [&>button]:min-h-11 [&>a]:min-h-11">{children}</div>
+  </details>;
+}
