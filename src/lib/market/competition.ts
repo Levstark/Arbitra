@@ -55,6 +55,13 @@ export function baseLevelForSellers(sellers: number): CompetitionLevel {
   return "VERY_HIGH";
 }
 
+export function baseLevelForListings(listings: number): CompetitionLevel {
+  if (listings <= 5) return "LOW";
+  if (listings <= 15) return "MODERATE";
+  if (listings <= 40) return "HIGH";
+  return "VERY_HIGH";
+}
+
 export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: SoldEvent[], now: Date, days: number, opts: { salesPer30?: number | null; researchSellers?: { count: number; query: string } | null } = {}): CompetitionIntel {
   const to = now.getTime();
   // competition is who is selling NOW: only listings seen in the last CURRENT_ACTIVE_MAX_DAYS, whatever the period
@@ -93,10 +100,10 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
   const sellerMetrics = named >= 3 && sellerCoverage >= 0.6;
   const counts = [...bySeller.values()].sort((a, b) => b - a);
   const sellers = bySeller.size;
-  const topSellerShare = sellerMetrics ? counts[0] / named : 0;
+  const topSellerShare = sellerMetrics && named > 0 ? counts[0] / named : null;
   const hhi = sellerMetrics ? Math.round(counts.reduce((s, c) => s + (c / named) ** 2, 0) * 1000) / 1000 : null;
   const promotedShare = active.filter((a) => a.promoted).length / active.length;
-  const multiListingSellers = counts.filter((c) => c > 1).length;
+  const multiListingSellers = sellerMetrics ? counts.filter((c) => c > 1).length : null;
   // compare like with like: buyer totals when most listings show postage, otherwise item prices
   const totalsShown = active.filter((a) => a.total !== null).length;
   const prices = (totalsShown * 2 >= active.length ? active.map((a) => a.total) : active.map((a) => a.price)).filter((p): p is number => p !== null).sort((a, b) => a - b);
@@ -104,22 +111,22 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
   const q1 = quantile(prices, 0.25);
   const q3 = quantile(prices, 0.75);
   const undercutters = med !== null ? prices.filter((p) => p < med * 0.9).length : null;
-  const largeSellerDominance = sellerMetrics && topSellerShare >= 0.4 && named >= 4;
-  const smallSellerOpportunity = sellerMetrics && !largeSellerDominance && counts.filter((c) => c === 1).length / sellers >= 0.5 && topSellerShare < 0.3;
+  const largeSellerDominance = sellerMetrics && topSellerShare !== null && topSellerShare >= 0.4 && named >= 4;
+  const smallSellerOpportunity = sellerMetrics && !largeSellerDominance && topSellerShare !== null && sellers > 0 && counts.filter((c) => c === 1).length / sellers >= 0.5 && topSellerShare < 0.3;
   const listingsPerMonthlySale = opts.salesPer30 && opts.salesPer30 > 0 ? Math.round((active.length / opts.salesPer30) * 10) / 10 : null;
   const soldBySeller = new Map<string, number>();
   for (const e of sold) if (e.seller) soldBySeller.set(e.seller.toLowerCase(), (soldBySeller.get(e.seller.toLowerCase()) ?? 0) + 1);
   const soldWithSeller = [...soldBySeller.values()].reduce((a, b) => a + b, 0);
   const soldTopShare = soldWithSeller >= 5 ? Math.max(...soldBySeller.values()) / soldWithSeller : null;
 
-  // distinct sellers only: listings without a visible seller are never counted as extra competitors
-  let level = baseLevelForSellers(sellers > 0 ? sellers : 1);
+  // distinct identified sellers when available; otherwise honest active-listing pressure (never fabricate a seller count)
+  let level = sellerMetrics ? baseLevelForSellers(sellers) : baseLevelForListings(active.length);
   const reasons: string[] = [
     sellerMetrics
       ? `${unknownSellerListings ? "At least " : ""}${sellers} seller${sellers === 1 ? "" : "s"} across ${active.length} current matching listings${unknownSellerListings ? ` (${unknownSellerListings} showed no seller name)` : ""}`
-      : `${active.length} current matching listings — seller names weren't shown on most of them, so sellers aren't counted`,
+      : `${active.length} current matching listings — ${unknownSellerListings > named ? "seller names weren't shown on most of them" : `only ${named} showed a seller name`}, so sellers aren't counted (competition estimated from active listing volume)`,
   ];
-  if (sellerMetrics) reasons.push(`Top seller has ${pct(topSellerShare)} of the listings that show a seller`);
+  if (sellerMetrics && topSellerShare !== null) reasons.push(`Top seller has ${pct(topSellerShare)} of the listings that show a seller`);
   if (listingsPerMonthlySale !== null) {
     reasons.push(`${listingsPerMonthlySale} listings for every sale per 30 days`);
     if (listingsPerMonthlySale >= 3) level = shift(level, 1);
@@ -143,7 +150,7 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
     currentAsOf,
     staleListings,
     listings: active.length,
-    topSellerShare: sellerMetrics ? Math.round(topSellerShare * 100) / 100 : null,
+    topSellerShare: sellerMetrics && topSellerShare !== null ? Math.round(topSellerShare * 100) / 100 : null,
     hhi,
     promotedShare: Math.round(promotedShare * 100) / 100,
     multiListingSellers,
@@ -154,6 +161,6 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
     listingsPerMonthlySale,
     soldTopShare: soldTopShare === null ? null : Math.round(soldTopShare * 100) / 100,
     reasons,
-    summary: sellerMetrics ? `${COMPETITION_LABELS[level]} — ${unknownSellerListings ? "at least " : ""}${sellers} sellers, ${active.length} current listings` : `${COMPETITION_LABELS[level]} — ${active.length} current listings (seller names not shown)`,
+    summary: sellerMetrics ? `${COMPETITION_LABELS[level]} — ${unknownSellerListings ? "at least " : ""}${sellers} seller${sellers === 1 ? "" : "s"}, ${active.length} current listings` : `${COMPETITION_LABELS[level]} — ${active.length} current listings (seller names not shown)`,
   };
 }

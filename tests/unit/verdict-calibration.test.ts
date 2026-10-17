@@ -280,24 +280,89 @@ describe("Audit Principles & Accuracy", () => {
     expect(season.possible).toBe(true);
   });
 
-  it("NO SELLER != EXTRA COMPETITOR: listings without visible sellers are not counted as extra sellers", () => {
-    const s: MarketSnapshot = { id: "snap-1", kind: "search", query: "test", pageNumber: 1, totalResults: 10, rowsOnPage: 10, sortedByRecent: true, currency: "GBP", capturedAt: NOW.toISOString() };
-    // 10 active listings from only 2 named sellers (8 listings have no seller shown)
-    const rows: MarketRow[] = [
-      { snapshotId: s.id, itemId: "1", title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: "sellerA", status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: 1, observedAt: s.capturedAt, matchClass: "STRONG", matchScore: 90 },
-      { snapshotId: s.id, itemId: "2", title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: "sellerB", status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: 2, observedAt: s.capturedAt, matchClass: "STRONG", matchScore: 90 },
-      ...Array.from({ length: 8 }, (_, i): MarketRow => ({
-        snapshotId: s.id, itemId: `unnamed-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: null, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 3, observedAt: s.capturedAt, matchClass: "STRONG", matchScore: 90,
-      })),
-    ];
-    const clean = cleanObservations([s], rows, { now: NOW });
-    const comp = competitionIntelligence(clean.active, clean.soldEvents, NOW, 30);
+  describe("Seller-Identity Semantics (Missing Seller Identities != One Seller)", () => {
+    const s50: MarketSnapshot = { id: "snap-50", kind: "search", query: "test", pageNumber: 1, totalResults: 50, rowsOnPage: 50, sortedByRecent: true, currency: "GBP", capturedAt: NOW.toISOString() };
 
-    expect(comp.unknownSellerListings).toBe(8);
-    // When seller coverage is low, sellers count is null (not reported as confirmed), but level is LOW
-    expect(comp.sellers).toBeNull();
-    // 2 visible sellers is LOW competition (not inflated to 10 sellers / MODERATE / HIGH)
-    expect(comp.level).toBe("LOW");
+    it("Case 1: 50 active listings, 0 named sellers -> listings measured, sellers unavailable, high listing pressure", () => {
+      const rows: MarketRow[] = Array.from({ length: 50 }, (_, i) => ({
+        snapshotId: s50.id, itemId: `itm-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: null, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 1, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90,
+      }));
+      const clean = cleanObservations([s50], rows, { now: NOW });
+      const comp = competitionIntelligence(clean.active, clean.soldEvents, NOW, 30);
+
+      expect(comp.listings).toBe(50);
+      expect(comp.sellers).toBeNull(); // NOT MEASURED / unavailable (does not invent 1 seller)
+      expect(comp.topSellerShare).toBeNull(); // seller concentration unavailable
+      expect(comp.unknownSellerListings).toBe(50);
+      expect(comp.largeSellerDominance).toBe(false);
+      expect(comp.level).toBe("VERY_HIGH"); // Legitimate active-listing volume pressure (50 listings)
+      expect(comp.summary).toContain("50 current listings (seller names not shown)");
+    });
+
+    it("Case 2: 50 listings from 1 genuinely identified seller -> sellers = 1, monopoly concentration, dominance shifted", () => {
+      const rows: MarketRow[] = Array.from({ length: 50 }, (_, i) => ({
+        snapshotId: s50.id, itemId: `itm-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: "monopoly_seller", status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 1, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90,
+      }));
+      const clean = cleanObservations([s50], rows, { now: NOW });
+      const comp = competitionIntelligence(clean.active, clean.soldEvents, NOW, 30);
+
+      expect(comp.listings).toBe(50);
+      expect(comp.sellers).toBe(1); // Genuinely identified: 1 seller
+      expect(comp.unknownSellerListings).toBe(0);
+      expect(comp.topSellerShare).toBe(1); // 100% concentration
+      expect(comp.largeSellerDominance).toBe(true);
+      expect(comp.level).toBe("MODERATE"); // Base level LOW (1 seller), shifted to MODERATE due to single-seller dominance
+      expect(comp.summary).toContain("1 seller, 50 current listings");
+    });
+
+    it("Case 3: 50 listings from 20 identified sellers -> sellers = 20, fragmented competition, HIGH level", () => {
+      const rows: MarketRow[] = Array.from({ length: 50 }, (_, i) => ({
+        snapshotId: s50.id, itemId: `itm-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: `seller_${i % 20}`, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 1, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90,
+      }));
+      const clean = cleanObservations([s50], rows, { now: NOW });
+      const comp = competitionIntelligence(clean.active, clean.soldEvents, NOW, 30);
+
+      expect(comp.listings).toBe(50);
+      expect(comp.sellers).toBe(20); // Genuinely identified: 20 sellers
+      expect(comp.unknownSellerListings).toBe(0);
+      expect(comp.topSellerShare).toBeLessThan(0.3); // No single seller dominates
+      expect(comp.largeSellerDominance).toBe(false);
+      expect(comp.level).toBe("HIGH"); // 20 sellers is HIGH competition
+      expect(comp.summary).toContain("20 sellers, 50 current listings");
+    });
+
+    it("Case 4: Mixed named and unnamed listings -> low coverage leaves sellers null; high coverage reports minimum", () => {
+      // 4A: Low coverage (10 named from 10 sellers, 40 unnamed) -> sellers unavailable
+      const rowsLowCoverage: MarketRow[] = [
+        ...Array.from({ length: 10 }, (_, i): MarketRow => ({
+          snapshotId: s50.id, itemId: `named-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: `seller_${i}`, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 1, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90 as const,
+        })),
+        ...Array.from({ length: 40 }, (_, i): MarketRow => ({
+          snapshotId: s50.id, itemId: `unnamed-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: null, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 11, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90 as const,
+        })),
+      ];
+      const cleanLow = cleanObservations([s50], rowsLowCoverage, { now: NOW });
+      const compLow = competitionIntelligence(cleanLow.active, cleanLow.soldEvents, NOW, 30);
+      expect(compLow.sellers).toBeNull(); // Coverage 20% < 60%: sellers count is not fabricated
+      expect(compLow.unknownSellerListings).toBe(40);
+      expect(compLow.level).toBe("VERY_HIGH"); // Listing volume pressure
+
+      // 4B: High coverage (45 named from 18 sellers, 5 unnamed) -> sellers reported as minimum
+      const rowsHighCoverage: MarketRow[] = [
+        ...Array.from({ length: 45 }, (_, i): MarketRow => ({
+          snapshotId: s50.id, itemId: `named-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: `seller_${i % 18}`, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 1, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90 as const,
+        })),
+        ...Array.from({ length: 5 }, (_, i): MarketRow => ({
+          snapshotId: s50.id, itemId: `unnamed-${i}`, title: "Test Product", price: 20, postage: 0, currency: "GBP", condition: "New", seller: null, status: "active", endedAt: null, quantitySold: null, bestOffer: "none", promoted: false, position: i + 46, observedAt: s50.capturedAt, matchClass: "STRONG", matchScore: 90 as const,
+        })),
+      ];
+      const cleanHigh = cleanObservations([s50], rowsHighCoverage, { now: NOW });
+      const compHigh = competitionIntelligence(cleanHigh.active, cleanHigh.soldEvents, NOW, 30);
+      expect(compHigh.sellers).toBe(18);
+      expect(compHigh.unknownSellerListings).toBe(5);
+      expect(compHigh.level).toBe("HIGH"); // 18 sellers is HIGH
+      expect(compHigh.summary).toContain("at least 18 sellers, 50 current listings");
+    });
   });
 
   it("WRONG VARIANTS: model number differences from titles are flagged as variation conflicts", () => {
