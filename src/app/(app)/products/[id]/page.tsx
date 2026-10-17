@@ -107,8 +107,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const now = new Date();
   if (brief && !result.isDemo) {
     try {
-      // LIVE = captured within the last hour (this research session); older captures are FRESH / RECENT / STALE
-      marketView = await getProductMarketView(user.id, product.id, now, undefined, { decision: brief.decision, sessionStartedAt: new Date(now.getTime() - 60 * 60_000).toISOString() });
+      // Merely viewing a page does not start a research session. Only the guided
+      // capture status endpoint receives an explicit session start and can say LIVE.
+      marketView = await getProductMarketView(user.id, product.id, now, undefined, { decision: brief.decision });
       const rp = result.product;
       // 6M / 1Y stay "building history" until real history exists — never a page of empty rows
       if ((period === "6m" || period === "1y") && !marketView.research.historyReady[period]) period = "30d";

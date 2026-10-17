@@ -202,7 +202,8 @@ try {
     await page.screenshot({ path: path.join(OUT, "1440-dialog-complete.png") });
     await page.getByTestId("market-view-result").click();
     await page.getByTestId("market-freshness").waitFor({ timeout: 20000 });
-    assert.match(await page.getByTestId("market-freshness").innerText(), /^LIVE MARKET DATA · captured (just now|\d+ min ago)/);
+    // A normal product-page visit does not manufacture a research-session start.
+    assert.match(await page.getByTestId("market-freshness").innerText(), /^FRESH MARKET DATA · captured (just now|\d+ min ago)/);
     const d = (await page.getByTestId("summary-decision").innerText()).trim();
     assert.match(d, DECISION);
     assert.notEqual(d, "RESEARCH REQUIRED");

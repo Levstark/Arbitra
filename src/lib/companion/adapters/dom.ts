@@ -69,9 +69,11 @@ export function currencyFromDomain(host: string): string | null {
 /** "£1,234.56", "12,99 €", "US $19.99" → number (first amount only). */
 export function parseAmount(s: string | null): number | null {
   if (!s) return null;
-  const m = s.replace(/ /g, " ").match(/(\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/);
+  const m = s.replace(/ /g, " ").match(/(-?\d[\d.,]*(?: \d{3})*(?:[.,]\d+)?)/);
   if (!m) return null;
   let n = m[1].replace(/\s/g, "");
+  // Validate the whole numeric token: never truncate £1234 to £123 or £1.2.3 to £1.20.
+  if (!/^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)$/.test(n)) return null;
   if (/,\d{1,2}$/.test(n) && !/\.\d{1,2}$/.test(n)) n = n.replace(/\./g, "").replace(",", ".");
   else n = n.replace(/,/g, "");
   const v = Number(n);

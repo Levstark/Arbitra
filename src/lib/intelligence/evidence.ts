@@ -128,7 +128,7 @@ export interface ReviewEvidence {
 /** Marketplace listings the user viewed (e.g. competitor eBay listings), last 30 days. */
 export interface ListingEvidence {
   count: number;
-  sellers: number;
+  sellers: number | null;
   medianTotalPrice: number | null;
   lowestTotalPrice: number | null;
   currency: string;

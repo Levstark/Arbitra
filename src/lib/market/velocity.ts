@@ -96,7 +96,7 @@ function view(w: WindowStats, t: VelocityThresholds, research: ResearchRate | nu
   let scope: EvidenceScope | null = null;
   let gap: GapReason | null = null;
   let summary: string;
-  if (w.ratePer30 !== null && w.coveredSoldCount === 0 && w.possibleCount > 0) {
+  if (w.coveredSoldCount === 0 && w.possibleCount > 0) {
     // similar listings sold, but none is confirmed as this product: never call that "no demand"
     gap = "NOT_MEASURED_YET";
     summary = `${w.possibleCount} similar sale${w.possibleCount === 1 ? "" : "s"} seen, but none confirmed as this exact product — capture pages showing its brand and model`;

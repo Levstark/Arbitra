@@ -55,6 +55,8 @@ export function cleanObservations(snapshotsIn: MarketSnapshot[], rowsIn: MarketR
   const seenCapture = new Set<string>();
   const snapshots: MarketSnapshot[] = [];
   for (const s of [...snapshotsIn].sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))) {
+    const captured = Date.parse(s.capturedAt);
+    if (!Number.isFinite(captured) || captured > now) { bump("FUTURE_DATE"); continue; }
     const sig = `${s.kind}|${(s.query ?? "").toLowerCase()}|${s.pageNumber ?? 1}|${dayKey(s.capturedAt)}|${rowSignature(rowsBySnap.get(s.id) ?? [])}`;
     if (seenCapture.has(sig)) {
       bump("DUPLICATE_SNAPSHOT");
@@ -70,6 +72,8 @@ export function cleanObservations(snapshotsIn: MarketSnapshot[], rowsIn: MarketR
   for (const r0 of rowsIn) {
     if (!kept.has(r0.snapshotId)) continue;
     const r = { ...r0 };
+    const observedAt = Date.parse(r.observedAt);
+    if (!Number.isFinite(observedAt) || observedAt > now) { bump("FUTURE_DATE"); continue; }
     if (r.currency && r.currency !== currency) {
       bump("NON_GBP");
       r.price = null;
@@ -149,7 +153,7 @@ export function cleanObservations(snapshotsIn: MarketSnapshot[], rowsIn: MarketR
   const DETAIL: Record<QualityCode, (n: number) => string> = {
     NON_GBP: (n) => `${n} row${n === 1 ? "" : "s"} in another currency — prices left out`,
     MALFORMED_PRICE: (n) => `${n} unreadable price${n === 1 ? "" : "s"} left out`,
-    FUTURE_DATE: (n) => `${n} sold date${n === 1 ? " was" : "s were"} after the capture — date ignored`,
+    FUTURE_DATE: (n) => `${n} invalid or future capture/sold date${n === 1 ? " was" : "s were"} excluded`,
     STALE_DATE: (n) => `${n} sold date${n === 1 ? " is" : "s are"} over ${MAX_EVENT_AGE_DAYS} days old — not used`,
     DUPLICATE_ROW: (n) => `${n} duplicate result${n === 1 ? "" : "s"} (pages, re-captures or sponsored copies) counted once`,
     DUPLICATE_SNAPSHOT: (n) => `${n} identical capture${n === 1 ? "" : "s"} ignored`,
@@ -191,6 +195,8 @@ export function soldCoverage(snapshots: MarketSnapshot[], rows: MarketRow[]): Co
   let sampleSnapshots = 0;
   for (const s of snapshots) {
     if (s.kind !== "sold" && s.kind !== "completed") continue;
+    // An empty page or unrelated query does not establish this product's history.
+    if (!rows.some((r) => r.snapshotId === s.id && isSameProduct(r.matchClass) && r.endedAt)) continue;
     const dated = rows.filter((r) => r.snapshotId === s.id && r.endedAt && (r.status === "sold" || r.status === "unsold")).map((r) => Date.parse(r.endedAt!));
     const captured = Date.parse(s.capturedAt);
     const complete = s.totalResults !== null && s.totalResults <= s.rowsOnPage && (s.pageNumber ?? 1) === 1;

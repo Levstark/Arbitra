@@ -92,10 +92,10 @@ export function listingRowsToEvidence(rows: ListingRow[]): ListingEvidence | nul
   }
   const list = [...latest.values()];
   const cur = list.map((r) => r.currency).find(Boolean) ?? "GBP";
-  const totals = list.filter((r) => r.price !== null && (r.currency ?? cur) === cur).map((r) => Math.round(((r.price ?? 0) + (r.postage ?? 0)) * 100) / 100);
+  const totals = list.filter((r) => r.price !== null && r.postage !== null && (r.currency ?? cur) === cur).map((r) => Math.round((r.price! + r.postage!) * 100) / 100);
   return {
     count: list.length,
-    sellers: new Set(list.map((r) => r.seller?.toLowerCase()).filter(Boolean)).size,
+    sellers: new Set(list.map((r) => r.seller?.trim().toLowerCase()).filter(Boolean)).size || null,
     medianTotalPrice: median(totals),
     lowestTotalPrice: totals.length ? Math.min(...totals) : null,
     currency: cur,

@@ -494,7 +494,7 @@ function competitionWithEvidence(baseIn: ExplainedScore, result: AnalysisResult,
   const r = ev.research;
   const lst = ev.listings ?? null;
   const listingReason: Reason | null = lst
-    ? { label: "Listings you viewed (DIRECTLY OBSERVED)", detail: `${lst.count} listing${lst.count === 1 ? "" : "s"} from ${lst.sellers} seller${lst.sellers === 1 ? "" : "s"} captured in your browser${lst.medianTotalPrice !== null ? `, median ${money(lst.medianTotalPrice, lst.currency)} incl. postage` : ""} — a sample, not the whole market`, impact: "neutral", source: "browser_observed" }
+    ? { label: "Listings you viewed (DIRECTLY OBSERVED)", detail: `${lst.count} listing${lst.count === 1 ? "" : "s"}${lst.sellers === null ? " (seller names not shown)" : ` from ${lst.sellers} visible seller${lst.sellers === 1 ? "" : "s"}`} captured in your browser${lst.medianTotalPrice !== null ? `, median ${money(lst.medianTotalPrice, lst.currency)} incl. postage` : ""} — a sample, not the whole market`, impact: "neutral", source: "browser_observed" }
     : null;
   if (listingReason) base = { ...base, reasons: [...base.reasons, listingReason] };
   if (!r || r.sellerCount === null) {

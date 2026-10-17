@@ -53,9 +53,9 @@ export function parseSoldCount(text: string | null): number | null {
 /** "1,234 results for …", "60+ results" → 1234 / 60 (a "+" figure is a minimum). */
 export function parseResultCount(text: string | null): number | null {
   if (!text) return null;
-  const m = text.replace(/\s+/g, " ").match(/(\d[\d,.]*)\s*\+?\s*results?/i);
+  const m = text.replace(/\s+/g, " ").match(/(\d[\d,.]*)\s*([kKmM])?\s*\+?\s*results?/i);
   if (!m) return null;
-  const v = Number(m[1].replace(/[,.](?=\d{3}\b)/g, ""));
+  const v = Number(m[1].replace(/[,.](?=\d{3}\b)/g, "")) * (m[2] ? /k/i.test(m[2]) ? 1000 : 1000000 : 1);
   return Number.isFinite(v) ? v : null;
 }
 

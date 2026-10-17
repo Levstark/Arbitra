@@ -116,6 +116,9 @@ describe("STATUS 4 Way Socket Extension Lead (4WS1M20)", () => {
     expect(brief.decision).toBe("WATCH");
     const lists = await getProductDecisions(userId, [productId], NOW, h.db);
     expect(lists.get(productId)!.decision).toBe("WATCH");
+    expect(lists.get(productId)!.sold30Scope).toBe("matched");
+    expect(lists.get(productId)!.sold30).toBe(pc!.case.d.evidence!.market!.sales30);
+    expect(lists.get(productId)!.sellers).toBe(pc!.case.d.evidence!.market!.competition.sellers);
     const v = await getProductMarketView(userId, productId, NOW, h.db, { decision: brief.decision });
     const plan = orchestrateResearch({ productId, market: v.intel, evidence: null, decision: brief.decision, gaps: brief.missing, facts: { title: true, brand: true, model: true, identifier: true }, supplierPrice: brief.profit.inputs.supplierPrice, productResearchAvailable: false, now: NOW });
     expect(plan.state).toBe("READY");

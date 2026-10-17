@@ -115,3 +115,28 @@ describe("old active listings are history, not current competition", () => {
     expect(m.research.status).toBe("STALE");
   });
 });
+
+describe("release candidate adversarial evidence", () => {
+  it.each(["WEAK", "NONE"] as const)("%s-only results are unmeasured, never zero demand", (matchClass) => {
+    const s = snap("unrelated", 0, "sold", 8);
+    const m = buildMarketIntelligence({ productId: "p", category: null, snapshots: [s], rows: sold(s, 8, { matchClass }), now: NOW });
+    expect(m.periods["30d"].velocity.level).toBeNull();
+    expect(m.periods["30d"].velocity.ratePer30).toBeNull();
+    expect(m.periods["30d"].price.median).toBeNull();
+  });
+  it("an empty captured search does not prove zero product demand or history", () => {
+    const s = snap("empty", 0, "sold", 0);
+    const m = buildMarketIntelligence({ productId: "p", category: null, snapshots: [s], rows: [], now: NOW });
+    expect(m.velocity.sellingNowLevel).toBeNull();
+    expect(m.periods["30d"].velocity.trend).toBeNull();
+    expect(m.historyDays).toBe(0);
+  });
+  it("future-dated captures cannot supply current listings or historic coverage", () => {
+    const s = snap("future", -2, "sold", 8);
+    const a = snap("future-active", -2, "search", 4);
+    const m = buildMarketIntelligence({ productId: "p", category: null, snapshots: [s, a], rows: [...sold(s, 8), ...active(a, ["a", "b", "c", "d"])], now: NOW });
+    expect(m.periods["30d"].competition.listings).toBeNull();
+    expect(m.counts.sales).toBe(0);
+    expect(m.historyDays).toBe(0);
+  });
+});

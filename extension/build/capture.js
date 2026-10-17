@@ -142,9 +142,10 @@
   }
   function parseAmount(s) {
     if (!s) return null;
-    const m = s.replace(/ /g, " ").match(/(\d{1,3}(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)/);
+    const m = s.replace(/ /g, " ").match(/(-?\d[\d.,]*(?: \d{3})*(?:[.,]\d+)?)/);
     if (!m) return null;
     let n = m[1].replace(/\s/g, "");
+    if (!/^(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)$/.test(n)) return null;
     if (/,\d{1,2}$/.test(n) && !/\.\d{1,2}$/.test(n)) n = n.replace(/\./g, "").replace(",", ".");
     else n = n.replace(/,/g, "");
     const v = Number(n);
@@ -663,9 +664,9 @@
   }
   function parseResultCount(text) {
     if (!text) return null;
-    const m = text.replace(/\s+/g, " ").match(/(\d[\d,.]*)\s*\+?\s*results?/i);
+    const m = text.replace(/\s+/g, " ").match(/(\d[\d,.]*)\s*([kKmM])?\s*\+?\s*results?/i);
     if (!m) return null;
-    const v = Number(m[1].replace(/[,.](?=\d{3}\b)/g, ""));
+    const v = Number(m[1].replace(/[,.](?=\d{3}\b)/g, "")) * (m[2] ? /k/i.test(m[2]) ? 1e3 : 1e6 : 1);
     return Number.isFinite(v) ? v : null;
   }
   var ITEM_SELECTORS = ["li.s-item", "li.s-card", "div.s-item", "div.s-card"];
