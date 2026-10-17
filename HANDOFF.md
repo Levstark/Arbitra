@@ -1,5 +1,78 @@
 # HANDOFF — Arbitra (product research app)
 
+## Market Intelligence Foundation, 17 October 2026 (tag `arbitra-market-intelligence-v1`)
+
+**Branch:** `milestone/market-intelligence-foundation`, cut from `arbitra-stable-v1` (`074f1b4`). `main` untouched. Checkpoints `ffa1a92` → `00c5f86` → `04fe24c` → `e6dc053` → this commit.
+
+### What it does
+Answers "does this supplier product sell on eBay UK, and how well?" for 7D / 30D / 3M / 6M / 1Y. The answer comes only from public eBay results pages that the user captures with the Browser Companion. Nothing is fetched or estimated in their place.
+- **Capture:** `ebay_search` adapter for `/sch/` pages: search, SOLD (`LH_Sold=1`) and COMPLETED (`LH_Complete=1`).
+  - Reads every visible row: price, postage, condition, seller, sold/ended date, "N sold" (kept as text, never treated as dated sales), Best Offer, Sponsored and position.
+  - Supports both the `.s-item` and `.s-card` layouts.
+  - The popup's "Compare with your product" links a page to a product.
+  - Companion `?product=…&market=1` gives eBay UK sold and active links built from the product's identity. The user opens them; Arbitra never fetches them.
+- **Storage (migration `0013`, additive, RLS):**
+  - `market_snapshots`: one row per captured page.
+  - `market_observations`: one row per result, each with its identity match.
+  - Captures are never overwritten. Identical same-day captures are recorded as duplicates.
+- **Engine (`src/lib/market/*`, pure):**
+  - Identity: EXACT / STRONG / POSSIBLE / WEAK / NOT A MATCH. Only EXACT and STRONG count as this product.
+  - Data cleaning: duplicates, non-GBP, malformed/future/stale dates, hidden Best Offer prices.
+  - Coverage-honest windows: a window is MEASURED, or "AT LEAST" when coverage is partial, or named as a gap (NEEDS MARKET DATA / NOT MEASURED YET / NO HISTORY YET). Never shown as zero.
+  - Velocity and trend.
+  - Price intelligence: median buyer-paid total, Tukey outlier removal, stability.
+  - Competition: sellers, concentration, saturation, undercutting.
+  - Seasonality: EVERGREEN / SEASONAL / EVENT-DRIVEN / TEMPORARY SPIKE / DECLINING, or "POSSIBLE …" on short history.
+  - Evidence confidence: one capture day is never STRONG; copies are not independent.
+  - **Arbitra Market Rank:** relative to at least 5 comparable products the user has observed ("Top 8% among …"). Never framed as an eBay-wide position.
+- **One decision:** market evidence feeds the same case every surface uses.
+  - Demand scope becomes "product" and the sold price is `observed_sold` (DIRECTLY OBSERVED).
+  - Strength is capped unless market confidence is STRONG.
+  - An unset postage cost still holds SELL at WATCH.
+- **Product page (ADHD-first):**
+  - Verdict, then a period selector (`?period=`, default 30D).
+  - 8 tiles: source cost, market rank, demand, trend, competition, typical sold price, est. profit, confidence.
+  - WHY (at most 4 lines), WHAT TO DO NEXT (at most 3 actions), and evidence progress (product facts / supplier / eBay market / price history / own sales).
+  - Everything else is under a closed **Advanced details**: per-period market table, the full brief and every earlier section. It opens on `#section` links and remembers the choice in localStorage `arbitra.advanced`.
+- **Policy UX:** the eBay retailer drop-shipping rule now appears once, as a small "Marketplace policy ⓘ" disclosure (product page and Settings). The inline warning paragraph is gone.
+- **Wording:** the literal "UNKNOWN" is gone from normal UI. Certainty labels are CONFIRMED / USER SET / ESTIMATED / NEEDS EVIDENCE; missing values read NOT SHOWN / NOT MEASURED YET.
+
+### Bugs found and fixed in this milestone
+- Payload builder dropped results sections.
+- Matcher capped identifier-matched titles at 50 (EXACT rows were lost).
+- POSSIBLE-only sales were read as VERY LOW demand.
+- Observed sold price was labelled "asking prices".
+- Matched sold results weren't counted as sold data in the verdict's advice.
+- "Competing sellers is unknown" appeared despite captured sellers.
+- WEAK_MATCH concern fired for market-matched products.
+- An Advanced details choice was lost when toggle events coalesced.
+- product-pipeline e2e read the page before Advanced details opened.
+
+### Verification (final code)
+- Typecheck and lint clean.
+- **vitest 832/832 (52 files)**, including new market-engine (22), market-capture (4), market-db (PGlite end to end, 10) and market-summary (7) suites.
+- Production build OK.
+- **Playwright (production builds, disposable accounts):**
+  - ui-flow 93/93 (demo server)
+  - mobile-flow 28/28
+  - a11y-audit: 46 page audits, 0 blocking
+  - real-evidence-flow 65/65
+  - product-pipeline 40/40 + 24 axe audits
+  - extension-load 3/3; companion build check up to date
+  - obsidian-flow (offline): 19 checks + 15 axe audits
+  - **new `market-intelligence-flow.mjs` 14/14**: fixture eBay pages at eBay URLs read by the real capture script; popup linking; two capture days; period switching never changes the decision; WATCH → SELL after setting postage, agreeing with the AI Analyst; Advanced details default/remember/hash; 390/393/430 with no overflow, ≥ 44px taps and axe clean.
+- **Supabase:** migration 0013 applied. `scripts/verify-database.mjs`: 44 tables, 14 migrations, RLS on every table, 0 issues. The new market ownership probe passed (each user sees only their own market rows; client writes refused; rolled back).
+- **Secret scan** (`scripts/secret-scan.mjs`, Mac): 0 findings across 1,813 files and 1,183 history blobs; `.env.local` ignored; no unsafe public variable names.
+
+### Known limitations
+- Coverage depends on what the user captures. eBay shows about 90 days of sold results, so 6M/1Y build up over time and show "AT LEAST" or NO HISTORY YET until then.
+- A single results page is never treated as the whole market.
+- Market Rank needs at least 5 observed comparable products before it ranks.
+- eBay's official API is still unavailable and is not circumvented. No background monitoring, no private Seller Hub pages.
+- The cross-route crawl (37 routes × 4 sizes) was not re-run in this milestone; every route the suites above visit was checked for overflow and errors.
+
+---
+
 ## FINAL — Complete Application Overhaul, 14 October 2026 (tag `arbitra-stable-v1`)
 
 **Branch:** `milestone/final-product-hardening` (cut from tag `obsidian-knowledge-vault-v1` = `4343391`). `main` untouched. Finished and tagged `arbitra-stable-v1` after every check below passed. This section supersedes everything below for decision, confidence, profit and product-page behaviour.
