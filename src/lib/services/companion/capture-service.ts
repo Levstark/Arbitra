@@ -16,6 +16,7 @@ import { analyseReviews } from "@/lib/intelligence/reviews";
 import type { OpportunityIntelligence } from "@/lib/intelligence/opportunity";
 import { isUuid } from "@/lib/validation/ids";
 import { analyseCaptureProduct, appendImportRecords, beginImport, finishImport, queryMatchesTitle } from "../ingestion/import-service";
+import { marketQuery } from "@/lib/market/search-links";
 import { getProductIntelligence } from "../intelligence/intelligence-service";
 import { loadUserSettings, recordImportObservation } from "../intelligence/observation-service";
 import { addToWatchlist } from "../watchlist-service";
@@ -53,6 +54,8 @@ interface ProductRef {
   title: string;
   asin: string | null;
   gtin: string | null;
+  brand: string | null;
+  model: string | null;
   sourceProductId: string;
   sourceUrl: string;
   sourceMarketplace: string;
@@ -63,7 +66,7 @@ const MAX_AGE_DAYS = 30;
 
 async function loadProducts(db: Db, userId: string): Promise<ProductRef[]> {
   return db
-    .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
+    .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, brand: schema.products.brand, model: schema.products.model, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
     .from(schema.products)
     .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))
     .orderBy(desc(schema.products.updatedAt))
@@ -93,11 +96,17 @@ function matchProduct(products: ProductRef[], f: FilteredCapture): ProductRef | 
     if (hits.length === 1) return hits[0];
   }
   if (f.capture.pageType === "search_results" && f.capture.results?.query) {
+    // the search Arbitra generated for one of your products (GET EBAY MARKET DATA) links back to it
+    const q = normQuery(f.capture.results.query);
+    const generated = products.filter((x) => normQuery(marketQuery({ title: x.title, brand: x.brand, model: x.model })) === q);
+    if (generated.length === 1) return generated[0];
     const hits = products.filter((x) => queryMatchesTitle(f.capture.results!.query!, x.title));
     if (hits.length === 1) return hits[0];
   }
   return null;
 }
+
+const normQuery = (q: string) => q.toLowerCase().replace(/[^a-z0-9/]+/g, " ").trim();
 
 function captureProvenance(f: FilteredCapture, now: Date, kind: "supplier_observation" | "browser_observed" | "google_trends") {
   return {
@@ -296,7 +305,7 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
       .values({ userId, sourceMarketplace: sp.sourceMarketplace, sourceUrl: sp.url || f.url, sourceProductId: sp.sourceProductId, asin: sp.asin, title: sp.title, brand: sp.brand, gtin: sp.gtin, category: sp.category, imageUrl: sp.imageUrl, specs: sp.specs, features: sp.features, dataSource: "supplier_observation", isDemo: false })
       .onConflictDoNothing({ target: [schema.products.userId, schema.products.sourceMarketplace, schema.products.sourceProductId] });
     const [row] = await d
-      .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
+      .select({ id: schema.products.id, title: schema.products.title, asin: schema.products.asin, gtin: schema.products.gtin, brand: schema.products.brand, model: schema.products.model, sourceProductId: schema.products.sourceProductId, sourceUrl: schema.products.sourceUrl, sourceMarketplace: schema.products.sourceMarketplace, isDemo: schema.products.isDemo })
       .from(schema.products)
       .where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), eq(schema.products.sourceMarketplace, sp.sourceMarketplace), eq(schema.products.sourceProductId, sp.sourceProductId)))
       .limit(1);

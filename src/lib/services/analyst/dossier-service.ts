@@ -103,26 +103,30 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
     const supplierPrice = ep ? ep.supplierPrice : analysisSupplier.value;
     const supplierFromCapture = Boolean(ep && evidence?.supplier && ep.supplierPrice !== analysisSupplier.value);
     const supplierPriceSource: DataSource | null = supplierPrice === null ? null : supplierFromCapture ? "supplier_observation" : (analysisSupplier.source as DataSource);
+    // selling price for profit, strongest first: matched eBay SOLD results → Product Research SOLD
+    // price → your own target → unavailable. Asking prices (API listings or listings you viewed)
+    // never price a sale — they describe current competition, not what buyers paid.
     const target = result.profit.targetSalePrice;
     let salePrice: number | null = null;
     let salePriceBasis: ProductDossier["profit"]["salePriceBasis"] = "none";
-    if (target.value !== null) {
+    if (evidence?.market?.priceBasis === "sold" && evidence.market.demandScope === "product" && evidence.market.typicalPrice != null) {
+      salePrice = evidence.market.typicalPrice;
+      salePriceBasis = "observed_sold";
+    } else if (evidence?.research?.avgSoldPrice != null) {
+      salePrice = ep?.salePriceSource === "research" ? ep.salePrice : evidence.research.avgSoldPrice;
+      salePriceBasis = "research_sold";
+    } else if (target.value !== null && target.source === "user") {
       salePrice = target.value;
-      salePriceBasis = target.source === "user" ? "target" : "market_asking";
-    } else if (ep) {
-      salePrice = ep.salePrice;
-      salePriceBasis = ep.salePriceSource === "market" ? "observed_sold" : ep.salePriceSource === "listings" ? "listing_asking" : evidence?.research?.avgSoldPrice != null ? "research_sold" : "listing_asking";
+      salePriceBasis = "target";
     }
-    if (salePrice === null && evidence?.market?.priceBasis === "sold" && evidence.market.typicalPrice != null) { salePrice = evidence.market.typicalPrice; salePriceBasis = "observed_sold"; }
-    if (salePrice === null && evidence?.research?.avgSoldPrice != null) { salePrice = evidence.research.avgSoldPrice; salePriceBasis = "research_sold"; }
-    if (salePrice === null && evidence?.listings?.medianTotalPrice != null) { salePrice = evidence.listings.medianTotalPrice; salePriceBasis = "listing_asking"; }
     const supplierShipping = supplierFromCapture ? (evidence?.supplier?.postage ?? null) : result.profit.supplierShipping.value;
     const pi = computeProfitIntelligence({
       supplierCost: supplierPrice,
       supplierShipping,
       salePrice,
       postageCharged: 0,
-      ownPostageCost: settings.fees.postageCostPerOrder ?? 0,
+      // unset postage stays unset: profit is reported as excluding it, never as "free"
+      ownPostageCost: settings.fees.postageCostPerOrder ?? null,
       otherCosts: settings.fees.otherCostsPerOrder,
       fees: settings.fees,
       minProfit: settings.minProfit,

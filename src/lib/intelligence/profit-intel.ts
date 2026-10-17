@@ -138,6 +138,8 @@ export interface ProfitIntelligence {
   complete: boolean;
   /** Human-readable names of missing required inputs. */
   missing: string[];
+  /** Optional costs that were NOT given and are therefore left out of the profit (never assumed free). */
+  excludes: string[];
   saleRevenue: number | null;
   costOfGoods: number | null;
   /** Sale revenue − cost of goods, before fees, VAT, postage and packaging. */
@@ -320,6 +322,9 @@ export function computeProfitIntelligence(input: ProfitIntelInput): ProfitIntell
   const missing: string[] = [];
   if (r.supplierCost === null) missing.push("Supplier price");
   if (r.salePrice === null) missing.push("Sale price");
+  const excludes: string[] = [];
+  if (input.ownPostageCost === null || input.ownPostageCost === undefined) excludes.push("Your postage cost");
+  if (input.supplierShipping === null) excludes.push("Supplier delivery");
   const complete = missing.length === 0;
 
   const costBase = (f: FeeSettings): Omit<ProfitInput, "salePrice"> | null =>
@@ -425,6 +430,7 @@ export function computeProfitIntelligence(input: ProfitIntelInput): ProfitIntell
     inputs: r,
     complete,
     missing,
+    excludes,
     saleRevenue,
     costOfGoods,
     grossProfit,

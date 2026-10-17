@@ -96,17 +96,20 @@ describe("ADHD-first product summary", () => {
     const m = observed();
     const s = productSummary(input(m, "30d"));
     const r = s.tiles.find((t) => t.key === "rank")!;
-    expect(r.value).toBe("NOT ENOUGH COMPARABLES YET");
+    expect(r.value).toBe("BUILDING MARKET BENCHMARK");
     expect(JSON.stringify(s)).not.toMatch(/#1|on eBay overall|best seller on eBay/i);
   });
 
-  it("caps WHY at four lines and NEXT at three, concerns first, with no duplicates", () => {
+  it("caps WHY at three short lines — a concern leads only when it drives an AVOID — and NEXT at three", () => {
     const m = observed();
-    const s = productSummary(input(m, "30d", { brief: brief({ thinks: ["Concern: VeRO brand — check the brand's rules", "Estimated profit £6.20 per sale", "x1", "x2", "x3", "x4"], next: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }] }) }));
-    expect(s.why.length).toBeLessThanOrEqual(4);
-    expect(s.why[0]).toMatch(/^Concern: VeRO/);
+    const thinks = ["Concern: VeRO brand — check the brand's rules", "Estimated profit £6.20 per sale", "x1", "x2", "x3", "x4"];
+    const s = productSummary(input(m, "30d", { brief: brief({ thinks, next: [{ label: "A" }, { label: "B" }, { label: "C" }, { label: "D" }] }) }));
+    expect(s.why.length).toBeLessThanOrEqual(3);
+    expect(s.why.join(" ")).not.toMatch(/VeRO/); // a WATCH isn't explained by category speculation
     expect(new Set(s.why).size).toBe(s.why.length);
     expect(s.next.map((n) => n.label)).toEqual(["A", "B", "C"]);
+    const avoid = productSummary(input(m, "30d", { brief: brief({ decision: "AVOID", thinks }) }));
+    expect(avoid.why[0]).toBe("VeRO brand");
   });
 
   it("evidence progress reflects what is actually held", () => {

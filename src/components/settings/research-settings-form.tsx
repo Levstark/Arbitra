@@ -116,6 +116,12 @@ export function ResearchSettingsForm({ initial }: { initial: ResearchSettings })
         </div>
       </Panel>
 
+      <Panel label="Data sources" id="data-sources-access" className="scroll-mt-24">
+        <div className="grid gap-3 md:grid-cols-2">
+          <B s={s} setS={setS} path="productResearchAvailable" label="I have eBay Product Research" hint="Seller Hub → Research. When off, Arbitra never offers importing it as a next step; your own eBay captures are enough. Imports stay available under Advanced data." />
+        </div>
+      </Panel>
+
       <Panel label="Fees, VAT & costs" id="fees" className="scroll-mt-24">
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">Your own fee assumptions — profit is always labelled as an estimate. Defaults reflect eBay UK business-seller fees (final value fee varies by category; per-order fee
             £0.30 up to £10, £0.40 above; 0.35% regulatory operating fee; fees exclude VAT). Check eBay&apos;s fee page for your category.</p>

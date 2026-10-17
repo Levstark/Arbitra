@@ -118,7 +118,8 @@ export function cleanObservations(snapshotsIn: MarketSnapshot[], rowsIn: MarketR
       endedAt: r.endedAt,
       price: r.price,
       postage: r.postage,
-      total: r.price !== null ? Math.round((r.price + (r.postage ?? 0)) * 100) / 100 : null,
+      // a buyer-paid total only when the postage was shown (unknown postage is NOT free)
+      total: r.price !== null && r.postage !== null ? Math.round((r.price + r.postage) * 100) / 100 : null,
       bestOffer: r.bestOffer,
       seller: r.seller,
       matchClass: r.matchClass,
@@ -139,7 +140,7 @@ export function cleanObservations(snapshotsIn: MarketSnapshot[], rowsIn: MarketR
     }
     seenInSnapshot.add(snapKey);
     if (active.has(key)) continue; // older sighting of the same listing
-    active.set(key, { key, itemId: r.itemId, title: r.title, price: r.price, postage: r.postage, total: r.price !== null ? Math.round((r.price + (r.postage ?? 0)) * 100) / 100 : null, seller: r.seller, promoted: r.promoted, matchClass: r.matchClass, lastSeenAt: r.observedAt, quantitySold: r.quantitySold });
+    active.set(key, { key, itemId: r.itemId, title: r.title, price: r.price, postage: r.postage, total: r.price !== null && r.postage !== null ? Math.round((r.price + r.postage) * 100) / 100 : null, seller: r.seller, promoted: r.promoted, matchClass: r.matchClass, lastSeenAt: r.observedAt, quantitySold: r.quantitySold });
   }
 
   const notSame = rows.filter((r) => !isSameProduct(r.matchClass)).length;

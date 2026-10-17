@@ -72,6 +72,11 @@ export interface ResearchSettings {
   /** Reference volumes that count as "strong" demand (used to scale the demand score). */
   strongSales30: number;
   strongSales7: number;
+  /**
+   * Whether you have eBay Product Research (Seller Hub). When false, importing it is never offered as
+   * a normal next step — it stays under Advanced data. Matched public eBay captures don't need it.
+   */
+  productResearchAvailable: boolean;
   fees: FeeSettings;
 }
 
@@ -118,6 +123,7 @@ export const DEFAULT_SETTINGS: ResearchSettings = {
   oversaturatedMinCompetitors: 5,
   strongSales30: 30,
   strongSales7: 8,
+  productResearchAvailable: false,
   fees: DEFAULT_FEES,
 };
 

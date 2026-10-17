@@ -57,6 +57,8 @@ export interface ProductBrief {
   strength: EvidenceStrength;
   strengthLabel: string;
   strengthReasons: string[];
+  /** The opportunity score (0–100) behind the decision; null when there's nothing to score. */
+  opportunityScore: number | null;
   headline: string;
   knows: BriefFact[];
   thinks: string[];
@@ -230,6 +232,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
     strength: s.strength,
     strengthLabel: STRENGTH_LABELS[s.strength],
     strengthReasons: s.reasons,
+    opportunityScore: d.opportunity.score,
     headline,
     knows,
     thinks: thinks.slice(0, 5),

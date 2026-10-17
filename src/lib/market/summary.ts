@@ -3,7 +3,7 @@ import { CERTAINTY_LABELS } from "@/lib/analyst/brief";
 import type { ImportedEvidence } from "@/lib/intelligence/evidence";
 import type { MarketIntelligence } from "./intelligence";
 import type { MarketRank } from "./ranking";
-import { COMPETITION_LABELS, EVIDENCE_LABELS, GAP_LABELS, PERIOD_LABELS, PERIOD_LONG, SCOPE_LABELS, TREND_ARROWS, type Period } from "./types";
+import { COMPETITION_LABELS, DEMAND_LABELS, EVIDENCE_LABELS, GAP_LABELS, PERIOD_LABELS, PERIOD_LONG, SCOPE_LABELS, TREND_ARROWS, type Period } from "./types";
 import { demandText, trendText } from "./velocity";
 
 /**
@@ -169,21 +169,28 @@ export function productSummary(i: SummaryInput): ProductSummary {
     state: brief.strength === "RESEARCH_REQUIRED" ? "gap" : "measured",
   });
 
-  // ---------------- WHY (≤ 4 short lines, most decisive first) ----------------
+  // ---------------- WHY (≤ 3 short lines, decision-relevant only) ----------------
+  // No category/safety speculation here: product checks live in Advanced details. Only a serious
+  // concern that actually drives an AVOID is shown up front.
   const why: string[] = [];
   const push = (t: string | null | undefined) => {
-    if (t && why.length < 4 && !why.some((w) => w.slice(0, 40) === t.slice(0, 40))) why.push(t);
+    if (t && why.length < 3 && !why.some((w) => w.slice(0, 40) === t.slice(0, 40))) why.push(t);
   };
-  for (const t of brief.thinks.filter((t) => /^Concern:|below your minimums/i.test(t))) push(t);
-  if (v.scope === "product" && v.ratePer30 !== null) push(`${v.atLeast ? "At least" : "About"} ${v.atLeast ? v.soldCount : v.ratePer30} ${v.atLeast ? `sales in the ${long}` : "sales per 30 days"} matched to this exact product.`);
-  else if (v.scope === "search") push(`Demand is for a whole search (eBay Product Research) — it may include similar items, not just this product.`);
-  else push(`${v.summary}.`);
-  if (c.reasons[0]) push(c.reasons[0]);
-  for (const t of brief.thinks.filter((t) => /^Estimated profit/i.test(t))) push(t);
-  if (m.contradiction) push(`Evidence disagrees: ${m.contradiction}.`);
-  if (m.seasonality.seasonClass !== "EVERGREEN" && m.hasMarketData) push(`${m.seasonality.label}: ${m.seasonality.detail}`);
-  // the market line above already states demand for the chosen period — skip a second demand figure
-  for (const t of brief.thinks) if (!/^Demand\b/i.test(t)) push(t);
+  if (!m.hasMarketData && v.scope !== "search") {
+    push("We don't yet have enough closely matched eBay sales evidence.");
+  } else {
+    if (brief.decision === "AVOID") for (const t of brief.thinks.filter((t) => /^Concern:/.test(t)).slice(0, 1)) push(t.replace(/^Concern:\s*/, "").replace(/ — .*$/, ""));
+    const lvl = v.level ? DEMAND_LABELS[v.level].toLowerCase() : null;
+    if (v.scope === "product" && v.ratePer30 !== null) push(v.atLeast ? `At least ${v.soldCount} matched sales in the ${long} (captures don't cover every day)` : `${lvl ? `${lvl.charAt(0).toUpperCase()}${lvl.slice(1)} recent demand` : "Recent demand"} — about ${v.ratePer30} matched sales per 30 days`);
+    else if (v.scope === "search") push("Demand is for a whole search (Product Research) — it may include similar items");
+    else push(v.summary);
+    if (c.level) push(`${COMPETITION_LABELS[c.level].charAt(0)}${COMPETITION_LABELS[c.level].slice(1).toLowerCase()} competition — ${c.sellers !== null ? `${c.unknownSellerListings ? "at least " : ""}${c.sellers} seller${c.sellers === 1 ? "" : "s"}, ` : ""}${c.listings} current listing${c.listings === 1 ? "" : "s"}`);
+    else if (c.gap === "STALE_MARKET_DATA") push("Competition needs a fresh active-listings capture");
+    if (m.contradiction) push(`Evidence disagrees: ${m.contradiction}`);
+    const p = brief.profit;
+    if (p.net !== null) push(`Estimated profit ${money(p.net, cur)} per sale${p.marginPct !== null ? ` (${Math.round(p.marginPct)}% margin)` : ""}${p.excludesPostage ? " before your postage" : ""}`);
+    else push("Profit needs a sold price for this product");
+  }
 
   // ---------------- WHAT TO DO NEXT (≤ 3) ----------------
   const next: BriefAction[] = [];

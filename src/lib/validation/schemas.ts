@@ -176,6 +176,7 @@ export const settingsSchema = z.object({
   oversaturatedMinCompetitors: z.coerce.number().int().min(1).max(1000),
   strongSales30: z.coerce.number().int().min(1).max(10_000),
   strongSales7: z.coerce.number().int().min(1).max(10_000),
+  productResearchAvailable: z.boolean().default(false),
   fees: z.object({
     sellerType: z.enum(["business", "private"]),
     finalValueFeePct: z.coerce.number().min(0).max(50),

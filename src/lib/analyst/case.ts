@@ -4,7 +4,7 @@ import { evidenceStrength, STRENGTH_CONFIDENCE_CAP, STRENGTH_LABELS, type Streng
 import { crossAnalyseProduct } from "./cross";
 import type { AnalystData } from "./data";
 import { dossierEvidence, salesEvidenceText, type DossierEvidenceIds, type ProductDossier } from "./dossier";
-import { EvidencePool, money, pct } from "./provenance";
+import { EvidencePool, day, money, pct } from "./provenance";
 import type {
   AnalystAnswer,
   AnalystConfidence,
@@ -160,6 +160,13 @@ export function keyFacts(c: ProductCase): Statement[] {
   const { d, ids } = c;
   const out: Statement[] = [];
   out.push(st(d.historicalSalesUnavailable ? "Demand: HISTORICAL SALES DATA UNAVAILABLE — demand isn't scored from sales." : `Demand ${d.scores.demand.score ?? "unscored"}${d.scores.demand.score !== null ? "/100" : ""}, based on ${salesEvidenceText(d.salesEvidence)}.`, [ids.salesAvailability, ids.demand], d.historicalSalesUnavailable ? "warning" : "neutral"));
+  const mk = d.evidence?.market;
+  if (mk && mk.demandScope === "product") {
+    const rs = mk.research;
+    const comp = mk.competition.level ? `${mk.competition.level.replace("_", " ").toLowerCase()}${rs && rs.coverage.knownSellers !== null ? ` across ${rs.coverage.unknownSellerListings ? "at least " : ""}${rs.coverage.knownSellers} visible sellers` : rs ? ` across ${rs.active.count} current listings` : ""}` : "not measured yet (capture the active listings)";
+    const fresh = rs ? `${rs.freshness.label.toLowerCase()}${rs.freshness.at ? `, captured ${day(rs.freshness.at)}` : ""}` : null;
+    out.push(st(`Arbitra observed ${mk.sales30} strongly matched eBay sold result${mk.sales30 === 1 ? "" : "s"} in the last 30 days${mk.sellingNowPer30 !== null ? ` (${mk.sellingNowAtLeast ? "at least " : "about "}${mk.sellingNowPer30} per 30 days)` : ""}. Competition is ${comp}.${fresh ? ` Market data is ${fresh}.` : ""} Evidence strength is ${c.strength.strength.replace("_", " ").toLowerCase()} — observed public market data, not complete platform-wide sales.`, [ids.marketSold, ids.marketActive, ids.marketFreshness, ids.marketCoverage].filter((x): x is string => Boolean(x))));
+  }
   const r = d.evidence?.research;
   if (r) out.push(st(`eBay Product Research for “${r.query}”: ${r.sellThroughPct !== null ? `${pct(r.sellThroughPct, 0)} sell-through` : "sell-through not given"}${r.avgSoldPrice !== null ? `, average sold ${money(r.avgSoldPrice, r.currency)}` : ""}${r.sellerCount !== null ? `, ${r.sellerCount} sellers` : ""}.`, [ids.researchSellThrough, ids.researchAvgSold, ids.researchSellers]));
   if (d.evidence?.ownSales) out.push(st(`Your own store sold ${d.evidence.ownSales.unitsTotal} of it${d.evidence.ownSales.units30 !== null ? ` (${d.evidence.ownSales.units30} in the last 30 days of your data)` : ""}.`, [ids.ownUnits, ids.ownUnits30], "positive"));

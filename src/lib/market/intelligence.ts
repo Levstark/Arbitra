@@ -76,8 +76,10 @@ export interface MarketEvidence {
   sales30: number;
   sales90: number;
   trend30: TrendLevel | null;
-  /** Typical buyer-paid price (median sold total of the last 30 days, else 3 months). */
+  /** Typical price buyers paid (median sold total of the last 30 days, else 3 months). */
   typicalPrice: number | null;
+  /** False when most sold rows didn't show postage: the typical price is the item price only. */
+  typicalPriceIncludesPostage: boolean;
   priceBasis: "sold" | "asking" | "none";
   priceStability: PriceIntel["stability"];
   competition: { level: CompetitionIntel["level"]; sellers: number | null; listings: number | null; topSellerShare: number | null; scope: EvidenceScope | null };
@@ -163,7 +165,9 @@ export function marketEvidence(m: MarketIntelligence): MarketEvidence {
     sales30: p30.velocity.scope === "product" ? p30.velocity.soldCount : 0,
     sales90: p90.velocity.scope === "product" ? p90.velocity.soldCount : 0,
     trend30: p30.velocity.trend,
-    typicalPrice: price.medianTotal,
+    // buyer total when postage was shown on most rows, else the item price (never price + "free" postage)
+    typicalPrice: price.medianTotal ?? price.median,
+    typicalPriceIncludesPostage: price.medianTotal !== null,
     priceBasis: price.basis,
     priceStability: price.stability,
     competition: { level: c.level, sellers: c.sellers, listings: c.listings, topSellerShare: c.topSellerShare, scope: c.scope },

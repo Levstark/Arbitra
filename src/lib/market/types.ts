@@ -145,15 +145,22 @@ export type EvidenceLevel = "STRONG" | "MODERATE" | "WEAK" | "RESEARCH_REQUIRED"
 export const EVIDENCE_LABELS: Record<EvidenceLevel, string> = { STRONG: "STRONG", MODERATE: "MODERATE", WEAK: "WEAK", RESEARCH_REQUIRED: "RESEARCH REQUIRED" };
 
 /** Why a value isn't shown — always one of these, never "unknown". */
-export type GapReason = "NEEDS_MARKET_DATA" | "NOT_MEASURED_YET" | "NO_HISTORY_YET" | "WAITING_FOR_MARKET_DATA" | "RESEARCH_REQUIRED" | "NOT_ENOUGH_COMPARABLES";
+export type GapReason = "NEEDS_MARKET_DATA" | "NOT_MEASURED_YET" | "NO_HISTORY_YET" | "WAITING_FOR_MARKET_DATA" | "RESEARCH_REQUIRED" | "NOT_ENOUGH_COMPARABLES" | "STALE_MARKET_DATA";
 export const GAP_LABELS: Record<GapReason, string> = {
   NEEDS_MARKET_DATA: "NEEDS MARKET DATA",
   NOT_MEASURED_YET: "NOT MEASURED YET",
   NO_HISTORY_YET: "NO HISTORY YET",
   WAITING_FOR_MARKET_DATA: "WAITING FOR MARKET DATA",
   RESEARCH_REQUIRED: "RESEARCH REQUIRED",
-  NOT_ENOUGH_COMPARABLES: "NOT ENOUGH COMPARABLES YET",
+  NOT_ENOUGH_COMPARABLES: "BUILDING MARKET BENCHMARK",
+  STALE_MARKET_DATA: "STALE — REFRESH MARKET DATA",
 };
+
+/**
+ * Active listings count as CURRENT competition only when seen this recently. Older sightings are
+ * history (they may have ended or changed price) and never stand in for today's market.
+ */
+export const CURRENT_ACTIVE_MAX_DAYS = 7;
 
 /** Where a figure came from, in plain words. */
 export type EvidenceScope = "product" | "own" | "search" | "asking";

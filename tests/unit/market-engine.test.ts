@@ -224,7 +224,7 @@ describe("CompetitionIntelligence", () => {
     expect(k.sellers).toBe(14);
     expect(k.topSellerShare).toBeCloseTo(5 / 18, 2);
     expect(k.level).toBe("MODERATE");
-    expect(k.reasons.join(" ")).toMatch(/14 visible sellers/);
+    expect(k.reasons.join(" ")).toMatch(/14 sellers across 18 current matching listings/);
     expect(k.reasons.join(" ")).toMatch(/Top seller has 28%/);
     const dominated = cleanObservations([s], activeRows(s, ["big", "big", "big", "big", "x", "y"]), { now: NOW });
     expect(competitionIntelligence(dominated.active, [], NOW, 30).largeSellerDominance).toBe(true);

@@ -1,5 +1,5 @@
 import { DAY_MS } from "@/lib/intelligence/core";
-import { isSameProduct, type ActiveListing, type SoldEvent } from "./types";
+import { isSameProduct, type ActiveListing, type SoldEvent, CURRENT_ACTIVE_MAX_DAYS } from "./types";
 
 /**
  * PriceIntelligence — what this product actually sells for.
@@ -22,8 +22,10 @@ export interface PriceIntel {
   high: number | null;
   q1: number | null;
   q3: number | null;
-  /** Buyer-paid totals (price + postage). */
+  /** Buyer-paid totals (price + postage) — only from rows that SHOWED their postage; null when too few did. */
   medianTotal: number | null;
+  /** Rows (after outliers) whose postage was shown — unknown postage is never treated as free. */
+  postageShown: number;
   medianPostage: number | null;
   freePostagePct: number | null;
   /** Coefficient of variation of the used prices (0.1 = ±10%). */
@@ -84,16 +86,20 @@ export function priceIntelligence(eventsAll: SoldEvent[], activeAll: ActiveListi
   const events = eventsAll.filter((e) => isSameProduct(e.matchClass) && Date.parse(e.endedAt) >= from && Date.parse(e.endedAt) <= to);
   const bestOfferExcluded = events.filter((e) => e.price === null && e.bestOffer === "accepted").length;
   const sold = events.filter((e) => e.price !== null);
-  const active = activeAll.filter((a) => isSameProduct(a.matchClass) && a.price !== null);
+  // asking prices describe the CURRENT market: only listings seen recently
+  const active = activeAll.filter((a) => isSameProduct(a.matchClass) && a.price !== null && to - Date.parse(a.lastSeenAt) <= CURRENT_ACTIVE_MAX_DAYS * DAY_MS);
   const basis: PriceIntel["basis"] = sold.length ? "sold" : active.length ? "asking" : "none";
   const prices = basis === "sold" ? sold.map((e) => e.price as number) : basis === "asking" ? active.map((a) => a.price as number) : [];
   const s = summarise(prices);
-  const empty: PriceIntel = { basis: "none", n: 0, outliers: 0, median: null, mean: null, low: null, high: null, q1: null, q3: null, medianTotal: null, medianPostage: null, freePostagePct: null, volatility: null, stability: null, trendPct: null, trend: null, band: null, bestOfferExcluded };
+  const empty: PriceIntel = { basis: "none", n: 0, outliers: 0, median: null, mean: null, low: null, high: null, q1: null, q3: null, medianTotal: null, postageShown: 0, medianPostage: null, freePostagePct: null, volatility: null, stability: null, trendPct: null, trend: null, band: null, bestOfferExcluded };
   if (!s) return { ...empty, basis: basis === "none" ? "none" : basis };
   const keptSet = new Set(s.kept);
   const source = basis === "sold" ? sold.filter((e) => keptSet.has(e.price as number)) : active.filter((a) => keptSet.has(a.price as number));
   const postages = source.map((x) => x.postage).filter((p): p is number => p !== null);
-  const totals = source.map((x) => (x.price as number) + (x.postage ?? 0)).sort((a, b) => a - b);
+  const withPostage = source.filter((x) => x.postage !== null);
+  const totals = withPostage.map((x) => (x.price as number) + (x.postage as number)).sort((a, b) => a - b);
+  // a buyer-paid median needs postage shown on at least half the rows it summarises
+  const totalsUsable = withPostage.length > 0 && withPostage.length * 2 >= source.length;
   let trendPct: number | null = null;
   if (basis === "sold") {
     const recent = sold.filter((e) => Date.parse(e.endedAt) >= to - 30 * DAY_MS).map((e) => e.price as number).sort((a, b) => a - b);
@@ -115,7 +121,8 @@ export function priceIntelligence(eventsAll: SoldEvent[], activeAll: ActiveListi
     high: s.high,
     q1: s.q1,
     q3: s.q3,
-    medianTotal: quantile(totals, 0.5),
+    medianTotal: totalsUsable ? quantile(totals, 0.5) : null,
+    postageShown: withPostage.length,
     medianPostage: postages.length ? quantile([...postages].sort((a, b) => a - b), 0.5) : null,
     freePostagePct: postages.length ? Math.round((postages.filter((p) => p === 0).length / postages.length) * 100) : null,
     volatility: s.cv,

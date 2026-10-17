@@ -89,7 +89,7 @@ export interface OpportunityIntelligence {
   /** Whether imported evidence was combined into the scores, and why not when it wasn't. */
   importedEvidence: { present: boolean; applied: boolean; note: string | null };
   /** Profit computed from imported supplier / Product Research values (when the analysis had none or a newer capture exists). */
-  evidenceProfit: { profit: number; marginPct: number; roiPct: number; salePrice: number; supplierPrice: number; salePriceSource?: "analysis" | "market" | "research" | "listings" } | null;
+  evidenceProfit: { profit: number; marginPct: number; roiPct: number; salePrice: number; supplierPrice: number; salePriceSource?: "analysis" | "market" | "research" | "listings"; excludesPostage?: boolean } | null;
 }
 
 /** Caps applied to the blended score (documented in the reasons when they bite). */
@@ -535,24 +535,27 @@ function profitFromEvidence(result: AnalysisResult, ev: ImportedEvidence, settin
   const needSupplier = result.profit.supplierPrice.value === null || supplierNewer;
   const supplierPrice = needSupplier && sup?.price !== null && sup?.price !== undefined ? sup.price : result.profit.supplierPrice.value;
   const supplierShipping = needSupplier && sup ? sup.postage : result.product.shipping.value;
-  const lst = ev.listings ?? null;
   const mkt = ev.market ?? null;
-  const marketSold = mkt && mkt.priceBasis === "sold" && mkt.typicalPrice !== null ? mkt.typicalPrice : null;
-  const salePriceSource: "analysis" | "market" | "research" | "listings" | null = result.profit.targetSalePrice.value !== null ? "analysis" : marketSold !== null ? "market" : res && res.avgSoldPrice !== null ? "research" : lst && lst.medianTotalPrice !== null ? "listings" : null;
-  const salePrice =
-    salePriceSource === "analysis" ? result.profit.targetSalePrice.value : salePriceSource === "market" ? marketSold : salePriceSource === "research" && res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : salePriceSource === "listings" && lst ? lst.medianTotalPrice : null;
+  // only product-level matched SOLD evidence prices a sale; an asking price never stands in for one
+  const marketSold = mkt && mkt.priceBasis === "sold" && mkt.demandScope === "product" && mkt.typicalPrice !== null ? mkt.typicalPrice : null;
+  const userTarget = result.profit.targetSalePrice.source === "user" ? result.profit.targetSalePrice.value : null;
+  // priority: matched sold evidence → Product Research sold price → your own target → unavailable
+  const salePriceSource: "analysis" | "market" | "research" | null = marketSold !== null ? "market" : res && res.avgSoldPrice !== null ? "research" : userTarget !== null ? "analysis" : null;
+  // Product Research average shipping is added only when it was supplied (unknown is not free, it's left out)
+  const salePrice = salePriceSource === "market" ? marketSold : salePriceSource === "research" && res && res.avgSoldPrice !== null ? Math.round((res.avgSoldPrice + (res.avgShipping ?? 0)) * 100) / 100 : salePriceSource === "analysis" ? userTarget : null;
   if (supplierPrice === null || salePrice === null || supplierShipping === null) return null;
-  if (!needSupplier && result.profit.targetSalePrice.value !== null) return null; // the analysis already has both and nothing newer was captured
+  if (!needSupplier && salePriceSource === "analysis") return null; // the analysis already has both and nothing newer was captured
+  const excludesPostage = settings.fees.postageCostPerOrder === null || settings.fees.postageCostPerOrder === undefined;
   const p = calculateProfit({ supplierPrice, supplierShipping, salePrice, postageCharged: 0, shippingCost: settings.fees.postageCostPerOrder ?? 0, otherCosts: settings.fees.otherCostsPerOrder, fees: settings.fees });
   const cur = result.product.currency ?? settings.currency;
   const reasons: Reason[] = [];
   if (needSupplier && sup) reasons.push({ label: "Supplier cost (captured)", detail: `${money(supplierPrice, cur)}${sup.postage ? ` + ${money(sup.postage, cur)} postage` : ""} from ${sup.supplier}, ${sup.observedAt.slice(0, 10)}`, impact: "neutral", source: "supplier_observation" });
   else reasons.push({ label: "Supplier cost", detail: money(supplierPrice, cur), impact: "neutral", source: result.profit.supplierPrice.source });
-  if (salePriceSource === "market") reasons.push({ label: "Selling price (matched eBay sold results)", detail: `${money(salePrice, cur)} — median price buyers paid (incl. postage) for sales matched to this product`, impact: "neutral", source: "browser_observed" });
+  if (salePriceSource === "market") reasons.push({ label: "Selling price (matched eBay sold results)", detail: `${money(salePrice, cur)} — median price buyers paid${mkt?.typicalPriceIncludesPostage === false ? " (item price; postage wasn't shown on most sales)" : " (incl. postage)"} for sales matched to this product`, impact: "neutral", source: "browser_observed" });
   else if (salePriceSource === "research" && res) reasons.push({ label: "Selling price (eBay Product Research)", detail: `${money(salePrice, cur)} — average sold price${res.avgShipping ? " incl. average shipping" : ""} for “${res.query}”`, impact: "neutral", source: "ebay_product_research" });
-  else if (salePriceSource === "listings" && lst) reasons.push({ label: "Selling price (listings you viewed)", detail: `${money(salePrice, cur)} — median asking price incl. postage of ${lst.count} listing${lst.count === 1 ? "" : "s"} you captured (asking prices, not sold prices)`, impact: "neutral", source: "browser_observed" });
   else reasons.push({ label: "Marketplace price", detail: `${money(salePrice, cur)} (${result.profit.targetSalePrice.note ?? "target price"})`, impact: "neutral", source: result.profit.targetSalePrice.source });
-  return { profit: { profit: p.profit, marginPct: p.marginPct, roiPct: p.roiPct, salePrice, supplierPrice, salePriceSource: salePriceSource ?? "analysis" }, full: p, reasons, supplierNewer };
+  if (excludesPostage) reasons.push({ label: "Your postage cost not set", detail: "Profit is shown BEFORE your postage — set your postage cost per order in Settings to include it", impact: "negative", source: "user" });
+  return { profit: { profit: p.profit, marginPct: p.marginPct, roiPct: p.roiPct, salePrice, supplierPrice, salePriceSource: salePriceSource ?? "analysis", excludesPostage }, full: p, reasons, supplierNewer };
 }
 
 function profitabilityWithEvidence(base: ExplainedScore, result: AnalysisResult, ev: ImportedEvidence, settings: ResearchSettings, now: Date): { profitability: ExplainedScore; evidenceProfit: EvidenceProfit | null } {
@@ -575,7 +578,7 @@ function profitabilityWithEvidence(base: ExplainedScore, result: AnalysisResult,
       label: "Profitability",
       score: scored.score,
       direction: "higher-better",
-      summary: `Estimated ${money(computed.profit.profit, cur)} net profit per sale (${Math.round(computed.profit.marginPct)}% margin, ${Math.round(computed.profit.roiPct)}% ROI) from imported prices`,
+      summary: `Estimated ${money(computed.profit.profit, cur)} net profit per sale${computed.profit.excludesPostage ? " before your postage" : ""} (${Math.round(computed.profit.marginPct)}% margin, ${Math.round(computed.profit.roiPct)}% ROI) from ${computed.profit.salePriceSource === "market" ? "matched eBay sold prices" : computed.profit.salePriceSource === "research" ? "Product Research sold prices" : "your target price"}`,
       reasons,
       confidence: capConfidence(computeConfidence({ freshnessHours: oldest === null ? null : oldest * 24, supportingPoints: 2, pointsForFullSupport: 3, providerReliability: rel }), SCOPE_CAP_MEDIUM, "Capped at MEDIUM: an estimate from imported prices and your fee settings"),
     },

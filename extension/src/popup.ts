@@ -40,7 +40,7 @@ const state: {
   includeExcerpts: boolean;
   createProduct: boolean;
   /** Your products (from the session check) and the one a results / listing page is compared with. */
-  products: Array<{ id: string; title: string }>;
+  products: Array<{ id: string; title: string; query?: string }>;
   productId: string | null;
   guided: GuidedMarketContext | null;
   connection: "connected" | "offline" | "unauthenticated";
@@ -99,6 +99,8 @@ async function loadSettings(): Promise<Settings> {
   return { appUrl: typeof s.appUrl === "string" && s.appUrl ? s.appUrl : DEFAULT_APP, token: typeof s.token === "string" && s.token ? s.token : null };
 }
 
+const normQuery = (q: string) => q.toLowerCase().replace(/[^a-z0-9/]+/g, " ").trim();
+
 class ConnectionError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
@@ -137,7 +139,7 @@ async function readPage(opts: { useSelection?: boolean; forceGeneric?: boolean }
   state.tabUrl = tab?.url ?? null;
   if (tab?.url && isArbitraPage(tab.url, state.settings.appUrl)) {
     state.draft = null;
-    state.message = { kind: "info", text: state.connection === "connected" ? "Open an Amazon/eBay product or public search page, then click the Companion to capture it." : "Arbitra is offline. Start the app, then test the connection in Settings." };
+    state.message = { kind: "info", text: state.connection === "connected" ? "Open an Amazon or eBay page to capture it." : "Arbitra is offline. Start the app, then test the connection in Settings." };
     return render();
   }
   if (state.guided && !state.products.some((p) => p.id === state.guided?.productId)) {
@@ -166,6 +168,12 @@ async function readPage(opts: { useSelection?: boolean; forceGeneric?: boolean }
       state.draft = out.draft;
       state.edits = {};
       state.outcome = null;
+      // a results page whose search is the one Arbitra generated for a product links to it automatically
+      const q = out.draft.results?.query ? normQuery(out.draft.results.query) : null;
+      if (!state.productId && q) {
+        const hits = state.products.filter((p) => p.query && normQuery(p.query) === q);
+        if (hits.length === 1) state.productId = hits[0].id;
+      }
     }
   } catch (err) {
     state.draft = null;
@@ -378,7 +386,7 @@ function renderSetup(reason?: string) {
   const appUrl = () => (url.value.trim() || DEFAULT_APP).replace(/\/+$/, "");
   r.append(
     el("header", {}, el("div", { class: "brand" }, el("span", { class: "logo" }, "A"), el("strong", {}, "CONNECT TO ARBITRA"))),
-    el("button", { class: "primary", "data-testid": "open-setup", onclick: () => void chrome.tabs.create({ url: `${appUrl()}/companion` }) }, "CONNECT TO ARBITRA"),
+    el("button", { class: "primary", "data-testid": "open-setup", onclick: () => void chrome.tabs.create({ url: `${appUrl()}/companion` }) }, "OPEN ARBITRA SETUP"),
     el("label", { class: "block" }, el("span", { class: "k" }, "Arbitra address"), url),
     el("label", { class: "block" }, el("span", { class: "k" }, "Capture token"), token),
     status,
@@ -422,7 +430,7 @@ async function main() {
   state.guided = tab?.url ? parseGuidedMarketContext(tab.url) : null;
   try {
     const requested = state.guided ? `?productId=${encodeURIComponent(state.guided.productId)}` : "";
-    const s = await api<{ products?: Array<{ id: string; title: string }> }>(`/api/companion/session${requested}`);
+    const s = await api<{ products?: Array<{ id: string; title: string; query?: string }> }>(`/api/companion/session${requested}`);
     state.connection = "connected";
     state.products = Array.isArray(s.products) ? s.products.slice(0, 51) : [];
     state.productId = state.guided && state.products.some((p) => p.id === state.guided?.productId) ? state.guided.productId : null;

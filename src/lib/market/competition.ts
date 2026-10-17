@@ -1,6 +1,6 @@
 import { DAY_MS } from "@/lib/intelligence/core";
 import { quantile } from "./price";
-import { COMPETITION_LABELS, isSameProduct, type ActiveListing, type CompetitionLevel, type EvidenceScope, type GapReason, type SoldEvent } from "./types";
+import { COMPETITION_LABELS, isSameProduct, type ActiveListing, type CompetitionLevel, type EvidenceScope, type GapReason, type SoldEvent, CURRENT_ACTIVE_MAX_DAYS } from "./types";
 
 /**
  * CompetitionIntelligence — how crowded the market for THIS product is.
@@ -15,7 +15,14 @@ export interface CompetitionIntel {
   level: CompetitionLevel | null;
   gap: GapReason | null;
   scope: EvidenceScope | null;
+  /** Distinct sellers among CURRENT listings that showed a seller name (a minimum when some didn't). */
   sellers: number | null;
+  /** Current listings that showed no seller name — never counted as extra sellers. */
+  unknownSellerListings: number;
+  /** When the newest active listing used here was seen (current competition is never older than 7 days). */
+  currentAsOf: string | null;
+  /** Matched active listings seen earlier than the current window (history only). */
+  staleListings: number;
   listings: number | null;
   /** Share (0–1) of observed listings held by the biggest seller. */
   topSellerShare: number | null;
@@ -50,11 +57,13 @@ export function baseLevelForSellers(sellers: number): CompetitionLevel {
 
 export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: SoldEvent[], now: Date, days: number, opts: { salesPer30?: number | null; researchSellers?: { count: number; query: string } | null } = {}): CompetitionIntel {
   const to = now.getTime();
-  // competition is about who is selling NOW: listings seen in the window (at least the last 30 days)
-  const from = to - Math.max(days, 30) * DAY_MS;
-  const active = activeAll.filter((a) => isSameProduct(a.matchClass) && Date.parse(a.lastSeenAt) >= from);
+  // competition is who is selling NOW: only listings seen in the last CURRENT_ACTIVE_MAX_DAYS, whatever the period
+  const matched = activeAll.filter((a) => isSameProduct(a.matchClass));
+  const active = matched.filter((a) => to - Date.parse(a.lastSeenAt) <= CURRENT_ACTIVE_MAX_DAYS * DAY_MS);
+  const staleListings = matched.length - active.length;
+  const currentAsOf = active.map((a) => a.lastSeenAt).sort().at(-1) ?? null;
   const sold = eventsAll.filter((e) => isSameProduct(e.matchClass) && Date.parse(e.endedAt) >= to - days * DAY_MS);
-  const empty: CompetitionIntel = { level: null, gap: "NEEDS_MARKET_DATA", scope: null, sellers: null, listings: null, topSellerShare: null, hhi: null, promotedShare: null, multiListingSellers: null, priceCluster: null, undercutters: null, largeSellerDominance: false, smallSellerOpportunity: false, listingsPerMonthlySale: null, soldTopShare: null, reasons: [], summary: "Capture this product's eBay search results to see who you'd compete with" };
+  const empty: CompetitionIntel = { level: null, gap: "NEEDS_MARKET_DATA", scope: null, sellers: null, unknownSellerListings: 0, currentAsOf, staleListings, listings: null, topSellerShare: null, hhi: null, promotedShare: null, multiListingSellers: null, priceCluster: null, undercutters: null, largeSellerDominance: false, smallSellerOpportunity: false, listingsPerMonthlySale: null, soldTopShare: null, reasons: [], summary: "Capture this product's eBay search results to see who you'd compete with" };
 
   if (active.length < 3) {
     const r = opts.researchSellers;
@@ -62,36 +71,55 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
       const level = baseLevelForSellers(r.count);
       return { ...empty, level, gap: null, scope: "search", sellers: r.count, reasons: [`${r.count} sellers for the search “${r.query}” (eBay Product Research — may include similar items)`], summary: `${COMPETITION_LABELS[level]} — ${r.count} sellers for the search (Product Research)` };
     }
-    return active.length ? { ...empty, gap: "NOT_MEASURED_YET", listings: active.length, summary: `Only ${active.length} matching listing${active.length === 1 ? "" : "s"} captured — capture the search results page to measure competition` } : empty;
+    if (active.length) return { ...empty, gap: "NOT_MEASURED_YET", listings: active.length, summary: `Only ${active.length} matching listing${active.length === 1 ? "" : "s"} captured — capture the search results page to measure competition` };
+    if (staleListings) {
+      const last = matched.map((a) => a.lastSeenAt).sort().at(-1)!;
+      const age = Math.floor((to - Date.parse(last)) / DAY_MS);
+      return { ...empty, gap: "STALE_MARKET_DATA", summary: `The last active-listings capture is ${age} days old — refresh it to see current competition` };
+    }
+    return empty;
   }
 
+  // distinct NAMED sellers only: a listing without a visible seller is not another competitor
   const bySeller = new Map<string, number>();
   for (const a of active) {
-    const k = (a.seller ?? `unknown:${a.key}`).toLowerCase();
-    bySeller.set(k, (bySeller.get(k) ?? 0) + 1);
+    const k = a.seller?.trim().toLowerCase();
+    if (k) bySeller.set(k, (bySeller.get(k) ?? 0) + 1);
   }
+  const named = [...bySeller.values()].reduce((x, y) => x + y, 0);
+  const unknownSellerListings = active.length - named;
+  // seller-share metrics need names on most listings; otherwise they'd describe a guess
+  const sellerCoverage = named / active.length;
+  const sellerMetrics = named >= 3 && sellerCoverage >= 0.6;
   const counts = [...bySeller.values()].sort((a, b) => b - a);
   const sellers = bySeller.size;
-  const topSellerShare = counts[0] / active.length;
-  const hhi = Math.round(counts.reduce((s, c) => s + (c / active.length) ** 2, 0) * 1000) / 1000;
+  const topSellerShare = sellerMetrics ? counts[0] / named : 0;
+  const hhi = sellerMetrics ? Math.round(counts.reduce((s, c) => s + (c / named) ** 2, 0) * 1000) / 1000 : null;
   const promotedShare = active.filter((a) => a.promoted).length / active.length;
   const multiListingSellers = counts.filter((c) => c > 1).length;
-  const prices = active.map((a) => a.total ?? a.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
+  // compare like with like: buyer totals when most listings show postage, otherwise item prices
+  const totalsShown = active.filter((a) => a.total !== null).length;
+  const prices = (totalsShown * 2 >= active.length ? active.map((a) => a.total) : active.map((a) => a.price)).filter((p): p is number => p !== null).sort((a, b) => a - b);
   const med = quantile(prices, 0.5);
   const q1 = quantile(prices, 0.25);
   const q3 = quantile(prices, 0.75);
   const undercutters = med !== null ? prices.filter((p) => p < med * 0.9).length : null;
-  const largeSellerDominance = topSellerShare >= 0.4 && active.length >= 4;
-  const smallSellerOpportunity = !largeSellerDominance && counts.filter((c) => c === 1).length / sellers >= 0.5 && topSellerShare < 0.3;
+  const largeSellerDominance = sellerMetrics && topSellerShare >= 0.4 && named >= 4;
+  const smallSellerOpportunity = sellerMetrics && !largeSellerDominance && counts.filter((c) => c === 1).length / sellers >= 0.5 && topSellerShare < 0.3;
   const listingsPerMonthlySale = opts.salesPer30 && opts.salesPer30 > 0 ? Math.round((active.length / opts.salesPer30) * 10) / 10 : null;
   const soldBySeller = new Map<string, number>();
   for (const e of sold) if (e.seller) soldBySeller.set(e.seller.toLowerCase(), (soldBySeller.get(e.seller.toLowerCase()) ?? 0) + 1);
   const soldWithSeller = [...soldBySeller.values()].reduce((a, b) => a + b, 0);
   const soldTopShare = soldWithSeller >= 5 ? Math.max(...soldBySeller.values()) / soldWithSeller : null;
 
-  let level = baseLevelForSellers(sellers);
-  const reasons: string[] = [`${sellers} visible seller${sellers === 1 ? "" : "s"} across ${active.length} matching listings`];
-  reasons.push(`Top seller has ${pct(topSellerShare)} of the observed listings`);
+  // when most listings hide the seller, the listing count is the honest measure (an upper bound on sellers)
+  let level = baseLevelForSellers(sellerMetrics ? sellers : active.length);
+  const reasons: string[] = [
+    sellerMetrics
+      ? `${unknownSellerListings ? "At least " : ""}${sellers} seller${sellers === 1 ? "" : "s"} across ${active.length} current matching listings${unknownSellerListings ? ` (${unknownSellerListings} showed no seller name)` : ""}`
+      : `${active.length} current matching listings — seller names weren't shown on most of them, so sellers aren't counted`,
+  ];
+  if (sellerMetrics) reasons.push(`Top seller has ${pct(topSellerShare)} of the listings that show a seller`);
   if (listingsPerMonthlySale !== null) {
     reasons.push(`${listingsPerMonthlySale} listings for every sale per 30 days`);
     if (listingsPerMonthlySale >= 3) level = shift(level, 1);
@@ -110,9 +138,12 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
     level,
     gap: null,
     scope: "product",
-    sellers,
+    sellers: sellerMetrics ? sellers : null,
+    unknownSellerListings,
+    currentAsOf,
+    staleListings,
     listings: active.length,
-    topSellerShare: Math.round(topSellerShare * 100) / 100,
+    topSellerShare: sellerMetrics ? Math.round(topSellerShare * 100) / 100 : null,
     hhi,
     promotedShare: Math.round(promotedShare * 100) / 100,
     multiListingSellers,
@@ -123,6 +154,6 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
     listingsPerMonthlySale,
     soldTopShare: soldTopShare === null ? null : Math.round(soldTopShare * 100) / 100,
     reasons,
-    summary: `${COMPETITION_LABELS[level]} — ${sellers} sellers, ${active.length} listings`,
+    summary: sellerMetrics ? `${COMPETITION_LABELS[level]} — ${unknownSellerListings ? "at least " : ""}${sellers} sellers, ${active.length} current listings` : `${COMPETITION_LABELS[level]} — ${active.length} current listings (seller names not shown)`,
   };
 }

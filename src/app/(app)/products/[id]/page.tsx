@@ -39,6 +39,8 @@ import { ProductSummaryView } from "@/components/product/product-summary";
 import { SecondaryActions } from "@/components/product/secondary-actions";
 import { AdvancedDetails } from "@/components/product/advanced-details";
 import { MarketDetails } from "@/components/product/market-details";
+import { orchestrateResearch, type ResearchPlan } from "@/lib/market/orchestrator";
+import { ResearchEvidenceList } from "@/components/product/research-evidence";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +48,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const user = await requireUser();
   const { id } = await params;
   const { analysis: analysisId, period: periodParam } = await searchParams;
-  const period = parsePeriod(periodParam);
+  let period = parsePeriod(periodParam);
   const detail = await getProductDetail(user.id, id, analysisId);
   if (!detail) notFound();
   const { product, result } = detail;
@@ -101,10 +103,25 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   // the eBay market picture (same engine as the decision) and the ADHD-first summary built from both
   let marketView: ProductMarketView | null = null;
   let summary: ProductSummary | null = null;
+  let plan: ResearchPlan | null = null;
+  const now = new Date();
   if (brief && !result.isDemo) {
     try {
-      marketView = await getProductMarketView(user.id, product.id, new Date(), undefined, { decision: brief.decision });
+      marketView = await getProductMarketView(user.id, product.id, now, undefined, { decision: brief.decision });
       const rp = result.product;
+      // 6M / 1Y stay "building history" until real history exists — never a page of empty rows
+      if ((period === "6m" || period === "1y") && !marketView.research.historyReady[period]) period = "30d";
+      plan = orchestrateResearch({
+        productId: product.id,
+        market: marketView.intel,
+        evidence: intelligence?.evidence ?? null,
+        decision: brief.decision,
+        gaps: brief.missing,
+        facts: { title: Boolean(rp.title), brand: Boolean(rp.brand), model: Boolean(rp.model), identifier: Boolean(rp.gtin || rp.asin) },
+        supplierPrice: brief.profit.inputs.supplierPrice,
+        productResearchAvailable: ctx.settings.productResearchAvailable,
+        now,
+      });
       summary = productSummary({
         productId: product.id,
         period,
@@ -188,21 +205,23 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         </Alert>
       ) : null}
 
-      {summary && brief && marketView ? <ProductSummaryView
+      {summary && brief && marketView && plan ? <ProductSummaryView
         productId={product.id}
-        product={{ title: product.title, imageUrl: result.product.imageUrl, sourceLabel: /amazon\./i.test(result.product.url) ? "Amazon" : new URL(result.product.url).hostname.replace(/^www\./, ""), sourceCost: brief.profit.inputs.supplierPrice, currency: cur }}
+        product={{ title: product.title, imageUrl: result.product.imageUrl, sourceLabel: sourceLabelOf(result.product.url), sourceCost: brief.profit.inputs.supplierPrice, currency: cur }}
         brief={brief}
         summary={summary}
-        research={marketView.research}
+        plan={plan}
+        now={now}
       /> : null}
       <DetailsWrap advanced={Boolean(summary)}>
+      {plan ? <ResearchEvidenceList plan={plan} productId={product.id} productResearchAvailable={ctx.settings.productResearchAvailable} now={now} /> : null}
       {summary && marketView ? <MarketDetails productId={product.id} intel={marketView.intel} rank={marketView.rank} period={period} currency={cur} /> : null}
       {brief ? <DecisionBrief brief={brief} currency={cur} showPolicy /> : null}
 
       <nav aria-label="Sections" className="sticky top-14 z-20 -mx-3 overflow-x-auto border-y border-border/70 bg-background/85 px-3 py-1.5 backdrop-blur sm:-mx-5 sm:px-5 md:-mx-8 md:px-8">
         <ul className="flex gap-1 text-xs whitespace-nowrap">
           {[
-            ...(summary ? [["#market-details", "eBay market"]] : []),
+            ...(summary ? [["#research-evidence", "Research"], ["#market-details", "eBay market"]] : []),
             ["#product", "Product"],
             ...(intelligence ? [["#intelligence", "Scores"], ["#evidence", "Evidence"]] : []),
             ["#profit", "Profit"],
@@ -381,4 +400,15 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
 /** Detail sections: under a closed "Advanced details" when the summary is shown, as they are otherwise. */
 function DetailsWrap({ advanced, children }: { advanced: boolean; children: React.ReactNode }) {
   return advanced ? <AdvancedDetails>{children}</AdvancedDetails> : <>{children}</>;
+}
+
+/** "Amazon" or the supplier's domain — never throws on an odd URL. */
+function sourceLabelOf(url: string | null | undefined): string {
+  if (!url) return "Supplier";
+  if (/amazon\./i.test(url)) return "Amazon";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "Supplier";
+  }
 }

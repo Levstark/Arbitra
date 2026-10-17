@@ -63,7 +63,7 @@
     }
     if (u.protocol !== "https:" && u.protocol !== "http:") return { ok: false, reason: "Only http(s) pages can be captured" };
     const host = u.hostname.toLowerCase();
-    if (!host.includes(".") || PRIVATE_HOST.test(host) || PRIVATE_172.test(host)) return { ok: false, reason: "Local or private addresses can't be captured" };
+    if (!host.includes(".") || PRIVATE_HOST.test(host) || PRIVATE_172.test(host)) return { ok: false, reason: "This is a local address (such as your Arbitra app), so there's nothing to capture here \u2014 open an Amazon or eBay page and click the Companion there" };
     const sens = isSensitivePage(u.toString());
     if (sens.sensitive) return { ok: false, reason: sens.reason ?? "Sensitive page" };
     const out = new URL(`${u.protocol}//${host}${u.port ? `:${u.port}` : ""}${u.pathname}`);

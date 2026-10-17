@@ -173,7 +173,7 @@ describe("Amazon capture → Arbitra", () => {
     expect(pi.intel.classification.concerns.some((c) => c.title === "Recurring problems in reviews")).toBe(true);
   });
 
-  it("an eBay listing linked to the product becomes an observed selling-price sample", async () => {
+  it("an eBay listing linked to the product is kept as a current asking price — never as the selling price", async () => {
     const d = draftOf("ebay-listing.html", "https://www.ebay.co.uk/itm/Cat-Water-Fountain/123456789012");
     const out = await processBrowserCapture(userId, payload(d, { options: { productId } }), { db: h.db });
     expect(out.saved.listingObservation).toBe(true);
@@ -183,8 +183,9 @@ describe("Amazon capture → Arbitra", () => {
     expect(ev?.indicators?.some((i) => i.text.includes("47 sold"))).toBe(true);
     const [latest] = await h.db.select({ result: schema.productAnalysis.result }).from(schema.productAnalysis).where(eq(schema.productAnalysis.productId, productId)).orderBy(schema.productAnalysis.calculatedAt);
     const pi = await getProductIntelligence(userId, productId, latest.result as never, h.db);
-    expect(pi.intel.evidenceProfit?.salePrice).toBe(21.99);
-    expect(pi.intel.scores.profitability.reasons.some((r) => r.label === "Selling price (listings you viewed)")).toBe(true);
+    // an asking price is competition, not what a buyer paid: it never prices the sale for profit
+    expect(pi.intel.evidenceProfit).toBeNull();
+    expect(pi.intel.scores.profitability.reasons.some((r) => /listings you viewed/i.test(r.label))).toBe(false);
     // visible indicators never become demand
     expect(pi.intel.scores.demand.score).toBeNull();
     expect(pi.intel.scores.demand.reasons.some((r) => r.label === "Visible page indicator (not sales data)")).toBe(true);

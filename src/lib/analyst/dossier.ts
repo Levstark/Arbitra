@@ -148,6 +148,11 @@ export interface DossierEvidenceIds {
   ownUnits30: string | null;
   ownConversion: string | null;
   ownCtr: string | null;
+  /** Captured eBay market (public sold / active pages matched to this product). */
+  marketSold: string | null;
+  marketActive: string | null;
+  marketFreshness: string | null;
+  marketCoverage: string | null;
   ownViews: string | null;
   reviewRating: string | null;
   reviewCount: string | null;
@@ -223,6 +228,10 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
     ownUnits30: null,
     ownConversion: null,
     ownCtr: null,
+    marketSold: null,
+    marketActive: null,
+    marketFreshness: null,
+    marketCoverage: null,
     ownViews: null,
     reviewRating: null,
     reviewCount: null,
@@ -281,11 +290,24 @@ export function dossierEvidence(d: ProductDossier, pool: EvidencePool): DossierE
     observedAt: at,
     note: d.profit.salePriceBasis === "observed_sold" ? "Median price buyers paid for eBay sales matched to this product (pages you captured)." : d.profit.salePriceBasis === "research_sold" ? "Average SOLD price from eBay Product Research you supplied." : d.profit.salePriceBasis === "target" ? "Your own target price." : "Asking prices — not sold prices.",
   });
-  const calcNote = `Calculated by Arbitra from the supplier price (${money(d.profit.supplierPrice, d.currency)}) and selling price (${money(d.profit.salePrice, d.currency)}) with your fee settings.`;
+  const calcNote = `Calculated by Arbitra from the supplier price (${money(d.profit.supplierPrice, d.currency)}) and selling price (${money(d.profit.salePrice, d.currency)}) with your fee settings.${d.profit.ownPostage === null ? " EXCLUDES your postage cost — it isn't set in Settings, so it isn't counted (not assumed free)." : ""}`;
   ids.netProfit = pool.addKnown({ ...base, id: p("net-profit"), kind: "profit", provenance: derived, source: "Profit Intelligence (calculation)", field: "Estimated net profit per sale", value: d.profit.netProfit, display: money(d.profit.netProfit, d.currency), observedAt: at, note: calcNote });
   ids.margin = pool.addKnown({ ...base, id: p("margin"), kind: "profit", provenance: derived, source: "Profit Intelligence (calculation)", field: "Estimated margin", value: d.profit.marginPct, display: pct(d.profit.marginPct), observedAt: at, note: calcNote });
   ids.riskAdjusted = pool.addKnown({ ...base, id: p("risk-adjusted"), kind: "profit", provenance: derived, source: "Profit Intelligence (calculation)", field: "Risk-adjusted profit per sale", value: d.profit.riskAdjusted, display: money(d.profit.riskAdjusted, d.currency), observedAt: at });
   ids.minViable = pool.addKnown({ ...base, id: p("min-viable"), kind: "profit", provenance: derived, source: "Profit Intelligence (calculation)", field: "Minimum viable selling price", value: d.profit.minViable, display: money(d.profit.minViable, d.currency), observedAt: at });
+
+  // ---- captured eBay market (public pages the user captured; matched EXACT/STRONG only) ----
+  const mk = ev?.market ?? null;
+  if (mk) {
+    const rs = mk.research ?? null;
+    const sampleNote = "Public eBay pages you captured, matched to this exact product (similar items never count). A sample, not complete eBay sales data.";
+    ids.marketSold = pool.addKnown({ ...base, id: p("market-sold"), kind: "analysis", provenance: "DIRECTLY_OBSERVED", source: "eBay sold results you captured (Browser Companion)", field: "Matched eBay sold results, last 30 days", value: mk.sales30, display: `${mk.sales30} matched sale${mk.sales30 === 1 ? "" : "s"}${mk.sellingNowPer30 !== null ? ` · ${mk.sellingNowAtLeast ? "at least " : "≈ "}${mk.sellingNowPer30} per 30 days` : ""}`, observedAt: mk.latestObservedAt ?? at, note: sampleNote });
+    if (rs) {
+      ids.marketActive = pool.addKnown({ ...base, id: p("market-active"), kind: "analysis", provenance: "DIRECTLY_OBSERVED", source: "eBay active listings you captured (Browser Companion)", field: "Current matched active listings (last 7 days)", value: rs.active.count, display: `${rs.active.count} listing${rs.active.count === 1 ? "" : "s"}${rs.coverage.knownSellers !== null ? ` · ${rs.coverage.unknownSellerListings ? "at least " : ""}${rs.coverage.knownSellers} visible seller${rs.coverage.knownSellers === 1 ? "" : "s"}` : ""}`, observedAt: rs.active.freshness.at ?? at, note: "Asking prices of current listings — competition, never sold prices. Listings without a visible seller aren't counted as extra sellers." });
+      ids.marketFreshness = pool.addKnown({ ...base, id: p("market-freshness"), kind: "analysis", provenance: "DIRECTLY_OBSERVED", source: "Arbitra market research", field: "Market data freshness", value: rs.freshness.label, display: `${rs.freshness.label}${rs.freshness.at ? ` · captured ${day(rs.freshness.at)}` : ""}`, observedAt: rs.freshness.at ?? at, note: "LIVE = captured this research session · FRESH ≤ 24h · RECENT ≤ 7 days · STALE > 7 days." });
+      ids.marketCoverage = pool.addKnown({ ...base, id: p("market-coverage"), kind: "analysis", provenance: "INFERRED", source: "Arbitra market research", field: "Market coverage", value: rs.coverage.description, display: rs.coverage.description, observedAt: rs.freshness.at ?? at, note: rs.observedSellThrough.percent !== null ? `${rs.observedSellThrough.label}: ${rs.observedSellThrough.percent}% — ${rs.observedSellThrough.explanation}` : "Observed sell-through needs more matched sold and current active evidence." });
+    }
+  }
 
   // ---- imported research (eBay Product Research, user supplied) ----
   if (ev?.research) {
