@@ -374,11 +374,11 @@ export function classifyOpportunity(input: ClassificationInput): Classification 
 
   // 3. AVOID — independent concerns from at least two dimensions.
   const negativeProfit = indep.some((c) => c.code === "LOW_MARGIN" && c.severity === 3);
-  const otherDimConcern = indep.some((c) => c.dimension !== "profit");
-  // At least one concern must be about the market or the economics (not only product checks),
+  const otherRealConcern = indep.some((c) => c.dimension !== "profit" && c.code !== "WEAK_MATCH");
+  // At least one concern must be about the market or the economics (not only product checks or unmeasured match),
   // unless the product-level concerns are numerous and serious on their own.
-  const marketConcern = indep.some((c) => MARKET_DIMENSIONS.has(c.dimension) && c.severity >= 2);
-  if ((indep.length >= 2 && dims.size >= 2 && severitySum >= 4 && (marketConcern || severitySum >= 6)) || (negativeProfit && otherDimConcern)) {
+  const marketConcern = indep.some((c) => MARKET_DIMENSIONS.has(c.dimension) && c.code !== "WEAK_MATCH" && c.severity >= 2);
+  if ((indep.length >= 2 && dims.size >= 2 && severitySum >= 4 && (marketConcern || severitySum >= 6)) || (negativeProfit && otherRealConcern)) {
     const top = indep.slice(0, 3).map((c) => c.title.toLowerCase());
     return make("AVOID", `Several independent concerns: ${top.join(", ")}.`);
   }

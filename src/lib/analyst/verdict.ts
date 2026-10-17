@@ -96,9 +96,12 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
       v = "SELL";
       strongBlockers.unshift({ text: `Evidence strength is ${strength.strength.toLowerCase().replace(/_/g, " ")} — ${strength.reasons[0] ?? "not product-level"}`, evidenceIds: [e.salesAvailability], tone: "warning" });
     }
-    if (strength.strength === "RESEARCH_REQUIRED" && rank(v) >= rank("WATCH")) {
-      v = "RESEARCH_MORE";
-      blockers.push({ text: `Research required: ${strength.gaps.filter((g) => g.blocking).map((g) => g.label.toLowerCase()).join(", ")} ${strength.gaps.filter((g) => g.blocking).length === 1 ? "is" : "are"} missing.`, evidenceIds: [e.salesAvailability], tone: "warning" });
+    if (strength.strength === "RESEARCH_REQUIRED") {
+      const severeCompliance = d.classification?.concerns.some((c) => c.severity === 3 && c.dimension === "compliance");
+      if (!severeCompliance) {
+        v = "RESEARCH_MORE";
+        blockers.push({ text: `Research required: ${strength.gaps.filter((g) => g.blocking).map((g) => g.label.toLowerCase()).join(", ")} ${strength.gaps.filter((g) => g.blocking).length === 1 ? "is" : "are"} missing.`, evidenceIds: [e.salesAvailability], tone: "warning" });
+      }
     } else if (strength.strength === "WEAK" && rank(v) >= rank("SELL")) {
       v = "WATCH";
       blockers.push({ text: `Evidence is weak — ${strength.reasons.slice(0, 2).join(" ")}`, evidenceIds: [e.salesAvailability], tone: "warning" });

@@ -112,8 +112,8 @@ export function competitionIntelligence(activeAll: ActiveListing[], eventsAll: S
   const soldWithSeller = [...soldBySeller.values()].reduce((a, b) => a + b, 0);
   const soldTopShare = soldWithSeller >= 5 ? Math.max(...soldBySeller.values()) / soldWithSeller : null;
 
-  // when most listings hide the seller, the listing count is the honest measure (an upper bound on sellers)
-  let level = baseLevelForSellers(sellerMetrics ? sellers : active.length);
+  // distinct sellers only: listings without a visible seller are never counted as extra competitors
+  let level = baseLevelForSellers(sellers > 0 ? sellers : 1);
   const reasons: string[] = [
     sellerMetrics
       ? `${unknownSellerListings ? "At least " : ""}${sellers} seller${sellers === 1 ? "" : "s"} across ${active.length} current matching listings${unknownSellerListings ? ` (${unknownSellerListings} showed no seller name)` : ""}`

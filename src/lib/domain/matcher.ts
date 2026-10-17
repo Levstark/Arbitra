@@ -205,8 +205,8 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
   } else if (partialCode) {
     matched.push(`Similar model number (${partialCode.toUpperCase()})`);
     push({ key: "model", label: "Model / MPN", status: "partial", weight: WEIGHTS.model, score: 0.6, detail: "Model codes overlap — possibly a regional or colour suffix" });
-  } else if (m1.explicit.length && m2.explicit.length) {
-    differences.push(`Model number differs (${m1.explicit[0].toUpperCase()} vs ${m2.explicit[0].toUpperCase()})`);
+  } else if (srcCodes.length && candCodes.length) {
+    differences.push(`Model number differs (${srcCodes[0].toUpperCase()} vs ${candCodes[0].toUpperCase()})`);
     caps.push({ cap: 60, reason: "Different model numbers" });
     variationConflict = true;
     push({ key: "model", label: "Model / MPN", status: "mismatch", weight: WEIGHTS.model, score: 0, detail: "Different model numbers" });
@@ -236,6 +236,7 @@ export function matchProducts(source: MatchSubject, candidate: MatchSubject): Ma
       push({ key: "brand", label: "Brand", status: "mismatch", weight: WEIGHTS.brand, score: 0.2, detail: "Unbranded" });
     } else {
       differences.push("Brand not stated on listing");
+      caps.push({ cap: 70, reason: "Listing does not state or show source brand" });
       push({ key: "brand", label: "Brand", status: "partial", weight: WEIGHTS.brand * 0.6, score: 0.3, detail: "Brand not stated" });
     }
   } else {
