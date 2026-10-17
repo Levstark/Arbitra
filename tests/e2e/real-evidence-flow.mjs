@@ -9,6 +9,7 @@ const OUT = process.env.E2E_OUT ?? '.e2e/real';
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const context = await browser.newContext({ viewport: { width:1440,height:900 }, reducedMotion:'reduce' });
+await context.addInitScript(() => { try { localStorage.setItem("arbitra.advanced", "open"); } catch {} }); // detail sections are checked here; the closed default is covered by market-intelligence-flow
 const page = await context.newPage(); const problems = []; const checks = [];
 page.on('pageerror', () => problems.push('Uncaught browser error'));
 page.on('console', m => { if(m.type()==='error' && !/Failed to load resource.*status of 4\d\d/.test(m.text())) problems.push('Console error'); });

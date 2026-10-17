@@ -11,7 +11,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 const checks=[],issues=[],audits=[];let page;
 try {
  for(const [width,height] of [[1440,900],[390,844],[393,852],[430,932]]) {
-  const ctx=await browser.newContext({viewport:{width,height},reducedMotion:'reduce'});page=await ctx.newPage();
+  const ctx=await browser.newContext({viewport:{width,height},reducedMotion:'reduce'});await ctx.addInitScript(()=>{try{localStorage.setItem('arbitra.advanced','open')}catch{}});page=await ctx.newPage();
   page.on('pageerror',()=>issues.push('Uncaught page error'));
   page.on('response',r=>{if(r.url().startsWith(BASE)&&r.status()>=500)issues.push(`${r.status()} ${new URL(r.url()).pathname}`)});
   await ctx.route('**/*',route=>route.request().resourceType()==='image'?route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="#132838"/></svg>'}):route.continue());

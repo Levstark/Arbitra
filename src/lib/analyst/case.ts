@@ -163,7 +163,7 @@ export function keyFacts(c: ProductCase): Statement[] {
   const r = d.evidence?.research;
   if (r) out.push(st(`eBay Product Research for “${r.query}”: ${r.sellThroughPct !== null ? `${pct(r.sellThroughPct, 0)} sell-through` : "sell-through not given"}${r.avgSoldPrice !== null ? `, average sold ${money(r.avgSoldPrice, r.currency)}` : ""}${r.sellerCount !== null ? `, ${r.sellerCount} sellers` : ""}.`, [ids.researchSellThrough, ids.researchAvgSold, ids.researchSellers]));
   if (d.evidence?.ownSales) out.push(st(`Your own store sold ${d.evidence.ownSales.unitsTotal} of it${d.evidence.ownSales.units30 !== null ? ` (${d.evidence.ownSales.units30} in the last 30 days of your data)` : ""}.`, [ids.ownUnits, ids.ownUnits30], "positive"));
-  if (d.market.uniqueSellers !== null || d.market.medianPrice !== null) out.push(st(`Competition: ${d.market.uniqueSellers ?? "unknown"} ${d.market.source === null ? "seller" : "matched seller"}${d.market.uniqueSellers === 1 ? "" : "s"}${d.market.source === null ? " (eBay Product Research)" : ""}${d.market.medianPrice !== null ? `, median asking price ${money(d.market.medianPrice, d.currency)}` : ""} (competition score ${d.scores.competition.score ?? "unscored"}).`, [ids.uniqueSellers, ids.marketMedian, ids.competition]));
+  if (d.market.uniqueSellers !== null || d.market.medianPrice !== null) out.push(st(`Competition: ${d.market.uniqueSellers ?? "not counted"} ${d.market.source === null ? "seller" : "matched seller"}${d.market.uniqueSellers === 1 ? "" : "s"}${d.market.source === null ? " (eBay Product Research)" : ""}${d.market.medianPrice !== null ? `, median asking price ${money(d.market.medianPrice, d.currency)}` : ""} (competition score ${d.scores.competition.score ?? "unscored"}).`, [ids.uniqueSellers, ids.marketMedian, ids.competition]));
   if (d.profit.marginPct !== null) out.push(st(`Estimated net profit ${money(d.profit.netProfit, d.currency)} per sale (${pct(d.profit.marginPct)} margin) from supplier ${money(d.profit.supplierPrice, d.currency)} and selling price ${money(d.profit.salePrice, d.currency)}.`, [ids.netProfit, ids.margin, ids.supplierPrice, ids.salePrice]));
   else out.push(st(`Profit can't be calculated yet — missing: ${d.profit.missing.join(", ") || "supplier or selling price"}.`, [ids.supplierPrice, ids.salePrice], "warning"));
   if (d.evidence?.supplier) {
@@ -191,7 +191,7 @@ export function caseItem(c: ProductCase, reason?: Statement): AnswerItem {
       { label: "Opportunity", display: d.opportunity.score === null ? "unscored" : `${d.opportunity.score}/100`, evidenceId: ids.opportunity, inferred: true },
       { label: "Confidence", display: `${c.confidence.score}/100`, evidenceId: null },
       { label: "Margin", display: d.profit.marginPct === null ? "unavailable" : pct(d.profit.marginPct), evidenceId: ids.margin, inferred: true },
-      { label: "Sellers", display: d.market.uniqueSellers === null ? "unknown" : String(d.market.uniqueSellers), evidenceId: ids.uniqueSellers },
+      { label: "Sellers", display: d.market.uniqueSellers === null ? "not counted" : String(d.market.uniqueSellers), evidenceId: ids.uniqueSellers },
     ],
     reason: reason ?? st(c.verdict.reasons[0]?.text ?? d.opportunity.summary, c.verdict.reasons[0]?.evidenceIds ?? [ids.opportunity]),
   };

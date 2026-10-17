@@ -96,6 +96,7 @@ console.log(`Supabase persistence e2e — phase ${PHASE} against ${BASE}`);
 
 if (PHASE === "setup") {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(() => { try { localStorage.setItem("arbitra.advanced", "open"); } catch {} });
   page = await context.newPage();
   watch(page);
   const state = {};
@@ -238,6 +239,7 @@ if (PHASE === "setup") {
 if (PHASE === "verify") {
   const state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: A_SESSION });
+  await context.addInitScript(() => { try { localStorage.setItem("arbitra.advanced", "open"); } catch {} });
   page = await context.newPage();
   watch(page);
 
@@ -326,6 +328,7 @@ if (PHASE === "verify") {
 if (PHASE === "isolation") {
   const state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(() => { try { localStorage.setItem("arbitra.advanced", "open"); } catch {} });
   page = await context.newPage();
   watch(page);
   const id = state.productId;

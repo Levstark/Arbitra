@@ -37,7 +37,8 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
   const downgradeIf: string[] = [];
   const cls = d.classification?.code ?? null;
   const opp = d.opportunity.score;
-  const soldDemand = d.salesEvidence === "own_sales" || d.salesEvidence === "research" || d.salesEvidence === "real";
+  // eBay sold results the user captured and Arbitra matched to THIS product count as sold data
+  const soldDemand = d.salesEvidence === "own_sales" || d.salesEvidence === "research" || d.salesEvidence === "real" || (d.salesEvidence === "observed" && d.evidence?.market?.demandScope === "product");
   const warnKeys = new Set(["demand_competition", "demand_margin", "risk_profit", "supplier_sale"]);
   const keyWarnings = cross.filter((c) => c.stance === "warns" && warnKeys.has(c.key));
   const clsRef = e.classification ? [e.classification] : [];
@@ -62,7 +63,7 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
     } else {
       if (opp === null || opp < R.strongSellOpportunity) strongBlockers.push({ text: `Opportunity ${opp ?? "unscored"}${opp !== null ? "/100" : ""} is below ${R.strongSellOpportunity} for SELL · STRONG EVIDENCE.`, evidenceIds: [e.opportunity] });
       if (conf.score < R.strongSellConfidence) strongBlockers.push({ text: `Analyst confidence ${conf.score}/100 is below ${R.strongSellConfidence}.`, evidenceIds: [] });
-      if (!soldDemand) strongBlockers.push({ text: "Demand isn't backed by sold data (own sales, eBay Product Research or reported sold history).", evidenceIds: [e.salesAvailability] });
+      if (!soldDemand) strongBlockers.push({ text: "Demand isn't backed by sold data (own sales, matched eBay sold results, eBay Product Research or reported sold history).", evidenceIds: [e.salesAvailability] });
       if (independentSources < 2) strongBlockers.push({ text: `Only ${independentSources} independent source${independentSources === 1 ? "" : "s"}.`, evidenceIds: [] });
       keyWarnings.forEach((w) => strongBlockers.push({ text: w.text, evidenceIds: w.evidenceIds, tone: "warning" }));
     }
@@ -118,7 +119,7 @@ export function productVerdict(d: ProductDossier, e: DossierEvidenceIds, conf: A
 
   // what would move it
   if (rank(v) < rank("SELL") && rank(v) >= rank("RESEARCH_MORE")) {
-    if (!soldDemand) upgradeIf.push("Sold-data evidence: import eBay Product Research for this product's search, or your own Seller Hub sales.");
+    if (!soldDemand) upgradeIf.push("Sold-data evidence: capture this product's eBay sold results, import eBay Product Research for its search, or your own Seller Hub sales.");
     if (d.profit.marginPct === null) upgradeIf.push("A supplier price and a selling price, so the margin can be calculated.");
     else if (d.profit.salePriceBasis !== "research_sold" && d.profit.salePriceBasis !== "observed_sold" && d.profit.salePriceBasis !== "target") upgradeIf.push("An average SOLD price (eBay Product Research) instead of asking prices.");
     if (contradictions.length) upgradeIf.push("Evidence that resolves the contradiction(s) above (e.g. newer own-store data).");

@@ -94,7 +94,7 @@ export function evidenceStrength(d: ProductDossier, now: Date, opts: { contradic
   const reasons: string[] = [];
 
   if (p.supplierPrice === null) gaps.push({ key: "supplier_price", label: "Supplier price", why: "Profit can't be worked out without what the item costs you.", blocking: true, actions: [a.capture, a.manual] });
-  else if (p.missing.includes("Supplier delivery")) gaps.push({ key: "supplier_delivery", label: "Supplier delivery cost", why: "The supplier's delivery charge is unknown, so the true cost isn't known.", blocking: true, actions: [a.capture, a.manual] });
+  else if (p.missing.includes("Supplier delivery")) gaps.push({ key: "supplier_delivery", label: "Supplier delivery cost", why: "The supplier's delivery charge isn't shown yet, so the true cost can't be worked out.", blocking: true, actions: [a.capture, a.manual] });
   if (p.salePrice === null) gaps.push({ key: "sale_price", label: "A selling price", why: "There is no sold price (or your own target) to price against.", blocking: true, actions: [a.research, a.target] });
 
   const se = d.salesEvidence;
@@ -103,7 +103,8 @@ export function evidenceStrength(d: ProductDossier, now: Date, opts: { contradic
   const marketProduct = se === "observed" && ev?.market?.demandScope === "product";
   const demandScope: DemandScope = se === "own_sales" || ((se === "real" || se === "observed") && matched) || marketProduct ? "product" : se === "research" || se === "real" || se === "observed" ? "query" : se === "estimated" ? "estimate" : "none";
   if (demandScope === "none") gaps.push({ key: "demand", label: "Demand evidence", why: "Nothing shows this item actually sells. Page indicators, review counts and search interest are context, not sales.", blocking: true, actions: [a.market, a.research, a.sales] });
-  if (d.market.uniqueSellers === null && ev?.research?.sellerCount == null) gaps.push({ key: "competition", label: "Competition", why: "The number of competing sellers is unknown.", blocking: false, actions: [a.research] });
+  const marketSellers = ev?.market?.competition.scope === "product" ? ev.market.competition.sellers : null;
+  if (d.market.uniqueSellers === null && ev?.research?.sellerCount == null && marketSellers == null) gaps.push({ key: "competition", label: "Competition", why: "Competing sellers haven't been counted yet.", blocking: false, actions: [a.market, a.research] });
   if (p.ownPostage === null && p.supplierPrice !== null && p.salePrice !== null) gaps.push({ key: "postage", label: "Your postage cost", why: "Profit shown EXCLUDES what you pay to post each order — set it once in Settings.", blocking: false, actions: [a.postage] });
 
   const supplierAgeDays = p.supplierPriceSource === "supplier_observation" && ev?.supplier ? ageDays(ev.supplier.observedAt, now) : p.supplierPrice !== null && d.analysedAt ? ageDays(d.analysedAt, now) : null;

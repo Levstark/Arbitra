@@ -182,7 +182,8 @@ export function productSummary(i: SummaryInput): ProductSummary {
   for (const t of brief.thinks.filter((t) => /^Estimated profit/i.test(t))) push(t);
   if (m.contradiction) push(`Evidence disagrees: ${m.contradiction}.`);
   if (m.seasonality.seasonClass !== "EVERGREEN" && m.hasMarketData) push(`${m.seasonality.label}: ${m.seasonality.detail}`);
-  for (const t of brief.thinks) push(t);
+  // the market line above already states demand for the chosen period — skip a second demand figure
+  for (const t of brief.thinks) if (!/^Demand\b/i.test(t)) push(t);
 
   // ---------------- WHAT TO DO NEXT (≤ 3) ----------------
   const next: BriefAction[] = [];

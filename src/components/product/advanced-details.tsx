@@ -12,8 +12,9 @@ const KEY = "arbitra.advanced";
  */
 export function AdvancedDetails({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  // opens done by code (hash link, remembered choice) aren't saved as the user's choice
-  const auto = useRef(false);
+  // an open done by code (hash link, remembered choice) isn't saved as the user's choice; holds the
+  // state code set until its toggle event arrives (events coalesce, so compare the final state)
+  const auto = useRef<boolean | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -53,9 +54,10 @@ export function AdvancedDetails({ children }: { children: React.ReactNode }) {
       data-testid="advanced-details"
       onToggle={(e) => {
         const isOpen = (e.currentTarget as HTMLDetailsElement).open;
-        if (auto.current) {
-          auto.current = false;
-          return;
+        if (auto.current !== null) {
+          const set = auto.current;
+          auto.current = null;
+          if (isOpen === set) return;
         }
         try {
           window.localStorage.setItem(KEY, isOpen ? "open" : "closed");

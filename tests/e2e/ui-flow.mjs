@@ -15,6 +15,7 @@ const problems = [];
 const problemDetails = [];
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+await context.addInitScript(() => { try { localStorage.setItem("arbitra.advanced", "open"); } catch {} }); // detail sections are checked here; the closed default is covered by market-intelligence-flow
 const page = await context.newPage();
 let currentStep = "setup";
 
