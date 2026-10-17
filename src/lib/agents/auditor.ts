@@ -2,6 +2,7 @@ import { confidenceLevelForScore } from "@/lib/intelligence/core";
 import type { ProductCase } from "@/lib/analyst/case";
 import { ungroundedNumbers } from "@/lib/analyst/guards";
 import { ageInDays } from "@/lib/analyst/provenance";
+import { SALE_BASIS_LABEL } from "@/lib/analyst/dossier";
 import type { EvidenceRef, Statement } from "@/lib/analyst/types";
 import type { AgentContext, AgentDefinition } from "./context";
 import { inferredShareOf } from "./specialists";
@@ -35,11 +36,12 @@ const SOLD_PRICE_KEYS = [":research-avg-sold"];
 const ASKING_KEYS = [":market-median", ":market-lowest", ":listings-median", ":listings-lowest"];
 const VOLUME_KEYS = [":research-total-sold", ":own-units", ":own-units30"];
 const OWN_VOLUME = /^own:(units|velocity|monthly|product:\d+)$/;
-const SOLD_BASIS = "eBay Product Research average sold price (user supplied)";
+/** Sold-price bases: Product Research average sold price, or the median of matched eBay sales you captured. */
+const SOLD_BASES = new Set<string>([SALE_BASIS_LABEL.research_sold, SALE_BASIS_LABEL.observed_sold]);
 
 const endsWithAny = (id: string, keys: string[]) => keys.some((k) => id.endsWith(k));
-export const isSoldPriceEvidence = (e: EvidenceRef) => endsWithAny(e.id, SOLD_PRICE_KEYS) || (e.id.endsWith(":sale-price") && e.source === SOLD_BASIS) || e.id === "own:asp";
-export const isAskingPriceEvidence = (e: EvidenceRef) => endsWithAny(e.id, ASKING_KEYS) || (e.id.endsWith(":sale-price") && e.source !== SOLD_BASIS && e.provenance !== "USER_SUPPLIED");
+export const isSoldPriceEvidence = (e: EvidenceRef) => endsWithAny(e.id, SOLD_PRICE_KEYS) || (e.id.endsWith(":sale-price") && SOLD_BASES.has(e.source)) || e.id === "own:asp";
+export const isAskingPriceEvidence = (e: EvidenceRef) => endsWithAny(e.id, ASKING_KEYS) || (e.id.endsWith(":sale-price") && !SOLD_BASES.has(e.source) && e.provenance !== "USER_SUPPLIED");
 export const isSalesVolumeEvidence = (e: EvidenceRef) => endsWithAny(e.id, VOLUME_KEYS) || OWN_VOLUME.test(e.id);
 const isReviewEvidence = (e: EvidenceRef) => e.kind === "reviews";
 const isTrendEvidence = (e: EvidenceRef) => e.kind === "trend";

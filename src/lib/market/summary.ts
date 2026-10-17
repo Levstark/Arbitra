@@ -150,8 +150,8 @@ export function productSummary(i: SummaryInput): ProductSummary {
       key: "profit",
       label: "Est. profit / sale",
       value: money(p.net, cur),
-      detail: `${CERTAINTY_LABELS[p.certainty]}${p.marginPct !== null ? ` · ${Math.round(p.marginPct)}% margin` : ""}${p.excludesPostage ? " · before your postage" : ""}`,
-      tone: p.net <= 0 ? "bad" : p.excludesPostage ? "warn" : "good",
+      detail: `${CERTAINTY_LABELS[p.certainty]}${p.marginPct !== null ? ` · ${Math.round(p.marginPct)}% margin` : ""}${p.excludesPostage ? " · before your postage" : ""}${p.meetsMinimums === false ? " · below your minimums" : ""}`,
+      tone: p.net <= 0 ? "bad" : p.excludesPostage || p.meetsMinimums === false ? "warn" : "good",
       state: p.excludesPostage ? "minimum" : "measured",
     });
   } else {
@@ -188,7 +188,7 @@ export function productSummary(i: SummaryInput): ProductSummary {
     else if (c.gap === "STALE_MARKET_DATA") push("Competition needs a fresh active-listings capture");
     if (m.contradiction) push(`Evidence disagrees: ${m.contradiction}`);
     const p = brief.profit;
-    if (p.net !== null) push(`Estimated profit ${money(p.net, cur)} per sale${p.marginPct !== null ? ` (${Math.round(p.marginPct)}% margin)` : ""}${p.excludesPostage ? " before your postage" : ""}`);
+    if (p.net !== null) push(`Estimated profit ${money(p.net, cur)} per sale${p.marginPct !== null ? ` (${Math.round(p.marginPct)}% margin)` : ""}${p.excludesPostage ? " before your postage" : ""}${p.meetsMinimums === false ? " — below your minimums" : ""}`);
     else push("Profit needs a sold price for this product");
   }
 

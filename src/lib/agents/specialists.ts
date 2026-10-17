@@ -340,7 +340,7 @@ function profitJudge(ctx: AgentContext, d: ProductDossier, data: AnalystData) {
   const claims: Claim[] = [];
   if (p.marginPct !== null && c.ids.margin) claims.push({ kind: "margin", text: `Estimated margin ${pct(p.marginPct)}.`, value: p.marginPct, evidenceIds: [c.ids.margin], subjectId: d.productId });
   if (p.salePrice !== null && c.ids.salePrice) {
-    if (p.salePriceBasis === "research_sold" || p.salePriceBasis === "observed_sold") claims.push({ kind: "sold_price", text: `Selling price ${money(p.salePrice, d.currency)} is an average SOLD price.`, value: p.salePrice, evidenceIds: ids(c.ids.salePrice, c.ids.researchAvgSold), subjectId: d.productId });
+    if (p.salePriceBasis === "research_sold" || p.salePriceBasis === "observed_sold") claims.push({ kind: "sold_price", text: p.salePriceBasis === "observed_sold" ? `Selling price ${money(p.salePrice, d.currency)} is the median SOLD price of matched eBay sales.` : `Selling price ${money(p.salePrice, d.currency)} is an average SOLD price.`, value: p.salePrice, evidenceIds: ids(c.ids.salePrice, c.ids.researchAvgSold), subjectId: d.productId });
     else if (asking) claims.push({ kind: "asking_price", text: `Selling price ${money(p.salePrice, d.currency)} is an asking price.`, value: p.salePrice, evidenceIds: [c.ids.salePrice], subjectId: d.productId });
   }
   const missing = p.missing.map((m) => st(`${m} — unavailable.`, [], "warning"));

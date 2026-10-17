@@ -26,6 +26,9 @@ const { loadImportedEvidence } = await import("@/lib/services/ingestion/evidence
 const { getProductMarketView, getMarketCaptureTarget } = await import("@/lib/services/market/market-intelligence-service");
 const { getProductCase, getProductDecisions } = await import("@/lib/services/analyst/product-case-service");
 const { productBrief } = await import("@/lib/analyst/brief");
+const { runMultiAgent } = await import("@/lib/services/agents/engine");
+const { askAnalyst } = await import("@/lib/services/analyst/engine");
+const { decisionFromAnyVerdict } = await import("@/lib/analyst/decision");
 
 const NOW = new Date();
 const DAY = 86_400_000;
@@ -118,6 +121,20 @@ describe("STATUS 4 Way Socket Extension Lead (4WS1M20)", () => {
     expect(plan.state).toBe("READY");
     expect(plan.nextAction).toMatchObject({ kind: "FIX_GAP", label: "Set your postage cost" });
     expect(plan.followUps.some((a) => /product research/i.test(a.label))).toBe(false);
+  });
+
+  it("the AI Analyst and ARBITRA CORE agree with the product page — a matched SOLD median is sold evidence, not an asking price", async () => {
+    const pc = await getProductCase(userId, productId, NOW, h.db);
+    const page = decisionFromAnyVerdict(pc!.case.verdict.code);
+    const a = await askAnalyst(userId, { question: "Is this selling?", productIds: [productId] }, { db: h.db, now: NOW, persist: false });
+    expect(decisionFromAnyVerdict(a.answer.verdict?.code)).toBe(page);
+    const text = JSON.stringify(a.answer.why ?? []) + JSON.stringify(a.answer.reasoning ?? "");
+    expect(JSON.stringify(a.answer)).toMatch(/strongly matched eBay sold result/);
+    expect(text).not.toMatch(/bestseller|best seller|definitely/i);
+    const run = await runMultiAgent(userId, { objective: "Should I sell this?", productIds: [productId] }, { db: h.db, now: NOW, persist: false });
+    const core = (run as unknown as { result?: { core: { verdict: string; policy: Array<{ rule: string; detail: string }> } }; core?: { verdict: string; policy: Array<{ rule: string; detail: string }> } }).result?.core ?? (run as unknown as { core: { verdict: string; policy: Array<{ rule: string; detail: string }> } }).core;
+    expect(core.policy.map((p) => p.detail).join(" ")).not.toMatch(/ASKING price as a sold price/);
+    expect(decisionFromAnyVerdict(core.verdict)).toBe(page);
   });
 
   it("a week later the same captures are history: competition needs a refresh, the plan says REFRESH", async () => {

@@ -70,6 +70,8 @@ export interface ProductBrief {
     marginPct: number | null;
     certainty: Certainty;
     excludesPostage: boolean;
+    /** False when the estimate is below your minimum profit or margin (Settings); null when unknown. */
+    meetsMinimums: boolean | null;
     note: string;
     /** The inputs behind the estimate — prefill for the calculators so every screen starts from the same numbers. */
     inputs: { supplierPrice: number | null; supplierShipping: number | null; salePrice: number | null; salePriceNote: string; ownPostage: number | null };
@@ -244,6 +246,7 @@ export function productBrief(c: ProductCase, product: SourceProduct, fees: FeeSe
       marginPct: p.marginPct,
       certainty: profitCertainty,
       excludesPostage,
+      meetsMinimums: p.netProfit === null ? null : p.meetsMinMargin === false || p.meetsMinProfit === false ? false : p.meetsMinMargin === null && p.meetsMinProfit === null ? null : true,
       note: profitNote,
       inputs: { supplierPrice: p.supplierPrice, supplierShipping: deliveryKnown ? supplierDelivery : null, salePrice: p.salePrice, salePriceNote: p.salePrice === null ? "No sold price yet — enter your target" : `${lines[0].note} (${CERTAINTY_LABELS[lines[0].certainty]})`, ownPostage: postage },
     },
