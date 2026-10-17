@@ -1,4 +1,4 @@
-import { guidedActiveSearchUrl, isArbitraPage, parseGuidedMarketContext, type GuidedMarketContext } from "@/lib/companion/guided-market";
+import { guidedActiveSearchUrl, inferGuidedMarketContext, isArbitraPage, parseGuidedMarketContext, type GuidedMarketContext } from "@/lib/companion/guided-market";
 import type { CaptureDraft, ExtractResult } from "@/lib/companion/adapters/types";
 import { FIELD_LABELS, PROVENANCE_CATEGORY_LABELS, type FieldOrigin, type ProvenanceCategory } from "@/lib/companion/fields";
 import { applyEdits, buildPayload, parseTrendValues, type EditValue } from "@/lib/companion/payload";
@@ -174,7 +174,11 @@ async function readPage(opts: { useSelection?: boolean; forceGeneric?: boolean }
       const q = out.draft.results?.query ? normQuery(out.draft.results.query) : null;
       if (!state.productId && q) {
         const hits = state.products.filter((p) => p.query && normQuery(p.query) === q);
-        if (hits.length === 1) state.productId = hits[0].id;
+        if (hits.length === 1) {
+          state.productId = hits[0].id;
+          // after eBay's sign-in redirect the guided link's fragment is gone — keep guiding from the filters
+          if (!state.guided && state.tabUrl) state.guided = inferGuidedMarketContext(state.tabUrl, hits[0].id);
+        }
       }
     }
   } catch (err) {

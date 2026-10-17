@@ -31,6 +31,19 @@ export function attachGuidedMarketContext(value: string, productId: string, step
   return url.toString();
 }
 
+/**
+ * eBay asks for sign-in before it shows sold results, and its sign-in redirect drops the URL
+ * fragment. When a public search page's query is the one Arbitra generated for a product (the
+ * caller has already matched it), the step comes from the page's own filters instead.
+ */
+export function inferGuidedMarketContext(value: string, productId: string): GuidedMarketContext | null {
+  const url = publicSearch(value);
+  if (!url || !UUID.test(productId)) return null;
+  const on = (k: string) => [...url.searchParams].some(([key, v]) => key.toLowerCase() === k && v === "1");
+  const step: GuidedMarketStep | null = on("lh_sold") ? "sold" : on("lh_complete") ? null : "active";
+  return step ? { productId: productId.toLowerCase(), step } : null;
+}
+
 /** Explicit user navigation after sold capture. Keep product-specific filters; remove sold/completed and page/sort. */
 export function guidedActiveSearchUrl(value: string, productId: string): string | null {
   const url = publicSearch(value);

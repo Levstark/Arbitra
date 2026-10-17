@@ -30,6 +30,13 @@
     if (!parseGuidedMarketContext(url.toString())) throw new Error("The research step does not match the eBay search filters.");
     return url.toString();
   }
+  function inferGuidedMarketContext(value, productId) {
+    const url = publicSearch(value);
+    if (!url || !UUID.test(productId)) return null;
+    const on = (k) => [...url.searchParams].some(([key, v]) => key.toLowerCase() === k && v === "1");
+    const step = on("lh_sold") ? "sold" : on("lh_complete") ? null : "active";
+    return step ? { productId: productId.toLowerCase(), step } : null;
+  }
   function guidedActiveSearchUrl(value, productId) {
     const url = publicSearch(value);
     if (!url || !UUID.test(productId)) return null;
@@ -321,7 +328,10 @@
         const q = out.draft.results?.query ? normQuery(out.draft.results.query) : null;
         if (!state.productId && q) {
           const hits = state.products.filter((p) => p.query && normQuery(p.query) === q);
-          if (hits.length === 1) state.productId = hits[0].id;
+          if (hits.length === 1) {
+            state.productId = hits[0].id;
+            if (!state.guided && state.tabUrl) state.guided = inferGuidedMarketContext(state.tabUrl, hits[0].id);
+          }
         }
       }
     } catch (err) {

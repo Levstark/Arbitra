@@ -95,6 +95,7 @@ export function MarketResearchDialog({ productId, title, query, action }: { prod
                 Open eBay sold results <ArrowUpRight aria-hidden />
               </a>
             </Button>
+            {soldDone ? null : <p className="text-[11px] leading-snug text-muted-foreground" data-testid="sold-signin-note">eBay may ask you to sign in before it shows sold results. Sign in on eBay as usual — Arbitra never sees your eBay login.</p>}
           </li>
           <li className="space-y-2">
             <p className="flex items-center gap-2 font-medium">
