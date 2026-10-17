@@ -1,5 +1,6 @@
 import { guidedActiveSearchUrl, inferGuidedMarketContext, isArbitraPage, parseGuidedMarketContext, type GuidedMarketContext } from "@/lib/companion/guided-market";
 import type { CaptureDraft, ExtractResult } from "@/lib/companion/adapters/types";
+import { sellerScopeOf } from "@/lib/market/seller-scope";
 import { FIELD_LABELS, PROVENANCE_CATEGORY_LABELS, type FieldOrigin, type ProvenanceCategory } from "@/lib/companion/fields";
 import { applyEdits, buildPayload, parseTrendValues, type EditValue } from "@/lib/companion/payload";
 
@@ -171,7 +172,8 @@ async function readPage(opts: { useSelection?: boolean; forceGeneric?: boolean }
       state.edits = {};
       state.outcome = null;
       // a results page whose search is the one Arbitra generated for a product links to it automatically
-      const q = out.draft.results?.query ? normQuery(out.draft.results.query) : null;
+      // (never one seller's page: that is Seller Intelligence evidence, not a product's market)
+      const q = out.draft.results?.query && !sellerScopeOf(state.tabUrl).scoped ? normQuery(out.draft.results.query) : null;
       if (!state.productId && q) {
         const hits = state.products.filter((p) => p.query && normQuery(p.query) === q);
         if (hits.length === 1) {

@@ -47,7 +47,7 @@
   }
   var PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)|\.(local|internal|lan|home|corp)$/i;
   var PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./;
-  var EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat"];
+  var EBAY_SEARCH_PARAMS = ["_nkw", "lh_sold", "lh_complete", "lh_itemcondition", "lh_bin", "lh_auction", "lh_prefloc", "_udlo", "_udhi", "_sop", "_pgn", "_ipg", "_sacat", "_ssn", "_sasl"];
   function keptParams(host) {
     if (/(^|\.)trends\.google\./.test(host)) return ["q", "geo", "date", "gprop", "cat"];
     if (/(^|\.)amazon\./.test(host)) return [];

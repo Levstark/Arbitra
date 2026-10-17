@@ -1,5 +1,6 @@
 import { eq, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
+import { isSellerPageFor } from "@/lib/market/seller-scope";
 import type { AccountDeletionNotification } from "@/lib/providers/ebay/notifications";
 
 /**
@@ -107,6 +108,21 @@ export async function processAccountDeletion(db: Db, n: AccountDeletionNotificat
             .update(schema.companionCaptures)
             .set({ payload: sql`regexp_replace(${schema.companionCaptures.payload}::text, ${jsonValue}, ${replacement}, 'gi')::jsonb` })
             .where(sql`${schema.companionCaptures.payload}::text ~* ${jsonValue}`);
+          // Seller Intelligence: the user's captures of THIS seller's own search pages (`_ssn=<name>`)
+          // are about the deleted user and carry the username in their URL — remove them (their market
+          // snapshots and rows cascade). Exact seller filter only: `clockhub_uk` never removes `clockhub_uk2`.
+          const pageCaptures = await tx
+            .select({ id: schema.companionCaptures.id, url: schema.companionCaptures.sourceUrl })
+            .from(schema.companionCaptures)
+            .where(sql`position(${name} in lower(${schema.companionCaptures.sourceUrl})) > 0`);
+          const captureIds = pageCaptures.filter((p) => isSellerPageFor(p.url, name)).map((p) => p.id);
+          if (captureIds.length) await tx.delete(schema.companionCaptures).where(inArray(schema.companionCaptures.id, captureIds));
+          const pageSnaps = await tx
+            .select({ id: schema.marketSnapshots.id, url: schema.marketSnapshots.sourceUrl })
+            .from(schema.marketSnapshots)
+            .where(sql`position(${name} in lower(${schema.marketSnapshots.sourceUrl})) > 0`);
+          const snapIds = pageSnaps.filter((p) => isSellerPageFor(p.url, name)).map((p) => p.id);
+          if (snapIds.length) await tx.delete(schema.marketSnapshots).where(inArray(schema.marketSnapshots.id, snapIds));
         }
       }
 

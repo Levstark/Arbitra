@@ -51,6 +51,22 @@
     }
   }
 
+  // src/lib/market/seller-scope.ts
+  var NONE = { scoped: false, seller: null };
+  function sellerScopeOf(rawUrl) {
+    let url;
+    try {
+      url = new URL(rawUrl ?? "");
+    } catch {
+      return NONE;
+    }
+    if (!/(^|\.)ebay\.[a-z.]+$/i.test(url.hostname) || !url.pathname.startsWith("/sch/")) return NONE;
+    const values = (name) => [...url.searchParams].filter(([k]) => k.toLowerCase() === name).flatMap(([, v]) => v.split(",")).map((v) => v.trim().toLowerCase()).filter(Boolean);
+    const sellers = [.../* @__PURE__ */ new Set([...values("_ssn"), ...values("_sasl")])];
+    if (!sellers.length) return NONE;
+    return { scoped: true, seller: sellers.length === 1 ? sellers[0] : null };
+  }
+
   // src/lib/companion/fields.ts
   var BROWSER_CAPTURE_VERSION = 1;
   var PROVENANCE_CATEGORY_LABELS = {
@@ -325,7 +341,7 @@
         state.draft = out.draft;
         state.edits = {};
         state.outcome = null;
-        const q = out.draft.results?.query ? normQuery(out.draft.results.query) : null;
+        const q = out.draft.results?.query && !sellerScopeOf(state.tabUrl).scoped ? normQuery(out.draft.results.query) : null;
         if (!state.productId && q) {
           const hits = state.products.filter((p) => p.query && normQuery(p.query) === q);
           if (hits.length === 1) {

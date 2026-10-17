@@ -22,6 +22,7 @@ import { getProductIntelligence } from "../intelligence/intelligence-service";
 import { loadUserSettings, recordImportObservation } from "../intelligence/observation-service";
 import { addToWatchlist } from "../watchlist-service";
 import { loadProductRow, storeMarketCapture } from "../market/market-capture";
+import { sellerScopeOf } from "@/lib/market/seller-scope";
 
 /**
  * Browser Companion captures → Arbitra.
@@ -262,6 +263,10 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
   } else {
     target = matchProduct(products, f);
   }
+  // One seller's search page (`_ssn` / `_sasl`) is Seller Intelligence evidence. It is never linked to a
+  // product: its listings would read as the product's whole market (one "competitor", one seller's sales).
+  const sellerScope = c.pageType === "search_results" ? sellerScopeOf(f.url) : null;
+  if (sellerScope?.scoped) target = null;
 
   // 3. duplicate: same page, same values, same day → recorded in history, no new observations
   const key = dedupeKey("browser_capture", [canonicalProductUrl(f.url), JSON.stringify(c.product), c.capturedAt.slice(0, 10), c.pageType, c.product?.price, c.product?.availability, c.product?.starRating, c.product?.reviewCount, c.listing?.price, c.listing?.postage, c.listing?.soldIndicator, c.reviews?.averageRating, c.reviews?.reviewCount, c.reviews?.excerpts.length, c.trend?.query, c.trend?.values.length, c.supplier?.price, c.results ? `${c.results.kind}|${c.results.query}|${c.results.pageNumber}|${c.results.totalResults}|${c.results.items.map((i) => `${i.itemId ?? i.title}:${i.price}:${i.endedAt ?? ""}`).join(",")}` : null]);
@@ -317,7 +322,12 @@ export async function processBrowserCapture(userId: string, raw: unknown, opts: 
     created = Boolean(row) && !products.some((p) => p.id === row.id);
   }
   if (!target && c.pageType === "listing") warnings.push("This listing isn't linked to one of your products — choose a product in the companion to compare it.");
-  if (!target && c.pageType === "search_results") warnings.push("These results aren't linked to one of your products — choose the product in the companion so Arbitra can match them.");
+  if (!target && c.pageType === "search_results")
+    warnings.push(
+      sellerScope?.scoped
+        ? `Saved to Seller Intelligence${sellerScope.seller ? ` for ${sellerScope.seller}` : ""}. One seller's page is never counted as a product's market.`
+        : "These results aren't linked to one of your products — choose the product in the companion so Arbitra can match them.",
+    );
 
   // 5. capture history row
   const [captureRow] = await d.insert(schema.companionCaptures).values({ ...baseRow, productId: target?.id ?? null, status: "saved" }).returning();

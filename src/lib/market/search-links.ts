@@ -79,8 +79,9 @@ export function normaliseSellerUsername(raw: string | null | undefined): string 
 
 /**
  * Public eBay pages for one seller. eBay exposes a seller's listings through the `_ssn` search
- * filter, so these are ordinary search-result pages: no sign-in, no private data, nothing that
- * needs the official API. The user opens them; the Companion captures them like any other page.
+ * filter, so these are ordinary search-result pages: no private data, nothing that needs the
+ * official API (eBay may ask the user to sign in before it shows sold results). The user opens
+ * them; the Companion captures them, and they are kept apart from every product's market.
  */
 export function ebaySellerSearchLinks(seller: string, keyword?: string | null): { profile: string; active: string; sold: string } | null {
   const user = normaliseSellerUsername(seller);

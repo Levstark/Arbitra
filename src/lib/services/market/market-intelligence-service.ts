@@ -7,6 +7,7 @@ import { seasonalRelevance } from "@/lib/intelligence/seasonal";
 import { buildMarketIntelligence, rankInputFor, type MarketIntelligence, type ResearchInput } from "@/lib/market/intelligence";
 import { marketRank, type MarketRank } from "@/lib/market/ranking";
 import { ebaySearchLinks, marketQuery } from "@/lib/market/search-links";
+import { sellerScopeOf } from "@/lib/market/seller-scope";
 import { PERIOD_LABELS, PERIODS, type BestOffer, type MarketRow, type MarketSnapshot, type MatchClass, type Period, type RowStatus, type SnapshotKind } from "@/lib/market/types";
 
 /**
@@ -78,7 +79,8 @@ export async function loadMarketHistory(db: Db, userId: string, productIds: stri
     rowsBySnap.set(r.snapshotId, list);
   }
   for (const s of snaps) {
-    if (!s.productId) continue;
+    // one seller's search page is Seller Intelligence evidence, never a sample of the product's market
+    if (!s.productId || sellerScopeOf(s.sourceUrl).scoped) continue;
     const h = out.get(s.productId) ?? { snapshots: [], rows: [] };
     h.snapshots.push(toSnapshot(s));
     h.rows.push(...(rowsBySnap.get(s.id) ?? []).map(toRow));
