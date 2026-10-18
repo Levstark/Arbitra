@@ -78,12 +78,16 @@ function groupCandidate(p: SellerProduct, kind: "ebay_search" | "ebay_seller", l
 
 /** Everything the radar reads for one user (exported for tests). */
 export async function loadRadarInput(db: Db, userId: string, now: Date): Promise<RadarInput> {
-  const settings = await loadUserSettings(db, userId);
   const marketSince = new Date(now.getTime() - MARKET_DAYS * 86_400_000);
-  const [bundle, actions, snapRows, supplierRows, researchRows, listingRows] = await Promise.all([
+  // unlinked eBay results pages and their rows load alongside the product case files
+  const snapPromise = db.select().from(schema.marketSnapshots).where(and(eq(schema.marketSnapshots.userId, userId), isNull(schema.marketSnapshots.productId), inArray(schema.marketSnapshots.kind, ["search", "sold", "completed"]), gte(schema.marketSnapshots.observedAt, marketSince))).orderBy(desc(schema.marketSnapshots.observedAt)).limit(2_000);
+  const snapObsPromise = snapPromise.then((rows) => (rows.length ? db.select().from(schema.marketObservations).where(and(eq(schema.marketObservations.userId, userId), inArray(schema.marketObservations.snapshotId, rows.map((s) => s.id)))).limit(MAX_ROWS) : []));
+  const [settings, bundle, actions, snapRows, snapObs, supplierRows, researchRows, listingRows] = await Promise.all([
+    loadUserSettings(db, userId),
     buildDossiers(db, userId, { limit: 200, now }),
     db.select().from(schema.opportunityActions).where(eq(schema.opportunityActions.userId, userId)).limit(5_000),
-    db.select().from(schema.marketSnapshots).where(and(eq(schema.marketSnapshots.userId, userId), isNull(schema.marketSnapshots.productId), inArray(schema.marketSnapshots.kind, ["search", "sold", "completed"]), gte(schema.marketSnapshots.observedAt, marketSince))).orderBy(desc(schema.marketSnapshots.observedAt)).limit(2_000),
+    snapPromise,
+    snapObsPromise,
     db.select().from(schema.supplierObservations).where(and(eq(schema.supplierObservations.userId, userId), isNull(schema.supplierObservations.productId), gte(schema.supplierObservations.observedAt, new Date(now.getTime() - SUPPLIER_DAYS * 86_400_000)))).orderBy(desc(schema.supplierObservations.observedAt)).limit(1_000),
     db.select().from(schema.marketResearchObservations).where(and(eq(schema.marketResearchObservations.userId, userId), isNull(schema.marketResearchObservations.productId), gte(schema.marketResearchObservations.observedAt, new Date(now.getTime() - RESEARCH_DAYS * 86_400_000)))).orderBy(desc(schema.marketResearchObservations.observedAt)).limit(200),
     db.select().from(schema.listingObservations).where(and(eq(schema.listingObservations.userId, userId), isNull(schema.listingObservations.productId))).orderBy(desc(schema.listingObservations.observedAt)).limit(200),
@@ -148,7 +152,7 @@ export async function loadRadarInput(db: Db, userId: string, now: Date): Promise
 
   // 2 + 3. eBay results pages not linked to a product: wider searches, and sellers' own pages
   if (snapRows.length) {
-    const obs = await db.select().from(schema.marketObservations).where(and(eq(schema.marketObservations.userId, userId), inArray(schema.marketObservations.snapshotId, snapRows.map((s) => s.id)))).limit(MAX_ROWS);
+    const obs = snapObs;
     const rowsBySnap = new Map<string, SellerEvidenceRow[]>();
     for (const o of obs) {
       const list = rowsBySnap.get(o.snapshotId) ?? [];

@@ -25,7 +25,7 @@ export function SourceProductCard({ product }: { product: SourceProduct }) {
         </div>
         <div className="flex gap-4">
           <div className="size-24 shrink-0 sm:size-28">
-            <ProductImage src={product.imageUrl} alt={product.title} />
+            <ProductImage src={product.imageUrl} alt={product.title} size={120} />
           </div>
           <div className="min-w-0 space-y-2">
             <h2 className="text-[15px] leading-snug font-medium">{product.title}</h2>

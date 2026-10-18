@@ -228,7 +228,24 @@ try {
     await page.locator('a[href="/discover"]').filter({ hasText: /Find new products/ }).first().waitFor();
   });
 
-  for (const width of [390, 430]) {
+  await step("seller winning products use captured evidence without automatic live API lookup", async () => {
+    const liveCalls = [];
+    const track = r => { if (r.url().includes('/api/sellers/analyse')) liveCalls.push(r.url()); };
+    page.on('request', track);
+    await page.goto(`${BASE}/sellers`);
+    await page.locator('#primary-seller').fill('powerpoint_uk');
+    await page.getByRole('button', { name: "Find this seller's winning products" }).click();
+    await page.waitForURL('**/sellers?seller=powerpoint_uk');
+    await page.getByText(/4WS1M20/).filter({visible:true}).first().waitFor();
+    assert.equal(await page.locator('details').filter({hasText:'Advanced filters and live listing lookup'}).getAttribute('open'), null);
+    assert.deepEqual(liveCalls, []);
+    page.off('request', track);
+    await clean(page, 'seller');
+    await axe(page, 'seller');
+    await page.screenshot({path:path.join(OUT,'1440-seller.png'),fullPage:true});
+  });
+
+  for (const width of [390, 393, 430]) {
     await step(`${width}px phone: the radar fits, the primary action is thumb-sized`, async () => {
       const m = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, storageState: await context.storageState() });
       const mp = await m.newPage();
@@ -240,6 +257,15 @@ try {
       await clean(mp, `radar-${width}`);
       await axe(mp, `radar-${width}`);
       await mp.screenshot({ path: path.join(OUT, `${width}-radar.png`), fullPage: true });
+      for (const [label, route] of [['dashboard','/dashboard'], ['product',`/products/${pid}`], ['seller','/sellers?seller=powerpoint_uk'], ['watchlist','/watchlist'], ['listing',`/studio/listing?product=${pid}`]]) {
+        await mp.goto(BASE + route);
+        await mp.locator('main h1').waitFor();
+        const content = await mp.locator('main').innerText();
+        assert(!/Failed query:|SQLSTATE|\bNaN\b|\[object Object\]|Invalid Date|\bundefined\b|Application error/i.test(content), `${label}-${width}: technical error in UI`);
+        assert(await mp.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}-${width}: horizontal overflow`);
+        await axe(mp, `${label}-${width}`);
+        await mp.screenshot({path:path.join(OUT,`${width}-${label}.png`),fullPage:true});
+      }
       await m.close();
     });
   }

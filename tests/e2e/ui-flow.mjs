@@ -358,6 +358,7 @@ await step("command center: External intelligence freshness row", async () => {
 
 await step("seller research (demo seller)", async () => {
   await page.goto(`${BASE}/sellers`);
+  await page.getByText("Advanced filters and live listing lookup", { exact: true }).click();
   await page.getByRole("button", { name: "homeharbour_uk" }).first().click();
   await page.getByRole("button", { name: "Research seller" }).click();
   await page.getByText("Feedback count").waitFor({ timeout: 30000 });

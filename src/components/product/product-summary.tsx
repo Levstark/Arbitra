@@ -71,7 +71,7 @@ export function ProductSummaryView({ productId, product, brief, summary, plan, n
       <section aria-label="Product and verdict" className="space-y-4">
         <div className="flex items-center gap-4 sm:gap-6">
           <div className="size-24 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-surface-1 p-2 sm:size-32">
-            <ProductImage src={product.imageUrl} alt={product.title} className="size-full rounded-lg object-contain" />
+            <ProductImage src={product.imageUrl} alt={product.title} size={128} priority className="size-full rounded-lg object-contain" />
           </div>
           <div className="min-w-0 space-y-1.5">
             <h1 className="line-clamp-3 text-base leading-snug font-semibold text-balance break-words sm:text-2xl">{product.title}</h1>

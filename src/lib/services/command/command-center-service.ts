@@ -1,5 +1,6 @@
 import "server-only";
 import { getDb, type Db } from "@/lib/db/client";
+import { summarizeProductCase, type ProductDecisionSummary } from "../analyst/product-case-service";
 import { buildCase } from "@/lib/analyst/case";
 import { EvidencePool } from "@/lib/analyst/provenance";
 import { ANALYST_VERDICTS, reasonSubstance, type AnalystVerdict, type ProvenanceClass } from "@/lib/analyst/types";
@@ -51,15 +52,21 @@ export interface StreamEvent {
   tone: "good" | "warn" | "bad" | "info" | "core" | "idle";
 }
 
+/** Market Pulse over the user's own products — streamed separately, never blocking the first viewport. */
+export interface CommandMarket {
+  total: number;
+  sections: Array<{ section: PulseSection; title: string; description: string; count: number; top: Array<{ productId: string; title: string }> }>;
+}
+
 export interface CommandCenter {
   now: string;
   currency: string;
   portfolio: { products: number; inRadar: number; demo: number; watched: number };
   radar: RadarPoint[];
   verdictCounts: Record<AnalystVerdict, number>;
+  decisions: Record<string, ProductDecisionSummary>;
   confidence: { average: number | null; buckets: Record<ConfidenceLevel, number> };
   evidence: { counts: Partial<Record<ProvenanceClass, number>>; total: number; independentShare: number | null; inferredShare: number | null; unavailable: number };
-  market: { total: number; sections: Array<{ section: PulseSection; title: string; description: string; count: number; top: Array<{ productId: string; title: string }> }> };
   signals: { counts7: Record<SignalSeverity, number>; total30: number; recent: Array<{ key: string; title: string; detail: string; severity: SignalSeverity; productId: string; productTitle: string; detectedAt: string; isDemo: boolean }> };
   risk: { flagged: Array<{ productId: string; title: string; verdict: AnalystVerdict; reason: string }>; warnings7: number };
   freshness: Array<{ key: string; label: string; at: string | null; href: string; note: string }>;
@@ -76,21 +83,21 @@ const maxIso = (xs: Array<string | null | undefined>) => xs.filter((x): x is str
 export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Date } = {}): Promise<CommandCenter> {
   const db = opts.db ?? (await getDb());
   const now = opts.now ?? new Date();
-  const settings = await loadUserSettings(db, userId);
-  const [catalog, bundle, pulseItems, signals, runs, conversations, captures, imports, own] = await Promise.all([
+  const settingsPromise = loadUserSettings(db, userId);
+  // External Intelligence is optional: no observations (or no table yet) simply shows "never".
+  const [catalog, bundle, signals, runs, conversations, captures, imports, own, externalLast] = await Promise.all([
     loadCatalog(db, userId, now),
     buildDossiers(db, userId, { productIds: null, limit: RADAR_LIMIT, now }),
-    getPulseItems(userId, db, now),
     loadSignals(db, userId, { sinceDays: 30, limit: 400 }),
     listRuns(userId, db, 8),
     listConversations(userId, db, 5),
     listCaptures(userId, { limit: 12 }, db),
     listImports(userId, 40, db),
     getOwnBusiness(userId, db, now),
+    lastSuccessByProvider(db, userId).catch(() => ({}) as Awaited<ReturnType<typeof lastSuccessByProvider>>),
   ]);
+  const settings = await settingsPromise;
   const titleOf = new Map(catalog.products.map((p) => [p.productId, p.title]));
-  // External Intelligence is optional: no observations (or no table yet) simply shows "never".
-  const externalLast = await lastSuccessByProvider(db, userId).catch(() => ({}) as Awaited<ReturnType<typeof lastSuccessByProvider>>);
 
   // ---- Phase 6 case files: verdict, analyst confidence, provenance ----
   const pool = new EvidencePool(now);
@@ -118,19 +125,6 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
   const usable = evidenceAll.filter((e) => e.provenance !== "UNAVAILABLE");
   const independent = usable.filter((e) => e.provenance !== "INFERRED" && e.provenance !== "DEMO").length;
 
-  // ---- market state (Market Pulse over the user's own products) ----
-  const pulse = buildMarketPulse(pulseItems, {}, now);
-  const market = {
-    total: pulse.total,
-    sections: PULSE_SECTIONS.map((section) => ({
-      section,
-      title: PULSE_SECTION_META[section].title,
-      description: PULSE_SECTION_META[section].description,
-      count: pulse.sectionTotals[section],
-      top: pulse.sections[section].slice(0, 3).map((e) => ({ productId: e.item.productId, title: e.item.title })),
-    })),
-  };
-
   // ---- signals ----
   const since7 = now.getTime() - 7 * DAY;
   const counts7: Record<SignalSeverity, number> = { positive: 0, info: 0, warning: 0, critical: 0 } as Record<SignalSeverity, number>;
@@ -139,8 +133,7 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
 
   // ---- risk ----
   const flagged = cases
-    .filter((c) => c.verdict.code === "AVOID" || c.verdict.code === "STRONG_AVOID" || c.d.classification?.code === "HIGH_RISK" || c.d.productRisks.some((r) => r.severity === 3))
-    .slice(0, 6)
+    .filter((c) => c.verdict.code === "AVOID" || c.verdict.code === "STRONG_AVOID")
     .map((c) => ({ productId: c.d.productId, title: c.d.title, verdict: c.verdict.code, reason: reasonSubstance(c.verdict.reasons[0]?.text ?? c.d.classification?.summary ?? "").slice(0, 140) }));
 
   // ---- data freshness (latest of each evidence source) ----
@@ -198,9 +191,9 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
     portfolio: { products: catalog.products.length, inRadar: radar.length, demo: catalog.products.filter((p) => p.isDemo).length, watched: bundle.dossiers.filter((d) => d.watched).length },
     radar,
     verdictCounts,
+    decisions: Object.fromEntries(cases.map(c => [c.d.productId, summarizeProductCase(c)])),
     confidence: { average: radar.length ? Math.round(radar.reduce((s, p) => s + p.confidence, 0) / radar.length) : null, buckets },
     evidence: { counts, total: evidenceAll.length, independentShare: usable.length ? Math.round((independent / usable.length) * 100) : null, inferredShare: usable.length ? Math.round((usable.filter((e) => e.provenance === "INFERRED").length / usable.length) * 100) : null, unavailable: counts.UNAVAILABLE ?? 0 },
-    market,
     signals: { counts7, total30: signals.length, recent: recentSignals },
     risk: { flagged, warnings7: (counts7.warning ?? 0) + (counts7.critical ?? 0) },
     freshness: freshness.map((f) => ({ ...f, at: iso(f.at) })),
@@ -208,5 +201,21 @@ export async function getCommandCenter(userId: string, opts: { db?: Db; now?: Da
     seasonal,
     own: ownView,
     stream,
+  };
+}
+
+export async function getCommandMarket(userId: string, opts: { db?: Db; now?: Date } = {}): Promise<CommandMarket> {
+  const db = opts.db ?? (await getDb());
+  const now = opts.now ?? new Date();
+  const pulse = buildMarketPulse(await getPulseItems(userId, db, now), {}, now);
+  return {
+    total: pulse.total,
+    sections: PULSE_SECTIONS.map((section) => ({
+      section,
+      title: PULSE_SECTION_META[section].title,
+      description: PULSE_SECTION_META[section].description,
+      count: pulse.sectionTotals[section],
+      top: pulse.sections[section].slice(0, 3).map((e) => ({ productId: e.item.productId, title: e.item.title })),
+    })),
   };
 }

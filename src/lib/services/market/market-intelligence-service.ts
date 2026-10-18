@@ -2,7 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { realEvidence } from "@/lib/data-policy";
 import { getDb, schema, type Db } from "@/lib/db/client";
-import { resolveSettings } from "@/lib/domain/settings";
+import { loadUserSettings } from "../request-cache";
 import { seasonalRelevance } from "@/lib/intelligence/seasonal";
 import { buildMarketIntelligence, rankInputFor, type MarketIntelligence, type ResearchInput } from "@/lib/market/intelligence";
 import { marketRank, type MarketRank } from "@/lib/market/ranking";
@@ -128,22 +128,39 @@ export interface ProductMarketView {
  * among the user's other researched products (same engine, same settings, same moment).
  */
 export async function getProductMarketView(userId: string, productId: string, now: Date = new Date(), dbIn?: Db, opts: { decision?: string; sessionStartedAt?: string } = {}): Promise<ProductMarketView> {
+  return computeProductMarketView(await loadProductMarketInput(userId, productId, now, dbIn), opts);
+}
+
+export type ProductMarketInput = Awaited<ReturnType<typeof loadProductMarketInput>>;
+
+/** The stored reads behind the market view — can start before the product's decision is known. */
+export async function loadProductMarketInput(userId: string, productId: string, now: Date = new Date(), dbIn?: Db) {
   const db = dbIn ?? (await getDb());
-  const [settingsRow] = await db.select({ settings: schema.userSettings.settings }).from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1);
-  const settings = resolveSettings(settingsRow?.settings);
   // the universe: every real product of this user that has market snapshots
-  const withMarket = await db
-    .selectDistinct({ id: schema.marketSnapshots.productId })
-    .from(schema.marketSnapshots)
-    .where(and(eq(schema.marketSnapshots.userId, userId), isNotNull(schema.marketSnapshots.productId), gte(schema.marketSnapshots.observedAt, new Date(now.getTime() - HISTORY_DAYS * 86_400_000))))
-    .limit(500);
+  const [settings, withMarket] = await Promise.all([
+    loadUserSettings(db, userId),
+    db
+      .selectDistinct({ id: schema.marketSnapshots.productId })
+      .from(schema.marketSnapshots)
+      .where(and(eq(schema.marketSnapshots.userId, userId), isNotNull(schema.marketSnapshots.productId), gte(schema.marketSnapshots.observedAt, new Date(now.getTime() - HISTORY_DAYS * 86_400_000))))
+      .limit(500),
+  ]);
   const ids = [...new Set([productId, ...withMarket.map((r) => r.id).filter((x): x is string => Boolean(x))])];
-  const products = await db
-    .select({ id: schema.products.id, title: schema.products.title, category: schema.products.category, brand: schema.products.brand, model: schema.products.model })
-    .from(schema.products)
-    .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo), inArray(schema.products.id, ids)));
-  const history = await loadMarketHistory(db, userId, ids, now);
-  const research = await latestResearch(db, userId, ids);
+  // products, their market history and research are independent reads over the same ids
+  const [products, history, research] = await Promise.all([
+    db
+      .select({ id: schema.products.id, title: schema.products.title, category: schema.products.category, brand: schema.products.brand, model: schema.products.model })
+      .from(schema.products)
+      .where(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo), inArray(schema.products.id, ids))),
+    loadMarketHistory(db, userId, ids, now),
+    latestResearch(db, userId, ids),
+  ]);
+  return { productId, now, settings, products, history, research };
+}
+
+/** Market intelligence for the product and its ARBITRA MARKET RANK — pure computation over the input. */
+export function computeProductMarketView(input: ProductMarketInput, opts: { decision?: string; sessionStartedAt?: string } = {}): ProductMarketView {
+  const { productId, now, settings, products, history, research } = input;
   const intel = new Map<string, MarketIntelligence>();
   for (const p of products) intel.set(p.id, marketIntelligenceFor(p, history.get(p.id), { now, strongSales30: settings.strongSales30, research: research.get(p.id) ?? null, ...(p.id === productId ? opts : {}) }));
   const me = products.find((p) => p.id === productId);

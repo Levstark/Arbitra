@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ProductImage } from "@/components/product/product-image";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ExternalLink, Loader2, Radar, Search, Shuffle, Store, Target } from "lucide-react";
@@ -61,7 +62,6 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
   const [onlyPassing, setOnlyPassing] = useState(true);
   const [data, setData] = useState<SellerResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const autoRan = useRef(false);
 
   async function run() {
     setBusy(true);
@@ -76,13 +76,6 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
     }
   }
 
-  useEffect(() => {
-    if (initialSeller && !autoRan.current) {
-      autoRan.current = true;
-      void run();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSeller]);
 
   async function deepScan() {
     setScanBusy(true);
@@ -101,7 +94,15 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
 
   return (
     <div className="space-y-4">
-      <Panel label="Seller lookup" icon={Search} tone="core">
+      <Panel label="Seller intelligence" icon={Search} tone="core">
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (seller.trim()) router.push(`/sellers?seller=${encodeURIComponent(seller.trim())}`); }}>
+          <Label htmlFor="primary-seller">Seller username</Label>
+          <Input id="primary-seller" value={seller} onChange={e => setSeller(e.target.value)} autoComplete="off" autoCapitalize="none" placeholder="eBay seller username" className="min-h-11" />
+          <p className="text-sm text-muted-foreground">Period: last 30 days of observed sales. Longer captured history remains available in the results.</p>
+          <Button type="submit" className="min-h-11 w-full sm:w-auto" disabled={!seller.trim()}><Target /> Find this seller&apos;s winning products</Button>
+        </form>
+        <details className="mt-4 border-t border-border pt-3">
+          <summary className="cursor-pointer min-h-11 text-sm">Advanced filters and live listing lookup</summary>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -126,18 +127,6 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
           </div>
           <ScanFilters value={filters} onChange={setFilters} show={["minSold", "period", "minPrice", "maxPrice"]} />
         </form>
-        <div className="mt-4 border-t border-border/60 pt-3">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!seller.trim()}
-            onClick={() => router.push(`/sellers?seller=${encodeURIComponent(seller.trim())}`)}
-          >
-            <Target /> Find this seller&apos;s winning products
-          </Button>
-          <p className="mt-1 text-xs text-muted-foreground">Works without the official eBay API — it reads the seller&apos;s public pages captured with the Browser Companion.</p>
-        </div>
         {demoSellers.length ? (
           <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3 text-xs text-muted-foreground">
             <span className="label-caps mr-1">Demo sellers</span>
@@ -148,6 +137,7 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
             ))}
           </div>
         ) : null}
+        </details>
       </Panel>
 
       {busy ? <ScanLoader label={`Researching ${seller.trim() || "seller"}…`} detail="Reading their active listings and any legitimately available sold data." /> : null}
@@ -227,7 +217,7 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
                   {rows.map((r) => (
                     <li key={r.listingId} className="rounded-md border border-border/70 bg-surface-1/50 p-3 text-sm">
                       <div className="flex gap-3">
-                        {r.imageUrl ? <img src={r.imageUrl} alt="" referrerPolicy="no-referrer" className="size-12 shrink-0 rounded border border-border/60 bg-surface-2 object-contain" /> : <div className="size-12 shrink-0 rounded bg-surface-2" />}
+                        <ProductImage src={r.imageUrl} alt="" size={48} className="size-12 shrink-0 rounded border border-border/60 bg-surface-2 object-contain" />
                         <div className="min-w-0 flex-1">
                           <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
                             {r.title}
@@ -265,7 +255,7 @@ export function SellerResearch({ initialSeller, defaults, currency, demoSellers 
                         <TableRow key={r.listingId}>
                           <TableCell className="whitespace-normal">
                             <div className="flex items-center gap-3">
-                              {r.imageUrl ? <img src={r.imageUrl} alt="" referrerPolicy="no-referrer" className="size-10 rounded border border-border/60 bg-surface-2 object-contain" /> : <div className="size-10 rounded bg-surface-2" />}
+                              <ProductImage src={r.imageUrl} alt="" size={40} className="size-10 rounded border border-border/60 bg-surface-2 object-contain" />
                               <div className="min-w-0">
                                 <a href={r.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] hover:underline">
                                   {r.title}

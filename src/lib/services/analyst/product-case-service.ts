@@ -47,11 +47,19 @@ export async function getProductDecisions(userId: string, productIds: string[], 
   const pool = new EvidencePool(now);
   for (const d of bundle.dossiers) {
     const c = buildCase(d, pool, { now, minMarginPct: settings.minMarginPct });
+    out.set(d.productId, summarizeProductCase(c));
+  }
+  return out;
+}
+
+/** Reuse an already computed authoritative case on overview screens. */
+export function summarizeProductCase(c: ProductCase): ProductDecisionSummary {
+  const d = c.d;
     const r = d.evidence?.research ?? null;
     const market = d.evidence?.market;
     const matched = d.salesEvidence === "observed" && market?.demandScope === "product";
     const sold30 = matched ? market.sales30 : d.salesEvidence === "research" && r ? researchSold30(r) : d.salesEvidence === "own_sales" ? (d.evidence?.ownSales?.units30 ?? null) : null;
-    out.set(d.productId, {
+    return {
       decision: decisionFromVerdict(c.verdict.code),
       strength: c.strength.strength,
       opportunity: d.opportunity.score,
@@ -63,7 +71,5 @@ export async function getProductDecisions(userId: string, productIds: string[], 
       sold30: sold30 === null ? null : Math.round(sold30),
       sold30Scope: sold30 === null ? null : matched ? "matched" : d.salesEvidence === "own_sales" ? "own" : "search",
       sellers: market?.competition.scope === "product" ? market.competition.sellers : d.market.uniqueSellers ?? r?.sellerCount ?? null,
-    });
-  }
-  return out;
+    };
 }

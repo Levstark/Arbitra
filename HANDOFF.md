@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint C, 17 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint D, 18 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -23,9 +23,121 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 17 | Profit calculator / intelligence | IMPLEMENTED | Missing postage and costs stay missing; the radar uses the same fee maths. |
 | 18 | Product performance tracking | PARTIAL | Observation and verdict history exists. A unified improving / stable / deteriorating view comes in E. |
 | 19 | eBay marketplace integration | PARTIAL | READ: public pages, Companion, imports, optional API, provider router. WRITE: EXTERNAL BLOCKER. |
-| 20 | UK commerce dashboard | PARTIAL | Command Center exists and now links to the radar. Today's opportunities and change views come in D. |
+| 20 | UK commerce dashboard | IMPLEMENTED (D) | Command Center opens with TODAY'S PRIORITIES: SELL / WATCH / AVOID / RESEARCH REQUIRED counts, today's opportunities (top Radar finds), products needing attention, recent market changes and listing actions. Price and stock change views come in E. |
 
-Remaining plan: D (performance, UX, unified dashboard), E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+Remaining plan: E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint D — Performance, UX and unified dashboard (18 October 2026)
+
+Two agents did this checkpoint. Codex/OpenCode built the first part (latest-analysis read models, cached settings, the Command Center priorities draft, Risk wording, the seller form, lazy charts and the profiling logger). Claude merged that work unchanged from the uncommitted Mac tree, then continued.
+
+### How it was measured
+- **Tools.** `scripts/dev/seed-perf-catalogue.mjs` seeds a disposable real-evidence account; `scripts/dev/route-timings-seeded.mjs` measures it.
+- **Account.** 40 products, including STATUS, Xylla, Tapo and Philips with sold and active eBay captures, 36 captured supplier products, 3 watched products, and Radar inputs (a wider eBay search, a seller's pages, an Amazon Best Sellers list). Seeding uses local fixtures through the real Companion capture script; nothing is fetched.
+- **Runs.** Each route gets one cold load, two warm loads, and an in-app navigation from the Command Center. All runs are production builds.
+- **Database.**
+  - Main comparison: a local PostgreSQL 16 behind a proxy adding 7 ms each way. That gives the ~14 ms round trip measured from this Mac to the Supabase project.
+  - "Before" is the same harness against a build of `d3bf34f`.
+  - Query counts come from opt-in `ARBITRA_DB_PROFILE=1`. It logs a hashed statement shape and a timestamp, never SQL, parameters or ids.
+- **Units.** Milliseconds, warm median.
+
+| Route | Server response before → after | First paint before → after | Main content (LCP) before → after | JS KB before → after |
+|---|---|---|---|---|
+| Command Center | 1117 → **351** | 1564 → 900 | 1564 → **900** | 222 → 222 |
+| Opportunity Radar | 680 → **339** | 1068 → 624 | 1068 → **624** | 223 → 223 |
+| Analyse Product | 471 → **80** | 828 → 404 | 828 → **404** | 219 → 219 |
+| Product (STATUS) | 143 → **86** | 340 → 288 | 1396 → **596** | 347 → 244 |
+| Product (Xylla) | 144 → **83** | 412 → 396 | 1356 → **600** | 347 → 244 |
+| Product (Tapo) | 139 → **82** | 504 → 372 | 1332 → **568** | 347 → 244 |
+| Product (Philips) | 139 → **81** | 436 → 260 | 1464 → **564** | 347 → 244 |
+| Seller Intelligence | 282 → **149** | 568 → 500 | 568 → **500** | 224 → 224 |
+| Market Pulse | 913 → **87** | 1232 → 276 | 1232 → **672** | 207 → 207 |
+| Scanner | 135 → **113** | 456 → 364 | 456 → **364** | 219 → 219 |
+| Watchlist | 539 → **250** | 772 → 488 | 772 → **488** | 219 → 219 |
+| AI Analyst | 143 → **86** | 516 → 324 | 516 → **324** | 225 → 224 |
+| Multi-Agent | 143 → **80** | 472 → 332 | 472 → **332** | 233 → 233 |
+| Bulk Listing Studio | 144 → **82** | 452 → 376 | 452 → **376** | 331 → 330 |
+| Listing Studio | 230 → **154** | 544 → 544 | 544 → **544** | 276 → 275 |
+| Data Inbox | 181 → **145** | 472 → 420 | 472 → **420** | 324 → 323 |
+| Settings | 198 → **113** | 516 → 508 | 516 → **508** | 236 → 235 |
+
+Targets:
+- **Stored product, first meaningful content ≈1 s:** met — the main content appears in 0.56–0.60 s.
+- **Warm navigation 0.5–1 s:** met — in-app navigation measured 145–584 ms.
+
+**Queries per page load** (embedded PGlite, including link prefetches):
+
+| Route | Before | After | Notes |
+|---|---|---|---|
+| Product pages | 56 (22 repeated) | 39 (1 repeated) | |
+| Seller page | 25 (15 repeated) | 8 (0 repeated) | |
+| Radar | 37 (12 repeated) | 34 (4 repeated) | |
+| Command Center | 79 (39 repeated) | 68 (21 repeated) | The after figure now includes the streamed Radar, Market Pulse and recent research. |
+
+### Bottlenecks found and what changed
+- **Sequential round trips were the main cost on a remote database.** One page used to wait 5–8 database round trips, one after another.
+  - **Layout:** settings and API connections are read together, alongside the unread-alert count.
+  - **`getProductDetail`:** six queries now run as one round trip.
+  - **`buildDossiers` and `getPulseItems`:** settings are read alongside the latest analyses.
+  - **Imported evidence:** two round trips instead of four, with market history started straight away.
+  - **Product market view:** the market reads now start before the decision is known; only the computation waits for it.
+  - **Radar:** unlinked eBay rows load alongside the product case files.
+  - **Command Center:** external sources and known sellers are read in parallel.
+  - **Sellers:** the seller's evidence loads in parallel with known sellers.
+  - **Discover:** scans and categories load in parallel with the Radar.
+  - **Watchlist:** only the latest analysis per product, read in parallel with alerts and case metrics.
+- **Duplicate reads within one render** are removed by `src/lib/services/request-cache.ts`:
+  - React `cache` scope, never shared between requests or users.
+  - `getUserContext`, settings, imported evidence and observations are each read once per render.
+  - A shared value is reused only when the second caller's clock is within a minute of the first, so time windows never drift.
+- **Unbounded reads** (Codex): the latest analysis per product uses `DISTINCT ON`, not every historical result's JSON. Watchlist now does the same.
+- **Connection pool:** PostgreSQL pool raised from 5 to 10 (`DB_POOL_MAX`, capped at 30), so a page's ~12 parallel reads take one round of round trips, not three. Idle connections are kept for 60 s instead of 20 s, so returning readers don't pay the ~0.4 s TLS reconnect to Supabase.
+- **Indexes:** none added. The query timeline showed time spent waiting between sequential round trips, not slow statements (each statement returned within one round trip at this data size). No migration in D, and RLS is unchanged.
+- **Caching and revalidation:** no cross-request cache. Every page stays dynamic, and decisions are always computed from the stored evidence at request time, so nothing can show a stale verdict.
+
+### Lazy loading and streaming
+- **Command Center:** the first viewport renders from the stored case files. Today's opportunities (Radar), Market Pulse and recent research stream in their own Suspense boundaries, with fixed-height placeholders so there is no layout shift.
+- **Analyse:** recent products stream below the form.
+- **Market Pulse:** the body streams under the header.
+- **Settings:** the optional local Obsidian health check streams, so it never blocks Settings.
+- **Product page:** the saved external context streams (Codex). Recharts loads only when a chart scrolls into view (Codex) — this is the 347 → 244 KB JavaScript drop.
+- **Images:** `src/lib/images.ts` requests Amazon and eBay images at the displayed size (2x). Other hosts are never rewritten. Images load lazily, except the first-viewport product picture, and have fixed width and height. Every marketplace image goes through `ProductImage`, which shows a placeholder instead of broken-image text.
+
+### UX
+- **Command Center — TODAY'S PRIORITIES.** It shows:
+  - decision counts that match each product page's decision exactly;
+  - today's opportunities: the top Radar finds, strongest first, each with a label and a why;
+  - products needing attention: AVOID first with the reason, then RESEARCH REQUIRED with what is missing;
+  - recent market changes;
+  - listing actions: CREATE LISTING per SELL product, plus one bulk action that carries the product ids.
+- **Risk panel:** titled "AVOID decisions only — not your whole portfolio", with a count line reading "n AVOID of N researched products".
+- **Product page:** unchanged structure — decision, why, freshness and one primary action (GET EBAY MARKET DATA / REFRESH MARKET DATA / CREATE LISTING / the single blocking gap). CREATE LISTING opens Listing Studio with the product.
+- **Listing handoff:** `/studio/bulk?product=<id>&product=<id>` offers "Create N drafts" for exactly those product ids. It never re-resolves a title or URL, and products already in the queue are not offered again.
+- **Seller page (Codex):** username and FIND THIS SELLER'S WINNING PRODUCTS first; advanced filters and the live API lookup sit behind "Advanced filters and live listing lookup"; no API-limitation banner.
+
+### Verification
+- **Typecheck, lint and build:** pass.
+- **vitest:** 990/990 across 68 files. New tests: `performance-read-models` (Codex) and `images`.
+- **Browser flows:**
+  - ui-flow 93/93
+  - mobile-flow 28/28
+  - a11y-audit: 46 page audits, 0 blocking, 0 advisory
+  - opportunity-radar-flow 15/15, including the seller step and 390/393/430 phones
+  - market-intelligence-flow 14/14
+  - product-pipeline 40/40, with 24 accessibility audits clear
+  - real-evidence-flow 65/65
+- **Manual visual audit:** headless Chromium (Playwright) on the seeded account. 13 screens at 1440 and 390: Command Center, Radar, Analyse, STATUS and Philips products, Seller, Pulse, Watchlist, Listing Studio, Bulk handoff, AI Analyst, Data Inbox, Settings. Results:
+  - no horizontal overflow, no broken images, no oversized images, no page errors;
+  - every 404 was a deliberately blocked Amazon image showing its placeholder;
+  - one defect found and fixed: the RESEARCH REQUIRED count spilled out of its tile at 390 px;
+  - a scripted check confirmed the counts total the researched products and that the bulk handoff creates both drafts.
+- **What wasn't checked:** the audit used Playwright in the cloud workspace, not the desktop app's browser. The live Supabase account was not opened in a browser in this checkpoint.
+
+### Known limitations
+- **Local embedded PGlite** can't overlap queries with rendering, so streaming gives no benefit there. The Command Center on PGlite now does slightly more work (it includes Today's opportunities): warm server response 477 → 575 ms. PostgreSQL/Supabase is where the gains above apply.
+- **Market Pulse and the Command Center's Radar section** still compute each product's opportunity separately from the Command Center case files (duplicate CPU, off the first viewport). A shared per-render portfolio snapshot would remove it.
+- **Pulse decisions** still wait for the pulse (sequential, inside the streamed body).
+
 
 ## Checkpoint C — Opportunity Radar / Product Hunter / Winning Product Finder
 

@@ -99,7 +99,7 @@ export function ScanResultCard({ data, currency }: { data: ListingCard | Product
     <Card className="gap-3.5 px-3.5 py-3.5 transition-colors hover:border-border-strong sm:px-4 sm:py-4">
       <div className="flex gap-3">
         <div className="size-16 shrink-0 sm:size-20">
-          <ProductImage src={l.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
+          <ProductImage src={l.imageUrl} alt="" size={80} className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <a href={l.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm leading-snug font-medium hover:underline">
@@ -173,7 +173,7 @@ function ProductResult({ d, currency }: { d: ProductCardData; currency: string }
     <Card className="gap-3.5 px-3.5 py-3.5 transition-colors hover:border-border-strong sm:px-4 sm:py-4">
       <div className="flex gap-3">
         <div className="size-16 shrink-0 sm:size-20">
-          <ProductImage src={d.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
+          <ProductImage src={d.imageUrl} alt="" size={80} className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <Link href={`/products/${d.productId}`} className="line-clamp-2 text-sm leading-snug font-medium hover:underline">

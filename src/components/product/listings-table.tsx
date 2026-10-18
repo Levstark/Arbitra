@@ -1,5 +1,6 @@
 "use client";
 
+import { ProductImage } from "./product-image";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpDown, ExternalLink, Shuffle, Store } from "lucide-react";
@@ -79,7 +80,7 @@ export function ListingsTable({ listings, currency }: { listings: AnalysedListin
                   <TableRow key={lst.listingId}>
                     <TableCell className="whitespace-normal">
                       <div className="flex items-start gap-3">
-                        {lst.imageUrl ? <img src={lst.imageUrl} alt="" referrerPolicy="no-referrer" className="size-10 shrink-0 rounded bg-muted object-contain" /> : <div className="size-10 shrink-0 rounded bg-muted" />}
+                        <ProductImage src={lst.imageUrl} alt="" size={40} className="size-10 shrink-0 rounded bg-muted object-contain" />
                         <div className="min-w-0">
                           <a href={lst.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-[13px] leading-snug hover:underline">
                             {lst.title}

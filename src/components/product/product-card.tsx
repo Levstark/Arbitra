@@ -29,7 +29,7 @@ export function ProductCard({ item, currency, decision }: { item: AnalysisSummar
     <Card className="group gap-0 overflow-hidden py-0 transition-colors hover:border-core/40">
       <Link href={`/products/${a.productId}`} className="flex gap-3.5 p-3.5 focus-visible:outline-none sm:gap-4 sm:p-4">
         <div className="size-16 shrink-0 sm:size-20">
-          <ProductImage src={a.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
+          <ProductImage src={a.imageUrl} alt="" size={80} className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain sm:size-20" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="line-clamp-2 text-sm leading-snug font-medium group-hover:text-foreground">{a.title}</div>

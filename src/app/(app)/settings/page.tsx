@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { LoadingRows } from "@/components/system/loading-rows";
 import { VaultSettings } from "@/components/obsidian/vault-controls";
 import { vaultStatus } from "@/lib/obsidian/service";
 import { requireUser } from "@/lib/auth/session";
@@ -16,7 +18,7 @@ export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [data, external] = await Promise.all([getSettingsPageData(user.id), getExternalStatus(user.id)]);
+  const [data, external, openai] = await Promise.all([getSettingsPageData(user.id), getExternalStatus(user.id), openAIStatus(user.id)]);
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader eyebrow="System · Settings" title="Settings" description="Data sources, external intelligence, research filters, scoring weights and your own fee assumptions." />
@@ -41,10 +43,17 @@ export default async function SettingsPage() {
       </nav>
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
       <ExternalIntelligenceSettings initial={external} nowIso={new Date().toISOString()} />
-      <OpenAIReasoning initial={await openAIStatus(user.id)} />
-      <VaultSettings initial={await vaultStatus(user.id)} />
+      <OpenAIReasoning initial={openai} />
+      {/* the optional local Obsidian check never holds up the rest of Settings */}
+      <Suspense fallback={<LoadingRows rows={1} label="Checking Obsidian…" />}>
+        <VaultStatusSection userId={user.id} />
+      </Suspense>
       <ResearchSettingsForm initial={data.settings} />
       <CsvImport />
     </div>
   );
+}
+
+async function VaultStatusSection({ userId }: { userId: string }) {
+  return <VaultSettings initial={await vaultStatus(userId)} />;
 }

@@ -99,7 +99,7 @@ export function IntelligenceCore({ cc, now }: { cc: CommandCenter; now: Date }) 
         <Reading label="Freshness" value={r.latest ? relativeAge(r.latest, now) : null} detail={`${r.fresh}/${cc.freshness.length} sources fresh`} colour="var(--good)" href="#freshness" />
         <Reading label="Signals · 7d" value={r.signals} detail={`${cc.risk.warnings7} warning${cc.risk.warnings7 === 1 ? "" : "s"}`} colour="var(--warn)" href="/signals" />
         <Reading label="Agents · 7d" value={cc.agents.last7} detail={latestRun ? `last: ${decisionWord(latestRun.verdictLabel ?? latestRun.status)}` : "no runs yet"} colour="var(--core)" href="/agents" />
-        <Reading label="Risk flags" value={cc.risk.flagged.length} detail="AVOID / high risk" colour={cc.risk.flagged.length ? "var(--bad)" : "var(--subtle)"} href="#risk" />
+        <Reading label="Risk flags" value={cc.risk.flagged.length} detail="AVOID decisions" colour={cc.risk.flagged.length ? "var(--bad)" : "var(--subtle)"} href="#risk" />
         <Reading label="Portfolio" value={cc.portfolio.products} detail={`${cc.portfolio.demo ? `${cc.portfolio.demo} demo · ` : ""}${cc.portfolio.watched} watched`} colour="var(--subtle)" href="/history" />
       </dl>
 

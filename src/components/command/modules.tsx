@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle, CalendarDays, Database, FileInput, MousePointerClick, ScanSearch, ShieldAlert, Sparkles, Store, Workflow, Zap } from "lucide-react";
-import type { CommandCenter, StreamEvent } from "@/lib/services/command/command-center-service";
+import type { CommandCenter, CommandMarket, StreamEvent } from "@/lib/services/command/command-center-service";
 import { PROVENANCE_LABELS, type ProvenanceClass } from "@/lib/analyst/types";
 import { Freshness, StatusDot, relativeAge } from "@/components/system/status";
 import { Chip, DecisionChip, VerdictChip } from "@/components/system/verdict";
@@ -12,7 +12,7 @@ const money = (n: number | null, cur: string) => (n === null ? "—" : `${cur ==
 // Market state
 // ---------------------------------------------------------------------------
 
-export function MarketState({ market }: { market: CommandCenter["market"] }) {
+export function MarketState({ market }: { market: CommandMarket }) {
   const max = Math.max(1, ...market.sections.map((s) => s.count));
   if (!market.total) return <p className="text-sm text-muted-foreground">Market Pulse needs analysed products — it reads only your own research, never the whole market.</p>;
   return (
@@ -271,15 +271,16 @@ export function DataFreshness({ rows, now }: { rows: CommandCenter["freshness"];
 // Risk
 // ---------------------------------------------------------------------------
 
-export function RiskModule({ risk }: { risk: CommandCenter["risk"] }) {
+export function RiskModule({ risk, researched }: { risk: CommandCenter["risk"]; researched?: number }) {
   return (
     <div className="space-y-2" data-testid="risk-module">
       <p className="text-[11px] text-muted-foreground">
-        <b className={cn("tabular", risk.flagged.length ? "text-bad" : "text-foreground")}>{risk.flagged.length}</b> product{risk.flagged.length === 1 ? "" : "s"} flagged · <b className={cn("tabular", risk.warnings7 ? "text-warn" : "text-foreground")}>{risk.warnings7}</b> warning signal{risk.warnings7 === 1 ? "" : "s"} this week
+        <b className={cn("tabular", risk.flagged.length ? "text-bad" : "text-foreground")}>{risk.flagged.length}</b> AVOID{researched !== undefined ? <> of <b className="tabular text-foreground">{researched}</b> researched product{researched === 1 ? "" : "s"}</> : <> decision{risk.flagged.length === 1 ? "" : "s"}</>} · <b className={cn("tabular", risk.warnings7 ? "text-warn" : "text-foreground")}>{risk.warnings7}</b> warning signal{risk.warnings7 === 1 ? "" : "s"} this week
       </p>
+      {risk.flagged.length > 6 && <p className="text-xs text-muted-foreground">Showing 6 of {risk.flagged.length} AVOID decisions.</p>}
       {risk.flagged.length ? (
         <ul className="space-y-1.5">
-          {risk.flagged.map((f) => (
+          {risk.flagged.slice(0, 6).map((f) => (
             <li key={f.productId} className="flex items-start gap-2 text-xs">
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-bad" aria-hidden />
               <Link href={`/products/${f.productId}`} className="min-w-0 flex-1 hover:underline">
@@ -291,7 +292,7 @@ export function RiskModule({ risk }: { risk: CommandCenter["risk"] }) {
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">No product is currently classified AVOID or HIGH RISK, and no severity-3 product check is open.</p>
+        <p className="text-xs text-muted-foreground">No reviewed product currently has an AVOID decision.</p>
       )}
     </div>
   );

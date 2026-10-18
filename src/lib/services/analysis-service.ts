@@ -389,28 +389,34 @@ export async function userOwnsProduct(userId: string, productId: string): Promis
 export async function getProductDetail(userId: string, productId: string, analysisId?: string | null) {
   if (!isUuid(productId)) return null;
   const db = await getDb();
-  const [product] = await db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1);
+  // One round trip: every read below is keyed by this product (and owner); nothing is returned
+  // unless the ownership check finds the product.
+  const [[product], history, [latest], priceHistory, [watch], alertRows] = await Promise.all([
+    db.select().from(schema.products).where(and(eq(schema.products.id, productId), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)))).limit(1),
+    db
+      .select({
+        id: schema.productAnalysis.id,
+        opportunityScore: schema.productAnalysis.opportunityScore,
+        verdict: schema.productAnalysis.verdict,
+        sourcePrice: schema.productAnalysis.sourcePrice,
+        competitorCount: schema.productAnalysis.competitorCount,
+        sales30d: schema.productAnalysis.sales30d,
+        calculatedAt: schema.productAnalysis.calculatedAt,
+      })
+      .from(schema.productAnalysis)
+      .where(and(eq(schema.productAnalysis.productId, productId), eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)))
+      .orderBy(desc(schema.productAnalysis.calculatedAt))
+      .limit(50),
+    db.select().from(schema.productAnalysis).where(and(eq(schema.productAnalysis.productId, productId), eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo))).orderBy(desc(schema.productAnalysis.calculatedAt)).limit(1),
+    loadPriceHistory(db, productId),
+    db.select().from(schema.watchlists).where(and(eq(schema.watchlists.userId, userId), eq(schema.watchlists.productId, productId))).limit(1),
+    db.select().from(schema.alerts).where(and(eq(schema.alerts.userId, userId), eq(schema.alerts.productId, productId))),
+  ]);
   if (!product) return null;
-  const history = await db
-    .select({
-      id: schema.productAnalysis.id,
-      opportunityScore: schema.productAnalysis.opportunityScore,
-      verdict: schema.productAnalysis.verdict,
-      sourcePrice: schema.productAnalysis.sourcePrice,
-      competitorCount: schema.productAnalysis.competitorCount,
-      sales30d: schema.productAnalysis.sales30d,
-      calculatedAt: schema.productAnalysis.calculatedAt,
-    })
-    .from(schema.productAnalysis)
-    .where(and(eq(schema.productAnalysis.productId, productId), realEvidence(schema.productAnalysis.isDemo)))
-    .orderBy(desc(schema.productAnalysis.calculatedAt))
-    .limit(50);
   const targetId = analysisId && history.some((h) => h.id === analysisId) ? analysisId : history[0]?.id;
   if (!targetId) return { product, analysis: null, result: null, history, priceHistory: [], watch: null, alerts: [] };
-  const [analysis] = await db.select().from(schema.productAnalysis).where(eq(schema.productAnalysis.id, targetId)).limit(1);
-  const priceHistory = await loadPriceHistory(db, productId);
-  const [watch] = await db.select().from(schema.watchlists).where(and(eq(schema.watchlists.userId, userId), eq(schema.watchlists.productId, productId))).limit(1);
-  const alertRows = await db.select().from(schema.alerts).where(and(eq(schema.alerts.userId, userId), eq(schema.alerts.productId, productId)));
+  // an older analysis is read only when the user asked for it
+  const analysis = latest && latest.id === targetId ? latest : (await db.select().from(schema.productAnalysis).where(and(eq(schema.productAnalysis.id, targetId), eq(schema.productAnalysis.userId, userId))).limit(1))[0];
   return {
     product,
     analysis,

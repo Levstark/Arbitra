@@ -181,6 +181,7 @@ await step("tab bar: Agents — live run on a phone", async () => {
 
 await step("seller research shows phone cards, not a squeezed table", async () => {
   await page.goto(`${BASE}/sellers`);
+  await page.getByText("Advanced filters and live listing lookup", { exact: true }).click();
   await page.getByRole("button", { name: "homeharbour_uk" }).first().tap();
   await page.getByRole("button", { name: "Research seller" }).tap();
   await page.getByText("Feedback count").waitFor({ timeout: 30000 });

@@ -102,15 +102,15 @@ export function SellerWinningProducts({ view, route, currency }: { view: SellerM
             </div>
           </div>
 
-          <div className="rounded-md border border-border/70 bg-surface-1/50 p-3">
-            <p className="label-caps mb-1">Where the data comes from</p>
+          <details className="rounded-md border border-border/70 bg-surface-1/50 p-3">
+            <summary className="min-h-11 cursor-pointer text-sm">Evidence sources</summary>
             <p className="mb-2 text-xs text-muted-foreground">{route.summary}</p>
             <ul className="space-y-1.5 text-xs">
               <SourceLine route={route.profile} />
               <SourceLine route={route.activeListings} />
               <SourceLine route={route.soldResults} />
             </ul>
-          </div>
+          </details>
 
           {research ? (
             <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground tabular">
@@ -135,10 +135,10 @@ export function SellerWinningProducts({ view, route, currency }: { view: SellerM
                       {p.competitionLevel ? <Badge variant={COMPETITION_TONE[p.competitionLevel]}>{COMPETITION_LABELS[p.competitionLevel]} competition</Badge> : null}
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-[11px] tabular">
-                      <div>Sold 30d: {p.soldIn30}</div>
-                      <div>Observed: {p.soldObserved}</div>
-                      <div>Active: {p.activeListings}</div>
-                      <div>Typical: {formatMoney(p.typicalSoldPrice ?? p.typicalAskingPrice, currency)}</div>
+                      <div><dt className="inline">Sold 30d: </dt><dd className="inline">{p.soldIn30}</dd></div>
+                      <div><dt className="inline">Observed: </dt><dd className="inline">{p.soldObserved}</dd></div>
+                      <div><dt className="inline">Active: </dt><dd className="inline">{p.activeListings}</dd></div>
+                      <div><dt className="inline">Typical: </dt><dd className="inline">{formatMoney(p.typicalSoldPrice ?? p.typicalAskingPrice, currency)}</dd></div>
                     </dl>
                   </li>
                 ))}

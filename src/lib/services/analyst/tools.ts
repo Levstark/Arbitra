@@ -111,13 +111,14 @@ export function describeNewAnalystTools() {
 // ---------------------------------------------------------------------------
 
 export async function loadCatalog(db: Db, userId: string, now: Date): Promise<{ products: Array<CatalogProduct & { isDemo: boolean; opportunity: number | null; analysedAt: string }>; sellers: Array<CatalogSeller & { productsOverlapping: number; isDemo: boolean }> }> {
-  const rows = await db
-    .select({ productId: schema.productAnalysis.productId, calculatedAt: schema.productAnalysis.calculatedAt, isDemo: schema.productAnalysis.isDemo, opportunity: schema.productAnalysis.opportunityScore, title: schema.products.title, category: schema.products.category, sourceProductId: schema.products.sourceProductId })
+  const latestQuery = db
+    .selectDistinctOn([schema.productAnalysis.productId], { productId: schema.productAnalysis.productId, calculatedAt: schema.productAnalysis.calculatedAt, isDemo: schema.productAnalysis.isDemo, opportunity: schema.productAnalysis.opportunityScore, title: schema.products.title, category: schema.products.category, sourceProductId: schema.products.sourceProductId })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
     .where(and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo))))
-    .orderBy(desc(schema.productAnalysis.calculatedAt))
-    .limit(3000);
+    .orderBy(schema.productAnalysis.productId, desc(schema.productAnalysis.calculatedAt), desc(schema.productAnalysis.id)).as("latest_analysis");
+  // products and known sellers are independent reads
+  const [rows, known] = await Promise.all([db.select().from(latestQuery).orderBy(desc(latestQuery.calculatedAt)).limit(3000), listKnownSellers(userId, db)]);
   const seen = new Map<string, (typeof rows)[number]>();
   for (const r of rows) if (!seen.has(r.productId)) seen.set(r.productId, r);
   const products = [...seen.values()].slice(0, 500).map((r) => ({
@@ -130,7 +131,7 @@ export async function loadCatalog(db: Db, userId: string, now: Date): Promise<{ 
     analysedAt: r.calculatedAt.toISOString(),
     seasonalEventIds: productSeasonality({ title: r.title, category: r.category }, now).filter((m) => m.relevance >= 40).map((m) => m.eventId),
   }));
-  const sellers = (await listKnownSellers(userId, db)).slice(0, 300).map((s) => ({ sellerKey: s.sellerKey, username: s.username, productsOverlapping: s.productsOverlapping, isDemo: s.isDemo }));
+  const sellers = known.slice(0, 300).map((s) => ({ sellerKey: s.sellerKey, username: s.username, productsOverlapping: s.productsOverlapping, isDemo: s.isDemo }));
   return { products, sellers };
 }
 

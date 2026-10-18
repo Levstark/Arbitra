@@ -1,5 +1,6 @@
 import { VaultSync } from "@/components/obsidian/vault-controls";
 import Link from "next/link";
+import { Suspense } from "react";
 import { ResearchActions } from "@/components/product/research-actions";
 import { DecisionBrief } from "@/components/product/decision-brief";
 import { productBrief, type ProductBrief } from "@/lib/analyst/brief";
@@ -32,7 +33,7 @@ import { Freshness } from "@/components/system/status";
 import { Chip, VerdictChip } from "@/components/system/verdict";
 import { ProductExternalPanel } from "@/components/external/product-external-panel";
 import { getProductExternalView, type ProductExternalView } from "@/lib/services/external/view-service";
-import { getProductMarketView, type ProductMarketView } from "@/lib/services/market/market-intelligence-service";
+import { computeProductMarketView, getProductMarketView, loadProductMarketInput, type ProductMarketView } from "@/lib/services/market/market-intelligence-service";
 import { productSummary, type ProductSummary } from "@/lib/market/summary";
 import { parsePeriod } from "@/lib/market/types";
 import { ProductSummaryView } from "@/components/product/product-summary";
@@ -49,6 +50,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   const { id } = await params;
   const { analysis: analysisId, period: periodParam } = await searchParams;
   let period = parsePeriod(periodParam);
+  // settings are independent of the product: read them while the product loads
+  const ctxPromise = getUserContext(user.id);
+  ctxPromise.catch(() => {});
   const detail = await getProductDetail(user.id, id, analysisId);
   if (!detail) notFound();
   const { product, result } = detail;
@@ -80,9 +84,13 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     <VaultSync id={product.id} />
     <div className="flex flex-wrap gap-4"><Link className="text-core underline" href={`/studio/listing?product=${product.id}`}>Listing Studio</Link><Link className="text-core underline" href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></div>
   </div>;
-  const ctx = await getUserContext(user.id);
+  const ctx = await ctxPromise;
   const overrides = product.overrides as { supplierPrice?: number; targetSalePrice?: number; shippingCost?: number; otherCosts?: number };
   const cur = result.product.currency;
+  const casePromise = detail.isLatest ? getProductCase(user.id, product.id, new Date()).catch(() => null) : Promise.resolve(null);
+  // the market reads don't depend on the decision — start them now, compute once the decision is known
+  const marketInputPromise = detail.isLatest && !result.isDemo ? loadProductMarketInput(user.id, product.id, new Date()) : null;
+  marketInputPromise?.catch(() => {});
   let intelligence: ProductIntelligence | null = null;
   try {
     intelligence = await getProductIntelligence(user.id, product.id, result);
@@ -94,7 +102,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
   let brief: ProductBrief | null = null;
   if (detail.isLatest) {
     try {
-      const pc = await getProductCase(user.id, product.id, new Date());
+      const pc = await casePromise;
       if (pc) brief = productBrief(pc.case, pc.result.product, pc.settings.fees, new Date());
     } catch (err) {
       console.warn(JSON.stringify({ event: "product-brief-failed", error: err instanceof Error ? err.message : String(err) }));
@@ -109,7 +117,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
     try {
       // Merely viewing a page does not start a research session. Only the guided
       // capture status endpoint receives an explicit session start and can say LIVE.
-      marketView = await getProductMarketView(user.id, product.id, now, undefined, { decision: brief.decision });
+      marketView = marketInputPromise ? computeProductMarketView(await marketInputPromise, { decision: brief.decision }) : await getProductMarketView(user.id, product.id, now, undefined, { decision: brief.decision });
       const rp = result.product;
       // 6M / 1Y stay "building history" until real history exists — never a page of empty rows
       if ((period === "6m" || period === "1y") && !marketView.research.historyReady[period]) period = "30d";
@@ -139,13 +147,6 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
       // the classic page still renders (e.g. before migration 0013 is applied)
       console.warn(JSON.stringify({ event: "product-market-failed", error: err instanceof Error ? err.message : String(err) }));
     }
-  }
-  let external: ProductExternalView | null = null;
-  try {
-    external = await getProductExternalView(user.id, product.id);
-  } catch (err) {
-    // External intelligence is optional — the page renders without it (e.g. before migration 0010).
-    console.warn(JSON.stringify({ event: "product-external-failed", error: err instanceof Error ? err.message : String(err) }));
   }
 
   return (
@@ -229,7 +230,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
             ["#profit", "Profit"],
             ["#market", "Marketplace"],
             ["#history", "History"],
-            ...(external ? [["#external", "External"]] : []),
+            ["#external", "External"],
             ["#knowledge", "Notes"],
             ["#method", "Method"],
           ].map(([href, label]) => (
@@ -317,17 +318,9 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         {intelligence ? <ObservationHistoryCard observations={intelligence.observations} signals={intelligence.signals} currency={cur} /> : null}
       </div>
 
-      {external ? (
-        <ProductExternalPanel
-          productId={product.id}
-          isDemo={external.isDemo}
-          query={external.query}
-          hasBarcode={external.hasBarcode}
-          items={external.items}
-          connectors={external.connectors}
-          nowIso={new Date().toISOString()}
-        />
-      ) : null}
+      <Suspense fallback={<p role="status" className="text-xs text-muted-foreground">Loading saved context…</p>}>
+        <SavedExternalContext userId={user.id} productId={product.id} />
+      </Suspense>
 
       <div id="knowledge" className="scroll-mt-28">
         <VaultSync id={product.id} />
@@ -413,4 +406,11 @@ function sourceLabelOf(url: string | null | undefined): string {
   } catch {
     return "Supplier";
   }
+}
+
+async function SavedExternalContext({ userId, productId }: { userId: string; productId: string }) {
+  let external: ProductExternalView | null = null;
+  try { external = await getProductExternalView(userId, productId); } catch { return <p className="text-xs text-muted-foreground">Saved external context is temporarily unavailable. Your product evidence is unchanged.</p>; }
+  if (!external) return null;
+  return <ProductExternalPanel productId={productId} isDemo={external.isDemo} query={external.query} hasBarcode={external.hasBarcode} items={external.items} connectors={external.connectors} nowIso={new Date().toISOString()} />;
 }

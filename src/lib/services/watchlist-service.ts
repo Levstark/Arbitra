@@ -135,15 +135,19 @@ export async function listWatchlist(userId: string) {
     .orderBy(desc(schema.watchlists.createdAt));
   if (!rows.length) return [];
   const ids = rows.map((r) => r.product.id);
-  const analyses = await db
-    .select({ productId: schema.productAnalysis.productId, result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt })
-    .from(schema.productAnalysis)
-    .where(inArray(schema.productAnalysis.productId, ids))
-    .orderBy(desc(schema.productAnalysis.calculatedAt));
+  // latest analysis per watched product (not every historical result), alerts and the canonical
+  // case metrics are independent reads
+  const [analyses, alerts, byCase] = await Promise.all([
+    db
+      .selectDistinctOn([schema.productAnalysis.productId], { productId: schema.productAnalysis.productId, result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt })
+      .from(schema.productAnalysis)
+      .where(and(eq(schema.productAnalysis.userId, userId), inArray(schema.productAnalysis.productId, ids)))
+      .orderBy(schema.productAnalysis.productId, desc(schema.productAnalysis.calculatedAt), desc(schema.productAnalysis.id)),
+    db.select().from(schema.alerts).where(and(eq(schema.alerts.userId, userId), inArray(schema.alerts.productId, ids))),
+    caseMetrics(db, userId, ids).catch(() => new Map<string, WatchMetrics>()),
+  ]);
   const latestByProduct = new Map<string, { result: AnalysisResult; calculatedAt: Date }>();
   for (const a of analyses) if (!latestByProduct.has(a.productId)) latestByProduct.set(a.productId, { result: a.result as AnalysisResult, calculatedAt: a.calculatedAt });
-  const alerts = await db.select().from(schema.alerts).where(and(eq(schema.alerts.userId, userId), inArray(schema.alerts.productId, ids)));
-  const byCase = await caseMetrics(db, userId, ids).catch(() => new Map<string, WatchMetrics>());
   return rows.map((r) => {
     const latest = latestByProduct.get(r.product.id);
     const caseCurrent = byCase.get(r.product.id);

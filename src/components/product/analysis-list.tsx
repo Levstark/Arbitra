@@ -39,7 +39,7 @@ export function AnalysisList({ items, currency = "GBP", decisions, perProduct = 
           <li key={a.analysisId}>
             <Link href={current ? `/products/${a.productId}` : `/products/${a.productId}?analysis=${a.analysisId}`} className="flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-surface-2/60">
               <div className="size-10 shrink-0">
-                <ProductImage src={a.imageUrl} alt="" className="size-10 rounded border border-border/60 bg-surface-2 object-contain" />
+                <ProductImage src={a.imageUrl} alt="" size={40} className="size-10 rounded border border-border/60 bg-surface-2 object-contain" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm">{a.title}</div>

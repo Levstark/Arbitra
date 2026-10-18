@@ -113,7 +113,7 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
             <Panel label="eBay listing" meta={<SourceBadge source={data.listing.source} />}>
               <div className="flex gap-4">
                 <div className="size-20 shrink-0">
-                  <ProductImage src={data.listing.imageUrl} alt="" className="size-20 rounded-md border border-border/60 bg-surface-2 object-contain" />
+                  <ProductImage src={data.listing.imageUrl} alt="" size={80} className="size-20 rounded-md border border-border/60 bg-surface-2 object-contain" />
                 </div>
                 <div className="min-w-0 space-y-1.5">
                   <a href={data.listing.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 text-sm font-medium hover:underline">
@@ -207,7 +207,7 @@ function MatchCard({ m, currency, sellPrice, exact }: { m: Match; currency: stri
     <Card className={cn("relative gap-3 overflow-hidden px-4 py-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[2px]", exact ? "before:bg-good" : "before:bg-warn")} data-exact={exact ? "true" : "false"}>
       <div className="flex gap-3">
         <div className="size-16 shrink-0">
-          <ProductImage src={m.imageUrl} alt="" className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain" />
+          <ProductImage src={m.imageUrl} alt="" size={64} className="size-16 rounded-md border border-border/60 bg-surface-2 object-contain" />
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="line-clamp-2 text-sm font-medium">{m.title}</div>

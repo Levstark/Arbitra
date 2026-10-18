@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/common/page-header";
 import { AnalyseForm } from "@/components/product/analyse-form";
 import { AnalysisList } from "@/components/product/analysis-list";
 import Link from "next/link";
+import { Suspense } from "react";
+import { LoadingRows } from "@/components/system/loading-rows";
 import { History } from "lucide-react";
 import { Panel } from "@/components/system/panel";
 
@@ -34,9 +36,6 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
     // banner in the layout explains
   }
   const demoProducts = mode === "demo" ? DEMO_CATALOG.filter((a) => DEMO_NAMES[a.asin]).map((a) => ({ asin: a.asin, name: DEMO_NAMES[a.asin] })) : [];
-  const seen = new Set<string>();
-  const recent = (await getHistory(user.id)).flatMap((g) => g.items).filter((a) => (seen.has(a.productId) ? false : (seen.add(a.productId), true))).slice(0, 8);
-  const decisions = Object.fromEntries(await getProductDecisions(user.id, recent.map((a) => a.productId)).catch(() => new Map()));
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader
@@ -45,11 +44,22 @@ export default async function AnalysePage({ searchParams }: { searchParams: Prom
         description="Paste a product link or use your captured and imported evidence. Analyse what is known, see what is missing, and calculate only what the evidence supports. No marketplace API is required."
       />
       <AnalyseForm demoProducts={demoProducts} initialUrl={url} showDetails={details === "1"} />
-      {recent.length ? (
-        <Panel label="Recent products" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
-          <AnalysisList items={recent} currency={ctx.settings.currency} decisions={decisions} perProduct />
-        </Panel>
-      ) : null}
+      {/* recent products and their decisions stream in below the form — never blocking it */}
+      <Suspense fallback={<LoadingRows rows={3} label="Loading recent products…" />}>
+        <RecentProducts userId={user.id} currency={ctx.settings.currency} />
+      </Suspense>
     </div>
+  );
+}
+
+async function RecentProducts({ userId, currency }: { userId: string; currency: string }) {
+  const seen = new Set<string>();
+  const recent = (await getHistory(userId)).flatMap((g) => g.items).filter((a) => (seen.has(a.productId) ? false : (seen.add(a.productId), true))).slice(0, 8);
+  if (!recent.length) return null;
+  const decisions = Object.fromEntries(await getProductDecisions(userId, recent.map((a) => a.productId)).catch(() => new Map()));
+  return (
+    <Panel label="Recent products" icon={History} meta={<Link href="/history" className="text-core hover:underline">All history</Link>} bodyClassName="px-0 py-0">
+      <AnalysisList items={recent} currency={currency} decisions={decisions} perProduct />
+    </Panel>
   );
 }

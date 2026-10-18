@@ -22,16 +22,14 @@ export const metadata = { title: "Opportunity Radar" };
  */
 export default async function DiscoverPage() {
   const user = await requireUser();
-  const [ctx, radar] = await Promise.all([getUserContext(user.id), getOpportunityRadar(user.id)]);
+  // independent reads run together; the (collapsed) API search categories never hold up the radar
+  const ctxPromise = getUserContext(user.id);
+  const categoriesPromise = ctxPromise
+    .then(async (c) => ({ categories: ((await providersFor(c).marketplace.listCategories?.()) ?? []) as Array<{ id: string; name: string }>, error: null as string | null }))
+    .catch(() => ({ categories: [] as Array<{ id: string; name: string }>, error: "Categories are temporarily unavailable" as string | null }));
+  const [ctx, radar, allScans, { categories, error: categoryError }] = await Promise.all([ctxPromise, getOpportunityRadar(user.id), listScans(user.id), categoriesPromise]);
   const providers = providersFor(ctx);
-  const scans = (await listScans(user.id)).filter((s) => s.type === "discover").slice(0, 10);
-  let categories: Array<{ id: string; name: string }> = [];
-  let categoryError: string | null = null;
-  try {
-    categories = (await providers.marketplace.listCategories?.()) ?? [];
-  } catch {
-    categoryError = "Categories are temporarily unavailable";
-  }
+  const scans = allScans.filter((s) => s.type === "discover").slice(0, 10);
   return (
     <div className="space-y-5">
       <PageHeader eyebrow="Intelligence · Product Hunter" title="Opportunity Radar" description="What to sell next — products Arbitra found in what you've captured, matched, researched and ranked. Strongest first." />

@@ -3,7 +3,7 @@ import { realEvidence } from "@/lib/data-policy";
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import { ownSalesEvidenceFor, type OwnSale } from "@/lib/ingestion/own-business";
-import { resolveSettings } from "@/lib/domain/settings";
+import { loadUserSettings, memoForRequest } from "../request-cache";
 import { marketEvidence } from "@/lib/market/intelligence";
 import { loadMarketHistory, marketIntelligenceFor } from "../market/market-intelligence-service";
 import type { ImportedEvidence, ListingEvidence, ResearchEvidence, ReviewEvidence, SupplierEvidence, TrendEvidence, VisibleIndicator } from "@/lib/intelligence/evidence";
@@ -140,31 +140,27 @@ function latestBy<T extends { productId: string | null }>(rows: T[]): Map<string
 }
 
 /** Imported evidence for many products at once (missing products simply have none). */
-export async function loadEvidenceByProduct(db: Db, userId: string, productIds: string[], now: Date = new Date()): Promise<Map<string, ImportedEvidence>> {
-  const out = new Map<string, ImportedEvidence>();
+export function loadEvidenceByProduct(db: Db, userId: string, productIds: string[], now: Date = new Date()): Promise<Map<string, ImportedEvidence>> {
   const ids = [...new Set(productIds)].slice(0, 500);
+  // several services ask for the same products' evidence while rendering one page
+  return memoForRequest("evidence", db, userId, [...ids].sort().join(","), now.getTime(), () => loadEvidenceUncached(db, userId, ids, now));
+}
+
+async function loadEvidenceUncached(db: Db, userId: string, ids: string[], now: Date): Promise<Map<string, ImportedEvidence>> {
+  const out = new Map<string, ImportedEvidence>();
   if (!ids.length) return out;
-  const [research, supplier, trend, products] = await Promise.all([
+  const since = new Date(now.getTime() - 30 * 86_400_000);
+  // independent reads run together (two round trips instead of four). Market history is keyed by
+  // the requested ids and owner; a product that is not this user's real product has no metadata
+  // below, so its history is never used.
+  const marketHistoryPromise = loadMarketHistory(db, userId, ids, now);
+  marketHistoryPromise.catch(() => {});
+  const [research, supplier, trend, products, settings, reviewRows, listingRows, captureRows] = await Promise.all([
     db.select().from(schema.marketResearchObservations).where(and(eq(schema.marketResearchObservations.userId, userId), inArray(schema.marketResearchObservations.productId, ids))).orderBy(desc(schema.marketResearchObservations.observedAt)),
     db.select().from(schema.supplierObservations).where(and(eq(schema.supplierObservations.userId, userId), inArray(schema.supplierObservations.productId, ids))).orderBy(desc(schema.supplierObservations.observedAt)),
     db.select().from(schema.trendObservations).where(and(eq(schema.trendObservations.userId, userId), inArray(schema.trendObservations.productId, ids))).orderBy(desc(schema.trendObservations.observedAt)),
     db.select({ id: schema.products.id, asin: schema.products.asin, sourceProductId: schema.products.sourceProductId, title: schema.products.title, category: schema.products.category }).from(schema.products).where(and(and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), inArray(schema.products.id, ids))),
-  ]);
-  // eBay market history → the same market engine the product page uses
-  const [marketHistory, settingsRow] = await Promise.all([loadMarketHistory(db, userId, products.map((p) => p.id), now), db.select({ settings: schema.userSettings.settings }).from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1)]);
-  const strongSales30 = resolveSettings(settingsRow[0]?.settings).strongSales30;
-  const refsByProduct = new Map<string, string[]>();
-  for (const p of products) refsByProduct.set(p.id, [...new Set([p.asin, p.sourceProductId].filter((x): x is string => Boolean(x)).map((x) => x.toLowerCase()))]);
-  const allRefs = [...new Set([...refsByProduct.values()].flat())];
-  const sales = await db
-    .select()
-    .from(schema.ownSales)
-    .where(and(eq(schema.ownSales.userId, userId), allRefs.length ? or(inArray(schema.ownSales.productId, ids), inArray(sql`lower(${schema.ownSales.sku})`, allRefs)) : inArray(schema.ownSales.productId, ids)))
-    .orderBy(desc(schema.ownSales.saleDate))
-    .limit(20_000);
-
-  const since = new Date(now.getTime() - 30 * 86_400_000);
-  const [reviewRows, listingRows, captureRows] = await Promise.all([
+    loadUserSettings(db, userId),
     db.select().from(schema.reviewObservations).where(and(eq(schema.reviewObservations.userId, userId), inArray(schema.reviewObservations.productId, ids))).orderBy(desc(schema.reviewObservations.observedAt)),
     db.select().from(schema.listingObservations).where(and(eq(schema.listingObservations.userId, userId), inArray(schema.listingObservations.productId, ids), gte(schema.listingObservations.observedAt, since))).orderBy(desc(schema.listingObservations.observedAt)).limit(2000),
     db
@@ -173,6 +169,20 @@ export async function loadEvidenceByProduct(db: Db, userId: string, productIds: 
       .where(and(eq(schema.companionCaptures.userId, userId), inArray(schema.companionCaptures.productId, ids), eq(schema.companionCaptures.status, "saved"), gte(schema.companionCaptures.capturedAt, since)))
       .orderBy(desc(schema.companionCaptures.capturedAt))
       .limit(2000),
+  ]);
+  const strongSales30 = settings.strongSales30;
+  const refsByProduct = new Map<string, string[]>();
+  for (const p of products) refsByProduct.set(p.id, [...new Set([p.asin, p.sourceProductId].filter((x): x is string => Boolean(x)).map((x) => x.toLowerCase()))]);
+  const allRefs = [...new Set([...refsByProduct.values()].flat())];
+  // eBay market history → the same market engine the product page uses; own sales by link or SKU
+  const [marketHistory, sales] = await Promise.all([
+    marketHistoryPromise,
+    db
+      .select()
+      .from(schema.ownSales)
+      .where(and(eq(schema.ownSales.userId, userId), allRefs.length ? or(inArray(schema.ownSales.productId, ids), inArray(sql`lower(${schema.ownSales.sku})`, allRefs)) : inArray(schema.ownSales.productId, ids)))
+      .orderBy(desc(schema.ownSales.saleDate))
+      .limit(20_000),
   ]);
   const rv = latestBy(reviewRows);
   const r = latestBy(research);

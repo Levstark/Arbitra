@@ -1,9 +1,10 @@
 import "server-only";
+import { loadUserSettings, memoForRequest } from "../request-cache";
 import { realEvidence } from "@/lib/data-policy";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { schema, type Db } from "@/lib/db/client";
 import type { AnalysisResult } from "@/lib/domain/analysis";
-import { resolveSettings, type ResearchSettings } from "@/lib/domain/settings";
+import type { ResearchSettings } from "@/lib/domain/settings";
 import type { DataSource, MarketplaceListing } from "@/lib/domain/types";
 import type { Confidence } from "@/lib/intelligence/core";
 import { factsFromAnalysis } from "@/lib/intelligence/context";
@@ -91,10 +92,7 @@ export function rowToSignal(r: SignalRow): Signal {
   };
 }
 
-export async function loadUserSettings(db: Db, userId: string): Promise<ResearchSettings> {
-  const [row] = await db.select({ settings: schema.userSettings.settings }).from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1);
-  return resolveSettings(row?.settings);
-}
+export { loadUserSettings };
 
 /** The user's observations of one product, oldest → newest. */
 export async function loadProductObservations(db: Db, userId: string, productId: string, limit = 200): Promise<ProductObservation[]> {
@@ -108,7 +106,12 @@ export async function loadProductObservations(db: Db, userId: string, productId:
 }
 
 /** All of the user's observations for many products, grouped (oldest → newest). */
-export async function loadObservationsByProduct(db: Db, userId: string, productIds: string[]): Promise<Map<string, ProductObservation[]>> {
+export function loadObservationsByProduct(db: Db, userId: string, productIds: string[]): Promise<Map<string, ProductObservation[]>> {
+  const ids = [...new Set(productIds)];
+  return memoForRequest("observations", db, userId, [...ids].sort().join(","), Date.now(), () => loadObservationsUncached(db, userId, ids));
+}
+
+async function loadObservationsUncached(db: Db, userId: string, productIds: string[]): Promise<Map<string, ProductObservation[]>> {
   const out = new Map<string, ProductObservation[]>();
   if (!productIds.length) return out;
   for (let i = 0; i < productIds.length; i += 200) {

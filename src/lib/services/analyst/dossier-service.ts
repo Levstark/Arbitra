@@ -31,10 +31,10 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 export async function buildDossiers(db: Db, userId: string, opts: { productIds?: string[] | null; limit?: number; now: Date }): Promise<DossierBundle> {
   const now = opts.now;
-  const settings = await loadUserSettings(db, userId);
+  const settingsPromise = loadUserSettings(db, userId);
   const filter = opts.productIds?.length ? inArray(schema.productAnalysis.productId, opts.productIds.slice(0, 50)) : undefined;
-  const rows = await db
-    .select({
+  const latestQuery = db
+    .selectDistinctOn([schema.productAnalysis.productId], {
       productId: schema.productAnalysis.productId,
       result: schema.productAnalysis.result,
       calculatedAt: schema.productAnalysis.calculatedAt,
@@ -49,8 +49,9 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
     .where(filter ? and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo)), filter) : and(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)), and(eq(schema.products.userId, userId), realEvidence(schema.products.isDemo))))
-    .orderBy(desc(schema.productAnalysis.calculatedAt))
-    .limit(3000);
+    .orderBy(schema.productAnalysis.productId, desc(schema.productAnalysis.calculatedAt), desc(schema.productAnalysis.id)).as("latest_analysis");
+  // settings and the latest analyses are independent: one round trip, not two
+  const [settings, rows] = await Promise.all([settingsPromise, db.select().from(latestQuery).orderBy(desc(latestQuery.calculatedAt)).limit(3000)]);
   const latest = new Map<string, (typeof rows)[number]>();
   for (const r of rows) if (!latest.has(r.productId)) latest.set(r.productId, r);
   const catalog = [...latest.values()].map((r) => ({ productId: r.productId, title: r.title, isDemo: r.isDemo, opportunity: r.opportunity, analysedAt: r.calculatedAt.toISOString(), sourceProductId: r.sourceProductId, category: r.category ?? null }));

@@ -21,7 +21,7 @@ const money = (n: number | null | undefined, currency: string) => n == null ? "U
 const selectClass = "min-h-11 w-full rounded-md border border-input bg-surface-2 px-3 text-sm";
 const costFields = [["supplierPrice", "Source price"], ["salePrice", "Proposed selling price"], ["supplierShipping", "Supplier postage"], ["shippingCost", "Fulfilment cost"], ["postageCharged", "Buyer postage"], ["otherCosts", "Other costs"]] as const;
 
-export function BulkListingStudio({ initial, products, fees, initialProduct }: { initialProduct?: string; initial: ListingDraftRecord[]; products: Array<{ productId: string; title: string }>; fees: FeeSettings }) {
+export function BulkListingStudio({ initial, products, fees, initialProduct, initialProducts = [] }: { initialProduct?: string; initialProducts?: string[]; initial: ListingDraftRecord[]; products: Array<{ productId: string; title: string }>; fees: FeeSettings }) {
   const [rows, setRows] = useState(initial);
   const [selected, setSelected] = useState<string[]>([]);
   const [focus, setFocus] = useState<string | null>(initial[0]?.id ?? null);
@@ -34,6 +34,9 @@ export function BulkListingStudio({ initial, products, fees, initialProduct }: {
   const [shipping, setShipping] = useState("");
   const [history, setHistory] = useState<Record<string, Array<{ revision: number; edit: DraftEdit; status: string; savedAt: string }>>>({});
   const [status, setStatus] = useState("all");
+  // products handed over from another screen (Command Center, product page) keep their identity:
+  // they are offered by product id, never re-resolved from a title or URL
+  const [handoff, setHandoff] = useState(() => initialProducts.filter((id) => products.some((p) => p.productId === id) && !initial.some((r) => r.source.productId === id)));
   const dirty = Object.keys(edits).length > 0;
   useEffect(() => {
     if (!dirty) return;
@@ -54,6 +57,7 @@ export function BulkListingStudio({ initial, products, fees, initialProduct }: {
     try {
       const result = await api<{ drafts: ListingDraftRecord[] }>("/api/listing-drafts", { body: { references: refs } });
       setRows((r) => [...result.drafts, ...r]); setSelected(result.drafts.map((r) => r.id)); setFocus(result.drafts[0]?.id ?? null); setReferences(""); setChosen("");
+      setHandoff((ids) => ids.filter((id) => !refs.includes(id)));
       toast.success(`${result.drafts.length} draft${result.drafts.length === 1 ? "" : "s"} added to the queue`);
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not add drafts"); }
     finally { setBusy(false); }
@@ -100,6 +104,7 @@ export function BulkListingStudio({ initial, products, fees, initialProduct }: {
   }
 
   return <div className="space-y-4" data-testid="bulk-listing-studio">
+    {handoff.length ? <div className="surface-panel space-y-2 rounded-lg border-core/40 p-4" data-testid="bulk-handoff" role="region" aria-label="Products to list"><p className="text-sm font-semibold">{handoff.length} product{handoff.length === 1 ? "" : "s"} selected for listing drafts</p><ul className="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">{handoff.slice(0, 6).map((id) => <li key={id} className="break-words">{products.find((p) => p.productId === id)?.title}</li>)}{handoff.length > 6 ? <li>and {handoff.length - 6} more</li> : null}</ul><div className="flex flex-wrap gap-2"><Button disabled={busy} onClick={() => add(handoff)}><FilePlus2 />Create {handoff.length} draft{handoff.length === 1 ? "" : "s"}</Button><Button variant="ghost" disabled={busy} onClick={() => setHandoff([])}>Not now</Button></div><p className="text-xs text-muted-foreground">Drafts are prepared from each product’s saved facts and market evidence. Nothing is published.</p></div> : null}
     <Panel label="Add to your draft queue" icon={FilePlus2} tone="core">
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-2"><Label htmlFor="bulk-urls">Product URLs or ASINs · one per line</Label><Textarea id="bulk-urls" value={references} onChange={(e) => setReferences(e.target.value)} placeholder="Paste up to 50 product references" /><Button disabled={busy || !references.trim()} onClick={() => add(references.split(/\n+/).map((r) => r.trim()).filter(Boolean))}>Add references</Button></div>

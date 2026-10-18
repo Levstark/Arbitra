@@ -55,7 +55,7 @@ function CandidateCard({ c, onAction, busy }: { c: RadarCandidate; onAction: (c:
     <article className="surface-panel flex min-w-0 flex-col gap-3 rounded-xl p-4" data-testid="radar-card" data-label={c.label} id={`candidate-${encodeURIComponent(c.id)}`}>
       <div className="flex gap-3">
         <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-surface-1 p-1">
-          <ProductImage src={c.imageUrl} alt={c.title} className="size-full rounded object-contain" />
+          <ProductImage src={c.imageUrl} alt={c.title} size={72} className="size-full rounded object-contain" />
         </div>
         <div className="min-w-0 flex-1 space-y-1.5">
           <h3 className="line-clamp-2 text-sm leading-snug font-semibold break-words" data-testid="radar-title">

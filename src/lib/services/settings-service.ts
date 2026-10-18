@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { demoEnvironment } from "@/lib/data-policy";
 import { AppError } from "@/lib/api/errors";
 import { and, eq } from "drizzle-orm";
@@ -17,11 +18,14 @@ export interface UserContext {
   connections: UserConnections;
 }
 
-export async function getUserContext(userId: string): Promise<UserContext> {
+/** The user's settings and connections — read once per render (layout and page share it). */
+export const getUserContext = cache(async (userId: string): Promise<UserContext> => {
   const db = await getDb();
-  const [row] = await db.select().from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1);
+  const [[row], conns] = await Promise.all([
+    db.select().from(schema.userSettings).where(eq(schema.userSettings.userId, userId)).limit(1),
+    db.select().from(schema.apiConnections).where(eq(schema.apiConnections.userId, userId)),
+  ]);
   if (!row) await db.insert(schema.userSettings).values({ userId }).onConflictDoNothing();
-  const conns = await db.select().from(schema.apiConnections).where(eq(schema.apiConnections.userId, userId));
   const connections: UserConnections = {};
   for (const c of conns) {
     try {
@@ -39,7 +43,7 @@ export async function getUserContext(userId: string): Promise<UserContext> {
     dataMode: row?.dataMode === "demo" ? "demo" : "auto",
     connections,
   };
-}
+});
 
 export function providersFor(ctx: UserContext): ProviderSet {
   return resolveProviders({

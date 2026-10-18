@@ -62,15 +62,15 @@ export async function getProductIntelligence(userId: string, productId: string, 
 
 export async function getPulseItems(userId: string, db?: Db, now = new Date()): Promise<PulseItem[]> {
   const d = db ?? (await getDb());
-  const settings = await loadUserSettings(d, userId);
+  const settingsPromise = loadUserSettings(d, userId);
   // latest analysis per product
-  const rows = await d
-    .select({ productId: schema.productAnalysis.productId, result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt, imageUrl: schema.products.imageUrl, title: schema.products.title, category: schema.products.category })
+  const latestQuery = d
+    .selectDistinctOn([schema.productAnalysis.productId], { productId: schema.productAnalysis.productId, result: schema.productAnalysis.result, calculatedAt: schema.productAnalysis.calculatedAt, imageUrl: schema.products.imageUrl, title: schema.products.title, category: schema.products.category })
     .from(schema.productAnalysis)
     .innerJoin(schema.products, eq(schema.productAnalysis.productId, schema.products.id))
     .where(and(eq(schema.productAnalysis.userId, userId), realEvidence(schema.productAnalysis.isDemo)))
-    .orderBy(desc(schema.productAnalysis.calculatedAt))
-    .limit(1000);
+    .orderBy(schema.productAnalysis.productId, desc(schema.productAnalysis.calculatedAt), desc(schema.productAnalysis.id)).as("latest_analysis");
+  const [settings, rows] = await Promise.all([settingsPromise, d.select().from(latestQuery).orderBy(desc(latestQuery.calculatedAt)).limit(1000)]);
   const latest = new Map<string, (typeof rows)[number]>();
   for (const r of rows) if (!latest.has(r.productId)) latest.set(r.productId, r);
   const ids = [...latest.keys()].slice(0, 200);

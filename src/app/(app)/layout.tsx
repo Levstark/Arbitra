@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  const ctx = await getUserContext(user.id);
+  const [ctx, unread] = await Promise.all([getUserContext(user.id), unreadAlertCount(user.id)]);
   let mode: "demo" | "live" | "unavailable" = "unavailable";
   let reason = "";
   try {
@@ -21,7 +21,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   } catch (err) {
     reason = err instanceof Error ? err.message : "";
   }
-  const unread = await unreadAlertCount(user.id);
   return (
     <div className="bg-console flex min-h-screen">
       <a href="#main" className="sr-only z-50 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:top-2 focus:left-2">

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { env } from "@/lib/env";
 import * as schema from "./schema";
+import { queryProfileLogger } from "./profile";
 
 /**
  * Database client.
@@ -36,9 +37,13 @@ async function createPostgres(url: string): Promise<Db> {
   const host = new URL(url).hostname;
   const local = ["localhost", "127.0.0.1", "::1"].includes(host);
   const ssl = /[?&]sslmode=/.test(url) || local ? undefined : ("require" as const);
-  const client = postgres(url, { prepare: false, max: 5, idle_timeout: 20, connect_timeout: 15, ...(ssl ? { ssl } : {}) });
+  // A page issues its independent reads together (up to ~12 at once); a pool of 10 serves them in one
+  // round trip instead of three. Connections stay open for a minute so a reader returning to the app
+  // doesn't pay a fresh TLS handshake (~0.4s to Supabase) on every page.
+  const max = Math.min(Math.max(Number(process.env.DB_POOL_MAX ?? 10) || 10, 1), 30);
+  const client = postgres(url, { prepare: false, max, idle_timeout: 60, connect_timeout: 15, ...(ssl ? { ssl } : {}) });
   state.kind = "postgres";
-  return drizzle(client, { schema });
+  return drizzle(client, { schema, logger: queryProfileLogger() });
 }
 
 async function createPglite(dir: string): Promise<Db> {
@@ -48,7 +53,7 @@ async function createPglite(dir: string): Promise<Db> {
   const dataDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), dir);
   fs.mkdirSync(dataDir, { recursive: true });
   const client = new PGlite(dataDir);
-  const db = drizzle(client, { schema });
+  const db = drizzle(client, { schema, logger: queryProfileLogger() });
   await migrate(db, { migrationsFolder: migrationsFolder() });
   state.kind = "pglite";
   return db as unknown as Db;

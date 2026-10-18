@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, CalendarDays, Crosshair, Database, Gauge, History, Radar, ScanSearch, ShieldAlert, Sparkles, Store, Users, Workflow, Zap } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { getCommandCenter } from "@/lib/services/command/command-center-service";
 import { getDashboard } from "@/lib/services/reports-service";
 import { getUserContext } from "@/lib/services/settings-service";
-import { getProductDecisions } from "@/lib/services/analyst/product-case-service";
+import { getProductDecisions, type ProductDecisionSummary } from "@/lib/services/analyst/product-case-service";
 import { ProductCard } from "@/components/product/product-card";
 import { EmptyState } from "@/components/common/empty-state";
 import { VerdictChip } from "@/components/system/verdict";
@@ -13,21 +14,23 @@ import { Panel } from "@/components/system/panel";
 import { IntelligenceCore } from "@/components/command/intelligence-core";
 import { Freshness } from "@/components/system/status";
 import { OpportunityRadar } from "@/components/command/opportunity-radar";
-import { ActiveSignals, AgentActivity, ConfidenceEvidence, DataFreshness, IntelligenceStream, MarketState, OwnBusinessHealth, RiskModule, SeasonalWindows } from "@/components/command/modules";
+import { LoadingRows, MarketStateStream, TodaysPriorities } from "@/components/command/today";
+import { ActiveSignals, AgentActivity, ConfidenceEvidence, DataFreshness, IntelligenceStream, OwnBusinessHealth, RiskModule, SeasonalWindows } from "@/components/command/modules";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Command Center" };
 
 /**
  * ARBITRA COMMAND CENTER — the intelligence core. Every module is real data from the user's own
- * evidence; a module without data says what is missing and how to get it.
+ * evidence; a module without data says what is missing and how to get it. The first viewport
+ * (today's priorities and decision counts) renders from the stored case files; the Radar, Market
+ * Pulse and recent-research sections stream in their own boundaries and never block it.
  */
 export default async function CommandCenterPage() {
   const user = await requireUser();
   const now = new Date();
-  const [cc, dash, ctx] = await Promise.all([getCommandCenter(user.id, { now }), getDashboard(user.id), getUserContext(user.id)]);
+  const cc = await getCommandCenter(user.id, { now });
   const latest = cc.freshness.map((f) => f.at).filter((x): x is string => Boolean(x)).sort().pop() ?? null;
-  const decisions = await getProductDecisions(user.id, dash.recent.map((a) => a.productId), now).catch(() => new Map());
 
   return (
     <div className="space-y-4 md:space-y-5" data-testid="command-center">
@@ -66,6 +69,8 @@ export default async function CommandCenterPage() {
         </div>
       </div>
 
+      <TodaysPriorities cc={cc} userId={user.id} now={now} />
+
       {/* The CORE is the first instrument on phones; radar and market sit beside it on desktop. */}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.83fr)_minmax(0,1.17fr)]">
         <IntelligenceCore cc={cc} now={now} />
@@ -74,7 +79,9 @@ export default async function CommandCenterPage() {
             <OpportunityRadar points={cc.radar} />
           </Panel>
           <Panel label="Market State" icon={Activity} title="Market Pulse over your products" meta={<Link href="/pulse" className="hover:text-foreground">Open →</Link>}>
-            <MarketState market={cc.market} />
+            <Suspense fallback={<LoadingRows rows={4} label="Reading Market Pulse…" />}>
+              <MarketStateStream userId={user.id} now={now} />
+            </Suspense>
           </Panel>
         </div>
       </div>
@@ -100,94 +107,15 @@ export default async function CommandCenterPage() {
         <Panel id="freshness" label="Data Freshness" icon={Database} title="Newest evidence per source" meta={<Link href="/data" className="hover:text-foreground">Data Inbox →</Link>}>
           <DataFreshness rows={cc.freshness} now={now} />
         </Panel>
-        <Panel id="risk" label="Risk" icon={ShieldAlert} title="Products to keep away from" tone={cc.risk.flagged.length ? "bad" : undefined}>
-          <RiskModule risk={cc.risk} />
+        <Panel id="risk" label="Risk" icon={ShieldAlert} title="AVOID decisions only — not your whole portfolio" tone={cc.risk.flagged.length ? "bad" : undefined}>
+          <RiskModule risk={cc.risk} researched={cc.radar.length} />
         </Panel>
       </div>
 
-      {/* ---- recent research ---- */}
-      <div className="grid gap-4 xl:grid-cols-12">
-        <section className="space-y-3 xl:col-span-8" aria-labelledby="recent-products">
-          <div className="flex items-center justify-between">
-            <h2 id="recent-products" className="label-caps">
-              Recently discovered products
-            </h2>
-            <Link href="/history" className="text-xs text-muted-foreground hover:text-foreground">
-              View history →
-            </Link>
-          </div>
-          {dash.recent.length ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {dash.recent.map((a) => (
-                <ProductCard key={a.analysisId} item={a} currency={ctx.settings.currency} decision={decisions.get(a.productId)} />
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              icon={ScanSearch}
-              title="No products analysed yet"
-              description="Paste an Amazon product link to see matching eBay listings, demand, competition and estimated profit — every figure with its source."
-              action={
-                <Button asChild>
-                  <Link href="/analyse">Analyse your first product</Link>
-                </Button>
-              }
-            />
-          )}
-        </section>
-        <div className="space-y-4 xl:col-span-4">
-          <Panel label="Opportunity changes" icon={History} title="Score moved since the previous analysis">
-            {dash.changes.length ? (
-              <ul className="divide-y divide-border/60" data-testid="opportunity-changes">
-                {dash.changes.map((c) => (
-                  <li key={c.analysisId}>
-                    <Link href={`/products/${c.productId}`} className="flex items-center gap-2 py-1.5 hover:bg-surface-2/50">
-                      <span className="min-w-0 flex-1 truncate text-xs">{c.title}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground tabular">
-                        {c.previous} → <b className="text-foreground">{c.opportunity}</b>
-                      </span>
-                      <span className={c.delta > 0 ? "inline-flex items-center text-[11px] text-good tabular" : "inline-flex items-center text-[11px] text-bad tabular"}>
-                        {c.delta > 0 ? <ArrowUpRight className="size-3.5" aria-hidden /> : <ArrowDownRight className="size-3.5" aria-hidden />}
-                        {c.delta > 0 ? "+" : ""}
-                        {c.delta}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">Refresh a product (or re-run a scan) to see how its opportunity changes over time.</p>
-            )}
-          </Panel>
-          <Panel label="Recent scans" icon={Radar} title="Background scans keep running if you leave" meta={<span className="tabular">{dash.stats.usageThisMonth} searches this month</span>}>
-            {dash.recentScans.length ? (
-              <ul className="divide-y divide-border/60">
-                {dash.recentScans.map((sc) => (
-                  <li key={sc.id}>
-                    <Link href={`/scanner/${sc.id}`} className="flex items-center gap-2 py-1.5 hover:bg-surface-2/50">
-                      <span className="min-w-0 flex-1 truncate text-xs">{sc.name}</span>
-                      <span className="font-mono text-[11px] text-muted-foreground tabular">
-                        {sc.processed}/{sc.total} · {sc.strongFound} strong
-                      </span>
-                      <VerdictChip verdict={sc.status} tone={sc.status === "completed" ? "good" : sc.status === "failed" ? "bad" : sc.status === "cancelled" ? "muted" : "info"} />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>No scans yet.</span>
-                <Link href="/scanner" className="inline-flex items-center gap-1 text-core hover:underline">
-                  <Radar className="size-3.5" aria-hidden /> Scanner
-                </Link>
-                <Link href="/competitors" className="inline-flex items-center gap-1 text-core hover:underline">
-                  <Users className="size-3.5" aria-hidden /> Competitor research
-                </Link>
-              </div>
-            )}
-          </Panel>
-        </div>
-      </div>
+      {/* ---- recent research (streams in; below the first viewport) ---- */}
+      <Suspense fallback={<LoadingRows rows={4} label="Loading recent research…" />}>
+        <RecentResearch userId={user.id} now={now} decisions={cc.decisions} />
+      </Suspense>
 
       {/* ---- seasonal / own business ---- */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -196,6 +124,97 @@ export default async function CommandCenterPage() {
         </Panel>
         <Panel label="Own-Business Health" icon={Store} title="Your store (historical, verified)" meta={<Link href="/data?tab=sellerhub" className="hover:text-foreground">Seller Hub →</Link>}>
           <OwnBusinessHealth own={cc.own} now={now} />
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+/** Recently analysed products, score changes and scans — below the fold, streamed. */
+async function RecentResearch({ userId, now, decisions: known }: { userId: string; now: Date; decisions: Record<string, ProductDecisionSummary> }) {
+  const [dash, ctx] = await Promise.all([getDashboard(userId), getUserContext(userId)]);
+  const missing = dash.recent.map((a) => a.productId).filter((id) => !known[id]);
+  const decisions = missing.length ? await getProductDecisions(userId, missing, now).catch(() => new Map<string, ProductDecisionSummary>()) : new Map<string, ProductDecisionSummary>();
+  return (
+    <div className="grid gap-4 xl:grid-cols-12">
+      <section className="space-y-3 xl:col-span-8" aria-labelledby="recent-products">
+        <div className="flex items-center justify-between">
+          <h2 id="recent-products" className="label-caps">
+            Recently discovered products
+          </h2>
+          <Link href="/history" className="text-xs text-muted-foreground hover:text-foreground">
+            View history →
+          </Link>
+        </div>
+        {dash.recent.length ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {dash.recent.map((a) => (
+              <ProductCard key={a.analysisId} item={a} currency={ctx.settings.currency} decision={known[a.productId] ?? decisions.get(a.productId)} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={ScanSearch}
+            title="No products analysed yet"
+            description="Paste an Amazon product link to see matching eBay listings, demand, competition and estimated profit — every figure with its source."
+            action={
+              <Button asChild>
+                <Link href="/analyse">Analyse your first product</Link>
+              </Button>
+            }
+          />
+        )}
+      </section>
+      <div className="space-y-4 xl:col-span-4">
+        <Panel label="Opportunity changes" icon={History} title="Score moved since the previous analysis">
+          {dash.changes.length ? (
+            <ul className="divide-y divide-border/60" data-testid="opportunity-changes">
+              {dash.changes.map((c) => (
+                <li key={c.analysisId}>
+                  <Link href={`/products/${c.productId}`} className="flex items-center gap-2 py-1.5 hover:bg-surface-2/50">
+                    <span className="min-w-0 flex-1 truncate text-xs">{c.title}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular">
+                      {c.previous} → <b className="text-foreground">{c.opportunity}</b>
+                    </span>
+                    <span className={c.delta > 0 ? "inline-flex items-center text-[11px] text-good tabular" : "inline-flex items-center text-[11px] text-bad tabular"}>
+                      {c.delta > 0 ? <ArrowUpRight className="size-3.5" aria-hidden /> : <ArrowDownRight className="size-3.5" aria-hidden />}
+                      {c.delta > 0 ? "+" : ""}
+                      {c.delta}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">Refresh a product (or re-run a scan) to see how its opportunity changes over time.</p>
+          )}
+        </Panel>
+        <Panel label="Recent scans" icon={Radar} title="Background scans keep running if you leave" meta={<span className="tabular">{dash.stats.usageThisMonth} searches this month</span>}>
+          {dash.recentScans.length ? (
+            <ul className="divide-y divide-border/60">
+              {dash.recentScans.map((sc) => (
+                <li key={sc.id}>
+                  <Link href={`/scanner/${sc.id}`} className="flex items-center gap-2 py-1.5 hover:bg-surface-2/50">
+                    <span className="min-w-0 flex-1 truncate text-xs">{sc.name}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular">
+                      {sc.processed}/{sc.total} · {sc.strongFound} strong
+                    </span>
+                    <VerdictChip verdict={sc.status} tone={sc.status === "completed" ? "good" : sc.status === "failed" ? "bad" : sc.status === "cancelled" ? "muted" : "info"} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>No scans yet.</span>
+              <Link href="/scanner" className="inline-flex items-center gap-1 text-core hover:underline">
+                <Radar className="size-3.5" aria-hidden /> Scanner
+              </Link>
+              <Link href="/competitors" className="inline-flex items-center gap-1 text-core hover:underline">
+                <Users className="size-3.5" aria-hidden /> Competitor research
+              </Link>
+            </div>
+          )}
         </Panel>
       </div>
     </div>
