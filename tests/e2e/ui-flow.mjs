@@ -924,6 +924,7 @@ const PAGES = [
   ["/history", "History"],
   ["/settings", "Settings"],
   ["/supplier-match", "Supplier Match"],
+  ["/sniper", "Product Sniper"],
   ["/studio/listing", "Listing Studio"],
   ["/studio/creative", "Creative Studio"],
   ["/autopsy", "Product Autopsy"],

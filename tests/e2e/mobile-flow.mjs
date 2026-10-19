@@ -221,6 +221,7 @@ const PAGES = [
   "/scanner",
   "/discover",
   "/supplier-match",
+  "/sniper",
   `/studio/listing?product=__P__`,
   `/studio/creative?product=__P__`,
   `/autopsy?product=__P__`,

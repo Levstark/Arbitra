@@ -1,6 +1,6 @@
 import "server-only";
 import { extractColours, extractMeasurements, extractPack } from "@/lib/domain/attributes";
-import { calculateProfit } from "@/lib/domain/profit";
+import { isExactSupplierMatch, supplierEconomics } from "@/lib/domain/supplier-comparison";
 import { AppError } from "@/lib/api/errors";
 import { findSupplierMatches } from "./opportunity-service";
 import { getUserContext, providersFor } from "./settings-service";
@@ -52,18 +52,10 @@ export async function exactAndAlternativeMatches(userId: string, ref: string) {
     };
   }
 
-  const sellPrice = listing.price + (listing.shipping ?? 0);
+  const sellPrice = listing.shipping == null ? null : listing.price + listing.shipping;
   const matches = await findSupplierMatches(providers, listing, ctx);
-  const withProfit = matches.map((m) => {
-    const p = m.price !== null ? calculateProfit({ supplierPrice: m.price, salePrice: sellPrice, fees: ctx.settings.fees }) : null;
-    return {
-      ...m,
-      priceDifference: m.price !== null ? Math.round((sellPrice - m.price) * 100) / 100 : null,
-      estimatedProfit: p?.profit ?? null,
-      estimatedMarginPct: p?.marginPct ?? null,
-    };
-  });
-  const isExact = (m: (typeof withProfit)[number]) => m.matchScore >= 90 || (m.matchScore >= ctx.settings.competitorMatchThreshold && m.differences.length === 0);
+  const withProfit = matches.map(m => ({ ...m, ...supplierEconomics(listing, m, ctx.settings.fees) }));
+  const isExact = isExactSupplierMatch;
   return {
     supported: true,
     message: null,

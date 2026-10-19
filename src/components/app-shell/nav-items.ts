@@ -21,6 +21,7 @@ import {
   Users,
   Workflow,
   Zap,
+  Crosshair,
   type LucideIcon,
 } from "lucide-react";
 
@@ -72,7 +73,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/studio/creative", label: "Creative Studio", icon: Image, keywords: "images photos" },
       { href: "/autopsy", label: "Product Autopsy", icon: Stethoscope, keywords: "why failed" },
       { href: "/calculator", label: "Profit Intelligence", icon: BarChart3, keywords: "margin fees calculator" },
-      { href: "/supplier-match", label: "Supplier Match", icon: Shuffle, keywords: "supplier compare" },
+      { href: "/sniper", label: "Product Sniper", icon: Crosshair, keywords: "supplier finder substitute source match compare" },
+      { href: "/supplier-match", label: "Supplier Match", icon: Shuffle, keywords: "supplier compare api" },
     ],
   },
   {

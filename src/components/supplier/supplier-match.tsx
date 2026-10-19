@@ -27,6 +27,9 @@ interface Match {
   imageUrl: string | null;
   price: number | null;
   priceSource: string;
+  currency: string;
+  shipping: number | null;
+  profitLimitations: string[];
   matchScore: number;
   matchLabel: string;
   matched: string[];
@@ -40,13 +43,13 @@ interface Result {
   message: string | null;
   listing: { title: string; url: string; imageUrl: string | null; price: number; shipping: number | null; currency: string; seller: { username: string }; source: string; legacyItemId: string | null };
   requirements: Record<string, string | null>;
-  sellPrice?: number;
+  sellPrice?: number | null;
   exact: Match[];
   alternatives: Match[];
   mode: "demo" | "live";
 }
 
-export function SupplierMatch({ initialItem, currency }: { initialItem?: string; currency: string }) {
+export function SupplierMatch({ initialItem }: { initialItem?: string; currency: string }) {
   const [item, setItem] = useState(initialItem ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +124,7 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
                   </a>
                   <div className="text-sm">
                     <span className="label-caps mr-1.5">Selling price</span>
-                    <span className="font-mono font-semibold tabular">{formatMoney(data.listing.price + (data.listing.shipping ?? 0), currency)}</span> · {data.listing.seller.username}
+                    <span className="font-mono font-semibold tabular">{formatMoney(data.listing.price, data.listing.currency)}</span> · {data.listing.shipping == null ? "Postage not measured" : `Postage ${formatMoney(data.listing.shipping, data.listing.currency)}`} · {data.listing.seller.username}
                   </div>
                 </div>
               </div>
@@ -155,7 +158,7 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
                 </div>
                 <div className="px-2 py-2.5">
                   <p className="label-caps">Best est. profit</p>
-                  <p className={cn("mt-0.5 font-mono text-xl font-semibold tabular", best === null ? "text-subtle" : best > 0 ? "text-good" : "text-bad")}>{best === null ? "—" : formatMoney(best, currency)}</p>
+                  <p className={cn("mt-0.5 font-mono text-xl font-semibold tabular", best === null ? "text-subtle" : best > 0 ? "text-good" : "text-bad")}>{best === null ? "—" : formatMoney(best, "GBP")}</p>
                 </div>
               </div>
               <section className="space-y-3" aria-labelledby="sm-exact">
@@ -163,12 +166,12 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
                   <h2 id="sm-exact" className="label-caps flex items-center gap-1.5 text-good">
                     <CheckCircle2 className="size-3.5" aria-hidden /> Exact Product Match
                   </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">Only items with no specification differences (or ≥90% confidence) appear here.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Requires an identifier match, at least 90% confidence and no known specification conflicts. Confirm any unstated attributes before buying.</p>
                 </div>
                 {data.exact.length ? (
                   <div className="grid gap-3 md:grid-cols-2">
                     {data.exact.map((m) => (
-                      <MatchCard key={m.url} m={m} currency={currency} sellPrice={data.sellPrice ?? 0} exact />
+                      <MatchCard key={m.url} m={m} currency={data.listing.currency} sellPrice={data.sellPrice ?? null} exact />
                     ))}
                   </div>
                 ) : (
@@ -185,7 +188,7 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
                 {data.alternatives.length ? (
                   <div className="grid gap-3 md:grid-cols-2">
                     {data.alternatives.map((m) => (
-                      <MatchCard key={m.url} m={m} currency={currency} sellPrice={data.sellPrice ?? 0} />
+                      <MatchCard key={m.url} m={m} currency={data.listing.currency} sellPrice={data.sellPrice ?? null} />
                     ))}
                   </div>
                 ) : (
@@ -202,7 +205,7 @@ export function SupplierMatch({ initialItem, currency }: { initialItem?: string;
   );
 }
 
-function MatchCard({ m, currency, sellPrice, exact }: { m: Match; currency: string; sellPrice: number; exact?: boolean }) {
+function MatchCard({ m, currency, sellPrice, exact }: { m: Match; currency: string; sellPrice: number | null; exact?: boolean }) {
   return (
     <Card className={cn("relative gap-3 overflow-hidden px-4 py-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[2px]", exact ? "before:bg-good" : "before:bg-warn")} data-exact={exact ? "true" : "false"}>
       <div className="flex gap-3">
@@ -213,7 +216,7 @@ function MatchCard({ m, currency, sellPrice, exact }: { m: Match; currency: stri
           <div className="line-clamp-2 text-sm font-medium">{m.title}</div>
           <div className="flex flex-wrap items-center gap-1.5">
             <MatchBadge score={m.matchScore} />
-            {exact ? <Badge variant="good">Identical specs</Badge> : <Badge variant="warn">Alternative — check differences</Badge>}
+            {exact ? <Badge variant="good">Identifier match</Badge> : <Badge variant="warn">Alternative — check differences</Badge>}
           </div>
         </div>
       </div>
@@ -225,18 +228,20 @@ function MatchCard({ m, currency, sellPrice, exact }: { m: Match; currency: stri
         <div className="min-w-0">
           <dt className="label-caps text-[9.5px]">Source price</dt>
           <dd className="flex flex-wrap items-center gap-1 font-mono font-medium tabular">
-            {formatMoney(m.price, currency)} <SourceBadge source={m.priceSource} />
+            {formatMoney(m.price, m.currency)} <SourceBadge source={m.priceSource} />
           </dd>
         </div>
         <div className="min-w-0">
           <dt className="label-caps text-[9.5px]">Difference</dt>
-          <dd className="font-mono font-medium tabular">{formatMoney(m.priceDifference, currency)}</dd>
+          <dd className="font-mono font-medium tabular">{formatMoney(m.priceDifference, "GBP")}</dd>
         </div>
         <div className="min-w-0">
           <dt className="label-caps text-[9.5px]">Est. profit</dt>
-          <dd className={`font-mono font-semibold tabular ${m.estimatedProfit === null ? "text-subtle" : m.estimatedProfit > 0 ? "text-good" : "text-bad"}`}>{formatMoney(m.estimatedProfit, currency)}</dd>
+          <dd className={`font-mono font-semibold tabular ${m.estimatedProfit === null ? "text-subtle" : m.estimatedProfit > 0 ? "text-good" : "text-bad"}`}>{formatMoney(m.estimatedProfit, "GBP")}</dd>
         </div>
       </dl>
+      <p className="text-xs text-muted-foreground">Supplier delivery: {m.shipping == null ? "Not measured" : formatMoney(m.shipping, m.currency)}. Profit is an estimate before income tax using your configured fees and costs.</p>
+      {m.profitLimitations.length > 0 && <ul className="text-xs text-warn">{m.profitLimitations.map(reason => <li key={reason}>{reason}</li>)}</ul>}
       <div className="grid gap-2 text-xs sm:grid-cols-2">
         <div>
           <div className="label-caps mb-1 text-good">Matched</div>

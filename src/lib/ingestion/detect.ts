@@ -111,6 +111,14 @@ export const FIELD_ALIASES: Record<ImportKind, FieldAliases> = {
     capturedAt: ["capture date", "captured at", "date", "observed at"],
     currency: ["currency"],
     notes: ["notes"],
+    // wholesale / distributor price lists (all optional; kept exactly as stated)
+    model: ["model", "model number", "model no"],
+    gtin: ["ean", "gtin", "barcode", "upc", "ean13"],
+    mpn: ["mpn", "manufacturer part number", "part number"],
+    moq: ["moq", "minimum order", "minimum order quantity", "min order qty"],
+    supplierType: ["supplier type", "type of supplier"],
+    dropship: ["dropship", "drop ship", "dropshipping"],
+    material: ["material"],
   },
   google_trends: {},
 };

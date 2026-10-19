@@ -35,6 +35,8 @@ export interface SupplierMatch {
   imageUrl: string | null;
   price: number | null;
   priceSource: string;
+  shipping: number | null;
+  currency: string;
   matchScore: number;
   matchLabel: string;
   matched: string[];
@@ -109,7 +111,7 @@ function listingAsProduct(l: MarketplaceListing): SourceProduct {
   };
 }
 
-export async function findSupplierMatches(providers: ProviderSet, listing: MarketplaceListing, ctx: UserContext): Promise<SupplierMatch[]> {
+async function findSupplierCandidates(providers: ProviderSet, listing: MarketplaceListing, ctx: UserContext) {
   const search = providers.source.searchProducts?.bind(providers.source);
   const marketplace = getAmazonMarketplaceForEbay(ctx.settings.ebayMarketplace);
   if (!search || !marketplace) return [];
@@ -136,6 +138,8 @@ export async function findSupplierMatches(providers: ProviderSet, listing: Marke
           imageUrl: p.imageUrl,
           price: p.price.value,
           priceSource: p.price.source,
+          shipping: p.shipping.value,
+          currency: p.currency,
           matchScore: m.score,
           matchLabel: m.label,
           matched: m.matched,
@@ -143,15 +147,13 @@ export async function findSupplierMatches(providers: ProviderSet, listing: Marke
         } satisfies SupplierMatch,
       };
     })
-    .sort((a, b) => b.match.matchScore - a.match.matchScore)
-    .map((x) => {
-      supplierProducts.set(x.match.url, x.product);
-      return x.match;
-    });
+    .sort((a, b) => b.match.matchScore - a.match.matchScore);
 }
 
-// keeps the full SourceProduct for matches we just found (short-lived, per process)
-const supplierProducts = new Map<string, SourceProduct>();
+/** Keep full supplier observations request-local; never share them between accounts. */
+export async function findSupplierMatches(providers: ProviderSet, listing: MarketplaceListing, ctx: UserContext): Promise<SupplierMatch[]> {
+  return (await findSupplierCandidates(providers, listing, ctx)).map(x => x.match);
+}
 
 export async function evaluateListing(
   ctx: UserContext,
@@ -159,9 +161,10 @@ export async function evaluateListing(
   listing: MarketplaceListing,
   opts: { persist?: boolean; listingSales?: ListingSales | null } = {},
 ): Promise<ListingOpportunity> {
-  const supplierCandidates = await findSupplierMatches(providers, listing, ctx);
+  const candidatesWithProducts = await findSupplierCandidates(providers, listing, ctx);
+  const supplierCandidates = candidatesWithProducts.map(x => x.match);
   const best = supplierCandidates.find((s) => s.matchScore >= ctx.settings.competitorMatchThreshold && s.price !== null) ?? null;
-  const supplierProduct = best ? supplierProducts.get(best.url) ?? null : null;
+  const supplierProduct = best ? candidatesWithProducts.find(x => x.match === best)?.product ?? null : null;
   const product = supplierProduct ?? listingAsProduct(listing);
 
   const search = await findCandidates(product, providers.marketplace, { perQueryLimit: 50, enrichTop: providers.mode === "live" ? 8 : 0 });

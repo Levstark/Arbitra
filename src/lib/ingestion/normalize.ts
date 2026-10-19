@@ -390,6 +390,25 @@ export function parseDeliveryDays(v: string | null): { min: number | null; max: 
   return { min: null, max: null };
 }
 
+/** Optional wholesale facts, stored only when the file states them (never inferred). */
+function supplierAttributes(get: (k: string) => string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  const put = (key: string, field: string, max = 120) => {
+    const v = cleanText(get(field), max);
+    if (v) out[key] = v;
+  };
+  put("Model", "model");
+  put("MPN", "mpn");
+  put("Material", "material");
+  const gtin = (get("gtin") ?? "").replace(/\D/g, "");
+  if (gtin.length >= 8 && gtin.length <= 14) out.GTIN = gtin;
+  const moq = Number((get("moq") ?? "").replace(/[^\d]/g, ""));
+  if (Number.isInteger(moq) && moq > 0 && moq < 1_000_000) out.MOQ = String(moq);
+  put("Supplier type", "supplierType", 40);
+  put("Dropship", "dropship", 20);
+  return out;
+}
+
 export function normalizeSupplierRow(row: string[], rowNo: number, map: Record<string, number>, ctx: NormalizeContext): RowResult {
   const get = cellsFor(row, map);
   const issues: RowIssue[] = [];
@@ -423,7 +442,7 @@ export function normalizeSupplierRow(row: string[], rowNo: number, map: Record<s
     stockStatus: stock,
     variation: cleanText(get("variation"), 200),
     brand: cleanText(get("brand"), 120),
-    attributes: {},
+    attributes: supplierAttributes(get),
     productId: ctx.productId,
     provenance: provenance(ctx, rowNo, observedAt, [priceVal, stock !== "unknown" ? 1 : null, delivery, title].filter((x) => x !== null).length / 4),
   };

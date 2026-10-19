@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint E, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint F, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -25,7 +25,83 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 19 | eBay marketplace integration | PARTIAL | READ: public pages, Companion, imports, optional API, provider router. WRITE: EXTERNAL BLOCKER. |
 | 20 | UK commerce dashboard | IMPLEMENTED (D, E) | Command Center opens with TODAY'S PRIORITIES: SELL / WATCH / AVOID / RESEARCH REQUIRED counts, today's opportunities (top Radar finds), products needing attention, recent market changes and listing actions. E adds a streamed compact monitoring summary. |
 
-Remaining plan: F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+### Full-specification gap matrix (acceptance criteria from the final product specification)
+
+| # | Capability | Status | Evidence / what remains |
+|---|---|---|---|
+| 21 | Competitor discovery database | PARTIAL | `/competitors` lists every competing and similar listing across analysed products; Seller Intelligence keeps known sellers. Remaining: a deduplicated, paginated competitor-profile database (G). |
+| 22 | Bulk competitor research | NOT STARTED | G: select many competitors → bounded research job with progress, sessions and export. |
+| 23 | Advanced product filtering | PARTIAL | Radar, Market Pulse and Competitors have filters; a shared advanced filter for research results comes with G. |
+| 24 | Product Sniper | IMPLEMENTED (F) | `/sniper`: product that sells → supplier offers compared attribute by attribute → delivered economics → competitive price within your minimums → listing draft. |
+| 25 | Product substitution | IMPLEMENTED (F) | Cheaper alternatives with saving, margin, differences and a "never advertise as the original" warning. An unknown delivered cost is never called cheaper. |
+| 26 | Supplier Finder / comparison | IMPLEMENTED (F); supplier APIs EXTERNAL | Ranks captured, imported and manually entered offers by identity, stock, delivered cost, delivery, MOQ, type and dropship. Wholesale CSV columns: EAN, Model, MPN, MOQ, Supplier type, Dropship, Material. Never "verified". The Amazon Creators API path (`/supplier-match`) needs the user's API access. |
+| 27 | AI product image studio | PARTIAL | Creative Studio scores photos and writes image prompts from real facts. Local editing (crop, resize, white background, enhance, export) comes in H. |
+| 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H completes target-margin price and the margin/markup/return-on-cost distinction on one screen. |
+| 29 | Marketplace / supplier action queues | PARTIAL | E derives PRICE / STOCK ACTION REQUIRED and RESEARCH REFRESH REQUIRED. A single queue with approvals and publish-ready listings comes in I. |
+| 30 | Cloud access | NOT STARTED | K: hosting must be chosen after checking current free, commercial-use terms. Creating the hosting account needs the user. |
+| 31 | Mobile / PWA | PARTIAL | 390/393/430 layouts verified by e2e. No web-app manifest or offline shell yet (K). |
+| 32 | Robots / watchers | NOT STARTED | L: bounded watchers calling the same monitoring, radar and sniper engines. |
+| 33 | Hostile QA / stable release | NOT STARTED | N. |
+
+Remaining plan: G (advanced competitor research), H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint F — Product Sniper, Supplier Finder and Product Substitution (19 October 2026)
+
+### Recovered work
+The uncommitted Supplier Match fixes left on the Mac after `eba721a` were kept and finished, not redone:
+- `isExactSupplierMatch` needs a 90+ match with no known difference, so a title-only lookalike can't count as the same product.
+- `supplierEconomics` charges supplier delivery, competitor postage, your postage setting and configured costs.
+- An unknown cost leaves profit uncalculated with the reason. Foreign-currency quotes are never subtracted from GBP.
+- The per-process supplier cache shared between accounts was removed.
+
+### What the user gets — `/sniper` (nav: Product Sniper; product page → More actions → Find suppliers)
+- **Target.** The product that sells, with buyers' typical sold price, the lowest matched asking price (captures from the last 7 days only), seller count and the matched competitor listings.
+- **Supplier Finder.** Every supplier offer the account holds is ranked by identity, then stock, then delivered cost, then delivery days, then recency. Offers come from Companion captures, imported supplier files, manual entries and Amazon list tiles.
+  - Each offer shows MOQ, supplier type and dropship only when stated, plus its provenance and the date seen, and always "not verified by Arbitra".
+  - A list tile without a variation never duplicates the same listing's product page.
+- **Side by side.** Title, brand, model/MPN, EAN/GTIN/UPC, size, colour, quantity/pack and material are compared, each as MATCH, PARTIAL, DIFFERENT or NOT STATED. Attributes neither side states are NOT STATED, never a match.
+  - The economics rows show price, delivery, delivered cost, estimated profit, margin and return on cost.
+- **Identity classes.**
+  - IDENTICAL: GTIN or model match, a 90+ match score, and no difference or variation conflict.
+  - LIKELY SAME: 75+ with no differences but no identifier — confirm before buying.
+  - SUBSTITUTE: anything else above 35, with its differences listed.
+  - Accessories and low matches are dropped.
+- **Recommended price.**
+  - Default: a penny under the lowest matched asking price when that is within what buyers paid and above your minimum (the larger of minimum profit and minimum margin, solved with the same fee engine).
+  - Otherwise: the minimum, with the reason.
+  - If the minimum exceeds what buyers paid, it says so ("too expensive to compete").
+  - Without sold evidence it prices from your minimums only.
+  - Without supplier delivery or a postage setting it gives no price.
+- **Product Substitution.** Cheaper alternatives (known delivered cost and a positive saving only), with margin and differences, and a clear "list it as itself — never as the original".
+- **Create listing draft** carries the product into Listing Studio.
+
+### Code
+- `src/lib/supplier/sniper.ts` — pure engine: offer facts, identity class, delivered economics, price recommendation, comparison rows, ranking, dedupe, `snipe`.
+- `src/lib/services/supplier/sniper-service.ts` — owner-scoped reads: product case, supplier offers (365 days, 3,000 maximum), market history.
+- `src/components/supplier/sniper-view.tsx`, `src/app/(app)/sniper/page.tsx`.
+- Supplier CSV import (`ingestion/detect.ts`, `normalize.ts`) accepts optional EAN/GTIN/UPC, Model, MPN, MOQ, Supplier type, Dropship and Material, stored as stated.
+- No migration.
+
+### Verification
+- **Typecheck, lint, build:** pass.
+- **vitest:** 1,037/1,037 (73 files).
+  - New: `product-sniper` (17), `product-sniper-db` (4, including account isolation).
+  - Existing: `supplier-comparison` (7).
+  - `testTimeout` was raised to 30s for DB tests under parallel load. Two existing DB tests passed alone but timed out at the 5s default with both workers busy.
+- **Browser flows** (all headless Chromium in the cloud workspace):
+  - New `product-sniper-flow`: 14/14 — a real Data Inbox CSV upload, product page → More actions → Find suppliers, side by side, substitutes, the missing-delivery case, axe, listing handoff, 390/393/430 phones.
+  - ui-flow: 94/94.
+  - mobile-flow: 29/29.
+  - a11y: 48 audits, 0 findings.
+- **Visual audit:** the seeded 40-product account plus a wholesale CSV, at 1440 and 390. Three defects were found and fixed:
+  - pack "not stated / not stated" was shown as MATCH;
+  - an alternative with an unknown cost was counted as cheaper;
+  - a duplicate Amazon list-tile offer appeared.
+
+### Known limitations
+- Supplier discovery reads only offers the user has captured, imported or entered, plus the optional Amazon Creators API on `/supplier-match`. Arbitra does not crawl supplier sites.
+- MOQ and dropship suitability are shown only when a supplier file states them. Reliability evidence beyond the Companies House register check on `/supplier-match` is not available.
+- The recommended price assumes the price includes postage to the buyer (conservative: no buyer postage revenue is added).
 
 ## Checkpoint E — Price, stock and performance monitoring (19 October 2026)
 

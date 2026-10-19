@@ -51,6 +51,7 @@ const PAGES = [
   `/autopsy?product=${pid}`,
   `/calculator?product=${pid}`,
   "/supplier-match",
+  "/sniper",
   "/data",
   "/companion",
   "/watchlist",

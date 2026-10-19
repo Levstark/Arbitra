@@ -189,6 +189,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
           <RefreshButton productId={product.id} />
           <Button asChild variant="outline" size="sm"><Link href={`/studio/listing?product=${product.id}`}>Listing Studio</Link></Button>
           <Button asChild variant="outline" size="sm"><Link href={`/studio/bulk?product=${product.id}`}>Bulk Listing Studio</Link></Button>
+          <Button asChild variant="outline" size="sm"><Link href={`/sniper?product=${product.id}`} data-testid="open-sniper">Find suppliers</Link></Button>
         </SecondaryActions>
       </div>
 
