@@ -721,10 +721,37 @@ function leadingModifier(title: string, fa: FactAnalysis): string[] {
   return [];
 }
 
+/** Words a count belongs to: "4 Way", "2 Gang", "3 Pin", "6 Port", "3 Tier" — dropping the number changes the product. */
+const COUNT_COMPOUNDS = new Set(["way", "gang", "pin", "port", "tier", "seater", "seat", "burner", "slot", "shelf", "drawer", "door", "speed", "zone", "outlet", "socket", "channel", "head", "blade", "wheel", "layer", "compartment", "ring", "hole", "step", "bulb", "light", "cup"]);
+
+/**
+ * When the product type (or its leading modifier) starts with a count word that the supplier
+ * title puts a number in front of ("4 Way Socket Extension Lead"), keep the number with it so a
+ * generated title never reads "Way Socket Extension Lead".
+ */
+function withCountPrefix(title: string, tokens: string[]): string[] {
+  if (!tokens.length) return tokens;
+  const first = termKey(tokens[0]);
+  for (const segment of clean(title).split(/\s*[,;|]\s*|\s+[-–—]\s+/)) {
+    const toks = displayTokens(segment);
+    for (let i = 1; i < toks.length; i++) {
+      if (termKey(toks[i]) !== first) continue;
+      const n = toks[i - 1];
+      // "4 Way Socket…" → the type starts with the count word itself
+      if (/^\d{1,2}$/.test(n) && COUNT_COMPOUNDS.has(first)) return [n, ...tokens];
+      // "4-Way Socket…" → the hyphenated count sits just before the type
+      const hyph = n.match(/^\d{1,2}-([a-z]+)$/i);
+      if (hyph && COUNT_COMPOUNDS.has(termKey(hyph[1]))) return [n, ...tokens];
+      return tokens;
+    }
+  }
+  return tokens;
+}
+
 function buildTitle(style: Style, fa: FactAnalysis, facts: ProductFacts): string {
   const fixedBrand: Unit[] = fa.brand ? [{ kind: "brand", tokens: displayTokens(fa.brand), atomic: true, popularity: 1, order: -3 }] : [];
   const modelUnit: Unit[] = fa.model && fa.model.length <= 25 ? [{ kind: "model", tokens: displayTokens(fa.model), atomic: true, popularity: 0, order: -2 }] : [];
-  let typeUnit: Unit[] = fa.productType ? [{ kind: "productType", tokens: [...leadingModifier(facts.title, fa), ...displayTokens(fa.productType.text)], atomic: false, popularity: 1, order: -1 }] : [];
+  let typeUnit: Unit[] = fa.productType ? [{ kind: "productType", tokens: withCountPrefix(facts.title, [...leadingModifier(facts.title, fa), ...displayTokens(fa.productType.text)]), atomic: false, popularity: 1, order: -1 }] : [];
   if (!typeUnit.length) {
     // No recognisable product type: fall back to the lead phrase of the product's own title.
     const lead = displayTokens(leadPhrase(facts.title, fa.brand)).filter((t) => !GENERATION_BANNED.has(termKey(t)));
@@ -1579,11 +1606,13 @@ export function generateListing(facts: ProductFacts, market: MarketContext | nul
   const itemSpecifics = buildItemSpecifics(facts, fa, market);
   const pricing = recommendPricing(market, draft);
 
-  // Scores describe the user's draft when one is supplied, otherwise the balanced listing.
+  // Scores describe the user's draft whenever one is supplied — its CURRENT title, even when that
+  // title is empty or edited (an empty title is unscored, never given the generated title's score).
+  // Without a draft they describe the balanced generated listing.
   const draftTitle = clean(draft?.title);
-  const scoredOn: "draft" | "generated" = draft && (draftTitle || present(draft.description) || (draft.bullets ?? []).length) ? "draft" : "generated";
-  const scoreTitleText = draftTitle || balanced.text;
-  const titleScore = draftTitle ? scoreTitleWith(draftTitle, facts, market, fa) : balanced.score;
+  const scoredOn: "draft" | "generated" = draft ? "draft" : "generated";
+  const scoreTitleText = draft ? draftTitle : balanced.text;
+  const titleScore = draft ? scoreTitleWith(draftTitle, facts, market, fa) : balanced.score;
   const searchRelevance = searchRelevanceWith(scoreTitleText, facts, market, fa);
   const usingDraftText = !!draft && present(draft.description);
   const proseSections = description.sections.filter((s) => s.heading === "Overview" || s.heading === "What's in the box" || s.heading === "Care and use");

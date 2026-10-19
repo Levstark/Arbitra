@@ -57,11 +57,16 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
       </TabsList>
 
       <TabsContent value="listing" className="space-y-6">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <ExplainedScoreView s={out.scores.title} />
-          <ExplainedScoreView s={out.scores.completeness} />
-          <ExplainedScoreView s={out.scores.searchRelevance} />
-          <ExplainedScoreView s={out.scores.readability} />
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground" data-testid="listing-scored-on">
+            {draft.title.trim() ? <>Scores below are for <b className="text-foreground">your current title</b> and draft — each title option shows its own score.</> : <>Your title is empty, so it has no title score yet — pick a title option or type one below.</>}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="listing-scores">
+            <ExplainedScoreView s={out.scores.title} />
+            <ExplainedScoreView s={out.scores.completeness} />
+            <ExplainedScoreView s={out.scores.searchRelevance} />
+            <ExplainedScoreView s={out.scores.readability} />
+          </div>
         </div>
 
         <section className="space-y-3">

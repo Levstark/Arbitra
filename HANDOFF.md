@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H2, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H3, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -11,7 +11,7 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
 | 4 | Competitor research | IMPLEMENTED (G) | Matched active listings, named-seller counts, price range, saturation and concentration exist. E records competing-seller count changes; individual competitor history remains limited. |
 | 5 | Seller analysis | PARTIAL | Checkpoint B plus fixes: public seller pages (API optional), product grouping, strongest products, demand and sold price. Seller-product momentum and history views still to come. |
-| 6–8 | AI listing / titles / descriptions | IMPLEMENTED (not re-verified in C) | Listing Studio builds from known facts only. Known issue: title scoring can rate a shortened title 100. |
+| 6–8 | AI listing / titles / descriptions | IMPLEMENTED (H3 fixed title scoring) | Listing Studio builds from known facts only. H3: every score is for the title currently in the editor (an empty title is unscored, never shown the generated title's score), and generated titles keep counts with their compound word ("4 Way", "2 Gang"). |
 | 9 | One-click eBay listing | EXTERNAL BLOCKER | No legitimate eBay write provider. Fallback today: approved drafts plus export. Publish-ready queue and write-provider abstraction come in F. |
 | 10 | Bulk listing | IMPLEMENTED (publish: EXTERNAL BLOCKER) | Bulk Listing Studio: drafts, save, reload, edit, validation, export. |
 | 11 | Price monitoring | IMPLEMENTED (E) | Write-once canonical snapshots, source/sold/asking/own-listing prices and noise-aware changes. Captures/imports/analysis drive recording; no scheduled collection. |
@@ -44,6 +44,18 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
 Remaining plan: H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint H3 — Listing Studio scores the current title (19 October 2026)
+
+Reproduced in the real app (production build, real-evidence mode, STATUS fixture captured through the real Companion script): with the title field **emptied**, the TITLE SCORE card still showed **94/100 "Strong title"** — the score of the generated balanced title — while the live checker under the field said "Enter a title to score it". Cause: `generateListing(facts, market, draft)` fell back to the generated title whenever the draft title was blank (`draftTitle || balanced.text`), for the title, search-relevance and readability scores. The underlying `scoreTitle` already penalised short titles (a 4-character title scored 31), so no scoring weights were changed.
+
+Fix: whenever a draft is supplied, every score describes the draft's **current** title — empty → unscored ("Enter a title to score it"), edited → rescored; only a call with no draft describes the generated listing (`scoredOn` is now `"draft"` for any supplied draft). Listing Studio states above the cards whose title is scored, and each title option keeps its own score.
+
+Second defect found during the same browser pass: every generated title read **"STATUS Way Socket Extension Lead"** — the "4" of "4 Way" was dropped (numbers are excluded from the product type and its leading modifier). A count now stays with its compound word (way, gang, pin, port, tier, socket, outlet, slot, shelf, drawer, speed…), including the hyphenated "4-Way"; plain modifiers ("Steel Desk Lamp") are unchanged.
+
+Validation: `studio-intelligence` + UI render **30/30** (2 new regression tests: current-title scoring incl. empty/short/edited/no-draft, and count compounds); listing/market/agent/radar/sniper suites that use generated titles **158/158**; typecheck and lint clean; production build passed. New `tests/e2e/listing-title-score-flow.mjs` **8/8** in Chromium against the real app: generated title keeps "4 Way" and the card matches the editor's score, empty title shows "—", "Lead" scores below 50 and an edited title is rescored, choosing a title option scores that option, 390/430 px without sideways scrolling, axe no serious violations. Screenshots before/after were inspected (`2-empty.png`: 94/100 before, —/100 after).
+
+Next: the remaining listing-generator gaps (save/reopen from Listing Studio, regenerate/improve/fill actions, keywords, postage/returns fields, buyer preview), then I (eBay read/write boundary and action queue).
 
 ## Checkpoint H2 — Local product-photo editing (19 October 2026)
 

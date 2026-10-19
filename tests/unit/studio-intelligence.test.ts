@@ -112,6 +112,36 @@ describe("Listing Studio", () => {
     expect(spam).toBeLessThan(good - 20);
   });
 
+  it("scores the draft's CURRENT title — empty is unscored, edits rescore, never the generated title's score", () => {
+    const base = draftFromGenerated(out, facts(), market());
+    const empty = generateListing(facts(), market(), { ...base, title: "" });
+    expect(empty.scoredOn).toBe("draft");
+    expect(empty.scores.title.score).toBeNull();
+    expect(empty.scores.title.summary).toMatch(/Enter a title/);
+    expect(empty.scores.searchRelevance.score).toBeNull();
+    const short = generateListing(facts(), market(), { ...base, title: "Fan" });
+    expect(short.scores.title.score).toBe(scoreTitle("Fan", facts(), market()).score);
+    expect(short.scores.title.score!).toBeLessThan(out.titles.balanced.score.score! - 30);
+    const edited = generateListing(facts(), market(), { ...base, title: "Breezo BZ-400 Portable Desk Fan USB Rechargeable 4000mAh 3 Speed Black" });
+    expect(edited.scores.title.score).toBe(scoreTitle("Breezo BZ-400 Portable Desk Fan USB Rechargeable 4000mAh 3 Speed Black", facts(), market()).score);
+    // without a draft the scores describe the generated balanced listing
+    expect(out.scoredOn).toBe("generated");
+    expect(out.scores.title.score).toBe(out.titles.balanced.score.score);
+  });
+
+  it("keeps a count with its compound word: '4 Way', '4-Way', '2 Gang' never lose the number", () => {
+    const plain = { brand: "STATUS", model: "4WS1M20", mpn: null, gtin: null, category: null, colour: "White", size: null, material: null, specs: {}, features: [], source: "user" as const };
+    const titles = (title: string) => {
+      const g = generateListing({ ...plain, title }, null);
+      return [g.titles.balanced, g.titles.searchFocused, g.titles.conversionFocused, ...g.titles.alternates].map((t) => t.text);
+    };
+    for (const t of titles("STATUS 4 Way Socket Extension Lead, 1m Cable, White (4WS1M20)")) expect(t).toMatch(/\b4 Way Socket Extension Lead\b/);
+    for (const t of titles("STATUS 4-Way Socket Extension Lead 1m White")) expect(t).toMatch(/\b4-Way Socket Extension Lead\b/);
+    for (const t of titles("STATUS 2 Gang Extension Lead 5m")) expect(t).toMatch(/\b2 Gang Extension Lead\b/);
+    // a plain material modifier is unchanged
+    expect(titles("STATUS Steel Desk Lamp")[0]).toMatch(/^STATUS Steel Desk Lamp/);
+  });
+
   it("works on real analyses, without sold data, and produces a draft", async () => {
     const a = await liveLikeAnalysisWithoutSales("B0DEMO0002", NOW);
     const o = generateListing(factsFromAnalysis(a), marketContextFromAnalysis(a, DEFAULT_SETTINGS));
