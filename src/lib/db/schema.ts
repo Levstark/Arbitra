@@ -364,10 +364,12 @@ export const scanResults = pgTable("scan_results", {
 
 /**
  * What Arbitra actually saw for one of the user's products at one analysis (section 16).
- * History starts with the first row — it is never back-filled. One row per analysis
- * (re-scoring an analysis updates its row).
+ * History starts with the first row — it is never back-filled. Initial analyses have
+ * one row each; imports and changed cost assumptions append separate observations.
  */
 export const productObservations = pgTable("product_observations", {
+  /** Immutable canonical monitoring facts, populated once after the observation is recorded. */
+  monitoring: jsonb("monitoring"),
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),

@@ -1,3 +1,4 @@
+import { monitoringFor } from "../monitoring/service";
 import "server-only";
 import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db/client";
@@ -246,7 +247,10 @@ export async function loadRadarInput(db: Db, userId: string, now: Date): Promise
 export async function getOpportunityRadar(userId: string, opts: { now?: Date; db?: Db } = {}): Promise<RadarResult> {
   const now = opts.now ?? new Date();
   const db = opts.db ?? (await getDb());
-  return buildRadar(await loadRadarInput(db, userId, now));
+  const radar = buildRadar(await loadRadarInput(db, userId, now));
+  const monitoring = await monitoringFor(userId, radar.candidates.flatMap(c => c.productId ? [c.productId] : []), now, "30D", db);
+  for (const c of radar.candidates) if(c.productId) c.monitoring = monitoring.get(c.productId)?.radar ?? null;
+  return radar;
 }
 
 // ---------------------------------------------------------------------------

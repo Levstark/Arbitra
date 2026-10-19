@@ -139,7 +139,7 @@ export async function buildDossiers(db: Db, userId: string, opts: { productIds?:
     const refs = new Set(refsBy.get(id) ?? []);
     const ol = ownListings.find((l) => l.productId === id || (l.sku && refs.has(l.sku.toLowerCase())));
     const ownListing: OwnListingBrief | null = ol
-      ? { title: ol.title, price: ol.price, impressions: ol.impressions, pageViews: ol.pageViews, clickThroughPct: ol.clickThroughPct, salesConversionPct: ol.salesConversionPct, watchers: ol.watchers, quantitySold: ol.quantitySold, observedAt: (ol.periodEnd ?? ol.observedAt).toISOString() }
+      ? { title: ol.title, price: ol.price, currency: ol.currency, impressions: ol.impressions, pageViews: ol.pageViews, clickThroughPct: ol.clickThroughPct, salesConversionPct: ol.salesConversionPct, watchers: ol.watchers, quantitySold: ol.quantitySold, observedAt: (ol.periodEnd ?? ol.observedAt).toISOString() }
       : null;
 
     const seasonal = intel.seasonal;

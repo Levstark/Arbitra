@@ -1,3 +1,4 @@
+import { ProductMonitoring } from "@/components/monitoring/streams";
 import { VaultSync } from "@/components/obsidian/vault-controls";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -216,6 +217,7 @@ export default async function ProductPage({ params, searchParams }: { params: Pr
         plan={plan}
         now={now}
       /> : null}
+      {detail.isLatest && !result.isDemo && <Suspense fallback={<p role="status" className="text-xs">Loading monitoring summary…</p>}><ProductMonitoring userId={user.id} productId={product.id}/></Suspense>}
       <DetailsWrap advanced={Boolean(summary)}>
       {plan ? <ResearchEvidenceList plan={plan} productId={product.id} productResearchAvailable={ctx.settings.productResearchAvailable} now={now} /> : null}
       {summary && marketView ? <MarketDetails productId={product.id} intel={marketView.intel} rank={marketView.rank} period={period} currency={cur} /> : null}

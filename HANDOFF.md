@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint D, 18 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint E, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -9,23 +9,79 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 1 | Product Hunter / Opportunity Radar | IMPLEMENTED (C, C2) | `/discover`. Discover → dedupe → filter → research step → rank → explain → promote. Inputs: eBay searches, sellers' pages, supplier pages, Amazon search / Best Sellers lists (C2), imports, your products. |
 | 2 | AI product research | IMPLEMENTED | Product case + market engine + AI Analyst use only Arbitra's evidence. No new work in C. |
 | 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
-| 4 | Competitor research | PARTIAL | Matched active listings, named-seller counts, price range, saturation and concentration exist. A "competitor changes over time" view is still to come (E). |
+| 4 | Competitor research | PARTIAL | Matched active listings, named-seller counts, price range, saturation and concentration exist. E records competing-seller count changes; individual competitor history remains limited. |
 | 5 | Seller analysis | PARTIAL | Checkpoint B plus fixes: public seller pages (API optional), product grouping, strongest products, demand and sold price. Seller-product momentum and history views still to come. |
 | 6–8 | AI listing / titles / descriptions | IMPLEMENTED (not re-verified in C) | Listing Studio builds from known facts only. Known issue: title scoring can rate a shortened title 100. |
 | 9 | One-click eBay listing | EXTERNAL BLOCKER | No legitimate eBay write provider. Fallback today: approved drafts plus export. Publish-ready queue and write-provider abstraction come in F. |
 | 10 | Bulk listing | IMPLEMENTED (publish: EXTERNAL BLOCKER) | Bulk Listing Studio: drafts, save, reload, edit, validation, export. |
-| 11 | Price monitoring | PARTIAL | Supplier and market price history from captures. Change views and alerts come in E. |
-| 12 | Stock monitoring | PARTIAL | Captured stock states (IN STOCK / LOW / OUT / not shown). Monitoring comes in E. |
+| 11 | Price monitoring | IMPLEMENTED (E) | Write-once canonical snapshots, source/sold/asking/own-listing prices and noise-aware changes. Captures/imports/analysis drive recording; no scheduled collection. |
+| 12 | Stock monitoring | IMPLEMENTED (E) | Explicit observed stock transitions, unknown/not measured/stale states and advisory actions. |
 | 13 | Automatic price updates | NOT STARTED (write: EXTERNAL BLOCKER) | F: UPDATE REQUIRED queue with the exact proposed price. |
 | 14 | Automatic stock updates | NOT STARTED (write: EXTERNAL BLOCKER) | F: STOCK ACTION REQUIRED queue. |
 | 15 | Order automation | NOT STARTED | G. Own-store order data comes only from authorised imports. |
 | 16 | Supplier order processing | NOT STARTED | G. Prepared checklist; never checkout automation. |
 | 17 | Profit calculator / intelligence | IMPLEMENTED | Missing postage and costs stay missing; the radar uses the same fee maths. |
-| 18 | Product performance tracking | PARTIAL | Observation and verdict history exists. A unified improving / stable / deteriorating view comes in E. |
+| 18 | Product performance tracking | IMPLEMENTED (E) | Canonical snapshots and separate improving/stable/deteriorating/needs-attention/insufficient-history trends. |
 | 19 | eBay marketplace integration | PARTIAL | READ: public pages, Companion, imports, optional API, provider router. WRITE: EXTERNAL BLOCKER. |
-| 20 | UK commerce dashboard | IMPLEMENTED (D) | Command Center opens with TODAY'S PRIORITIES: SELL / WATCH / AVOID / RESEARCH REQUIRED counts, today's opportunities (top Radar finds), products needing attention, recent market changes and listing actions. Price and stock change views come in E. |
+| 20 | UK commerce dashboard | IMPLEMENTED (D, E) | Command Center opens with TODAY'S PRIORITIES: SELL / WATCH / AVOID / RESEARCH REQUIRED counts, today's opportunities (top Radar finds), products needing attention, recent market changes and listing actions. E adds a streamed compact monitoring summary. |
 
-Remaining plan: E (price, stock and performance monitoring), F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+Remaining plan: F (listing automation and write-provider abstraction), G (orders and supplier processing), H (mobile, PWA, cloud), I (robots), J (hostile QA and stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint E — Price, stock and performance monitoring (19 October 2026)
+
+### Recovery and scope
+Claude's partial E recovery: **Unavailable — Claude's workspace was not synced to the Mac before quota expiry.** The user authorised continuing from clean `6f4f08d` on `milestone/live-market-research`. No Git reset, checkout, A–D rebuild, deployment or Checkpoint F work was performed. The D section below remains the historical record of its own measurements.
+
+### Architecture and persistence
+- Reuses `product_observations`; migration `0015_monitoring_snapshot` adds one nullable JSONB `monitoring` field. No parallel history tables. Existing owner RLS and product/time indexes remain in use. Migration applied to the configured database.
+- `services/monitoring/service.ts` records versioned facts after analysis/import/capture mutations using the existing `getProductCase` authoritative dossier, verdict, confidence and profit calculation. Monitoring never recomputes a commercial verdict. Snapshot writes require owner/product/observation identity and `monitoring IS NULL`; later reads never write or reconstruct past decisions.
+- Saving changed calculator assumptions appends through the existing import-observation path (with no import ID), preserving the previous snapshot. Auxiliary recording failure logs only a generic event and does not discard the saved analysis. A failed snapshot is missing history, not invented data.
+- `monitoring/engine.ts` contains pure comparisons, structured events, freshness, window coverage, trend and action logic. Future robots can call it; no robots or marketplace writes were added.
+- Reads are user-scoped and bounded: at most 100 snapshots per product and 100 products in one ranked query. Product history is fetched on interaction, 20 observations per page. Dashboard covers the 100 most recently updated products; Watchlist sorts stock actions, then price actions, then research actions. Radar labels supplement its existing ranking and decision without changing either.
+
+### Meaning of the recorded facts
+- Source cost, typical matched SOLD price, active ASKING median/range, and legitimate imported own-listing price remain separate. Each fact stores its value, currency, observation timestamp, source and provenance. Captured eBay UK prices retain GBP; imports retain their own currency. There is no implicit FX conversion. Own-listing currency is carried through the existing dossier (no scoring changes).
+- Captured sold buyer totals and sold item-only prices have different provenance. Imported Product Research is labelled search-level evidence. Asking prices are not sold demand. Null values remain not measured. Profit/margin and all demand, competition, opportunity, verdict, confidence and momentum values come from the canonical case; missing own postage is disclosed.
+- Source/sold price alerts require comparable source, provenance and currency, fresh evidence at observation, a changed evidence timestamp, and a difference of at least the greater of 0.10 currency units or 2%. Margin changes use 2 percentage points or a minimum-margin threshold crossing. Competition changes require at least two sellers or 20%. Missing intermediate prices can compare against the preceding non-null observation.
+- Explicit IN STOCK / LOW STOCK / OUT OF STOCK are distinct from UNKNOWN and NOT MEASURED. Failure/missing evidence never infers OUT OF STOCK. Freshness is computed from evidence time, not page access or snapshot creation; evidence older than seven days is STALE. Stock actions require fresh explicit out/low stock.
+- Performance is IMPROVING, STABLE, DETERIORATING, NEEDS ATTENTION or INSUFFICIENT HISTORY. Opportunity (3 points), margin (2 points), and momentum (5 points) changes establish direction; mixed changes need attention. These labels never replace SELL/WATCH/AVOID/RESEARCH REQUIRED. Tests preserve SELL + DETERIORATING and AVOID + IMPROVING.
+- 24H / 7D / 30D / 3M (90 days) require an actual baseline at/before the window start and a recent endpoint (within the shorter of the window or seven days). These are sampled endpoints, not continuous coverage. Eight recorded days cannot establish a 30-day trend. Different currency/postage bases cannot establish a comparable trend.
+- PRICE ACTION REQUIRED flags negative profit, below-minimum margin, source increases or margin deterioration. STOCK ACTION REQUIRED flags fresh explicit out/low stock. RESEARCH REFRESH REQUIRED flags missing/stale evidence, unknown stock, worsening verdict or increased competition. Actions are advisory links, not publish/update jobs. Dashboard change counts describe the latest change per product in seven days, not every historical event.
+
+### UI and real account verification
+Product monitoring streams below the primary decision, with collapsed paginated provenance history. Watchlist displays current decision plus monitoring status/facts. Command Center retains D's hierarchy and adds four compact counters and an expandable action list. Radar can display NEW OPPORTUNITY, GAINING MOMENTUM or LOSING MOMENTUM from genuine recorded history.
+
+The existing authenticated localhost app was inspected with browser tools: STATUS, Xylla, Tapo and Philips render the panel with **INSUFFICIENT HISTORY**, while their current evidence/decisions remain primary. The real 3M control was verified. Real Watchlist is empty; populated behaviour is covered by isolated browser tests. Command Center and Radar were inspected, including a real research-refresh action linking to its recorded product. Real monitoring layout had no horizontal overflow at 390×844, 393×852 and 430×932. No real product verdict was edited to manufacture a trend.
+
+### Performance comparison
+Production builds of clean D `6f4f08d` (separate temporary archive, no checkout) and E used the same existing seeded-catalogue harness: 40 controlled-fixture products, three watched products, radar captures, one cold and two warm loads per route. Isolated PGlite, not the latency-injected PostgreSQL used by the original D benchmark; the tables must not be compared across environments. Times below are warm medians in milliseconds, D → E.
+
+| Route | Server response | LCP | DB queries | Client JS KB |
+|---|---|---|---|---|
+| Command Center | 228 → 246 | 316 → 332 | 54 → 57 | 222 → 223 |
+| Radar | 105 → 110 | 172 → 168 | 30 → 31 | 223 → 223 |
+| Analyse | 46 → 33 | 104 → 84 | 21 → 21 | 219 → 219 |
+| Product STATUS | 122 → 87 | 228 → 260 | 39 → 40 | 244 → 245 |
+| Product Xylla | 105 → 59 | 216 → 116 | 39 → 40 | 244 → 245 |
+| Product Tapo | 67 → 66 | 420 → 144 | 39 → 40 | 244 → 245 |
+| Product Philips | 58 → 72 | 200 → 136 | 39 → 40 | 244 → 245 |
+| Watchlist | 44 → 37 | 104 → 92 | 24 → 25 | 219 → 219 |
+
+Monitoring adds bounded work, not zero cost: one Product query and about 1 KB client JS, three Dashboard queries, one Radar/Watchlist query. The fast primary Product viewport, lazy advanced details, request caching and other D architecture remain. Timing differences are local observations, not a production latency guarantee. The subsequent currency-only correction adds no query/render work.
+
+### Verification and limitations
+Verification logs/screenshots and performance JSON are outside Git in `/tmp/arbitra-checkpoint-e/`.
+
+- Full unit/integration suite: **1005/1005**. After the final currency correction, affected monitoring/persistence/analyst tests: **49/49** (including a USD own-listing snapshot).
+- Monitoring browser flow: **10/10**, including write-once persistence, price/stock transitions, UNKNOWN instead of false OUT OF STOCK, window honesty, preserved verdict, Product/Watchlist/Command Center/Radar, account isolation and accessibility at all three phone widths.
+- Existing desktop UI flow: **93/93**; mobile flow: **28/28**. Full accessibility: **46 page audits, zero blocking/advisory violations**. These green suites were not rerun unnecessarily; affected final workflows were rerun after relevant changes.
+- Real database audit: **45 tables, 16 applied migrations, 677 columns, zero issues**. Rollback-only probes verified draft/revision, market history and new monitoring-snapshot isolation under the authenticated role. Client write grants remain absent.
+- Final standalone **typecheck, lint and production build passed**. Radar browser flow **15/15** and market-intelligence flow **14/14** passed on the final currency-corrected build. The market flow verified postage changes move the existing decision consistently across surfaces.
+- Redacted secret scan: **1,955 files and 1,420 Git history blobs**, zero findings/unsafe public credential variables; `.env.local` remains ignored. No secret values printed.
+- Final diff inspection found only intended E source/tests, the minimal migration and its generated schema metadata, the RLS verification enhancement and this handoff. No screenshots, test databases, temporary archives or benchmark logs are committed.
+- **Checkpoint E: PASS.** All locally controllable checks above passed. Stop after this checkpoint; no F work authorised or performed.
+
+Limitations: monitoring starts with new successful evidence mutations; old JSON-null observations are not backfilled. Thin or stale history stays insufficient. No continuous inventory feed, scheduled collector, remote listing updates or FX conversion. The summary bounds can omit older baselines/older portfolio products; paginated history remains available (API offset capped at 10,000). Write-once enforcement is in the server service and existing client write restrictions, not a database immutability trigger. Own-listing evidence depends on legitimate linked imports. Existing marketplace/provider limitations continue unchanged. **Checkpoint F is not started.**
 
 ## Checkpoint D — Performance, UX and unified dashboard (18 October 2026)
 

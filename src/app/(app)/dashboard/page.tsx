@@ -1,3 +1,4 @@
+import { MonitoringOverview } from "@/components/monitoring/streams";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, CalendarDays, Crosshair, Database, Gauge, History, Radar, ScanSearch, ShieldAlert, Sparkles, Store, Users, Workflow, Zap } from "lucide-react";
@@ -86,6 +87,7 @@ export default async function CommandCenterPage() {
         </div>
       </div>
 
+      <Suspense fallback={<LoadingRows rows={1} label="Loading monitoring summary…" />}><MonitoringOverview userId={user.id} now={now.getTime()}/></Suspense>
       {/* ---- stream / signals / agents ---- */}
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-12">
         <Panel label="Intelligence Stream" icon={Radar} title="What happened, newest first" className="xl:col-span-5" bodyClassName="max-h-[26rem] overflow-y-auto">

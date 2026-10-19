@@ -35,7 +35,7 @@ async function api(url, data, method = "POST") { const r = await page.request.fe
 async function clean(p, label) {
   const t = await p.locator("main").innerText();
   assert(!/\bUNKNOWN\b|Unknown\b/.test(t), `${label}: literal UNKNOWN shown`);
-  assert(!/Failed query:|SQLSTATE|NaN|\[object Object\]|Invalid Date|undefined|Guaranteed (winner|profit|demand)|#1 on eBay|best ?sell(er|ing) on eBay|eBay best ?seller|definitely (a )?best ?seller/i.test(t), `${label}: invalid or forbidden text`);
+  assert(!/Failed query:|SQLSTATE|\bNaN\b|\[object Object\]|Invalid Date|undefined|Guaranteed (winner|profit|demand)|#1 on eBay|best ?sell(er|ing) on eBay|eBay best ?seller|definitely (a )?best ?seller/i.test(t), `${label}: invalid or forbidden text`);
   assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: horizontal overflow`);
 }
 async function axe(p, label) {

@@ -1,3 +1,6 @@
+import { monitoringFor } from "@/lib/services/monitoring/service";
+import { summarise } from "@/lib/monitoring/engine";
+import { MonitoringSummaryView } from "@/components/monitoring/summary";
 import Link from "next/link";
 import { Bookmark } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
@@ -22,10 +25,11 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Watchlist" };
 
 const STATUS = {
+  NEEDS_ATTENTION: { variant: "warn", label: "Needs attention", tone: "warn", rail: "before:bg-warn" },
   IMPROVING: { variant: "good", label: "Improving", tone: "good", rail: "before:bg-good" },
-  DECLINING: { variant: "bad", label: "Declining", tone: "bad", rail: "before:bg-bad" },
-  UNCHANGED: { variant: "muted", label: "Unchanged", tone: "idle", rail: "before:bg-border-strong" },
-  NEW: { variant: "info", label: "New — refresh to compare", tone: "info", rail: "before:bg-info" },
+  DETERIORATING: { variant: "bad", label: "Deteriorating", tone: "bad", rail: "before:bg-bad" },
+  STABLE: { variant: "muted", label: "Stable", tone: "idle", rail: "before:bg-border-strong" },
+  INSUFFICIENT_HISTORY: { variant: "info", label: "Insufficient history", tone: "info", rail: "before:bg-info" },
 } as const;
 
 function Change({ label, from, to, fmt, lowerIsBetter }: { label: string; from: number | null; to: number | null; fmt: (v: number | null) => string; lowerIsBetter?: boolean }) {
@@ -50,6 +54,9 @@ function Change({ label, from, to, fmt, lowerIsBetter }: { label: string; from: 
 export default async function WatchlistPage() {
   const user = await requireUser();
   const [items, ctx] = await Promise.all([listWatchlist(user.id), getUserContext(user.id)]);
+  const monitoring = await monitoringFor(user.id, items.map(it => it.product.id));
+  const priority = (id: string) => { const s=monitoring.get(id); return s?.actions.includes("STOCK ACTION REQUIRED") ? 3 : s?.actions.includes("PRICE ACTION REQUIRED") ? 2 : s?.actions.length ? 1 : 0; };
+  items.sort((a,b)=>priority(b.product.id)-priority(a.product.id));
   const cur = ctx.settings.currency;
   const m = (v: number | null) => formatMoney(v, cur);
   const n = (v: number | null) => (v === null ? "—" : String(v));
@@ -72,9 +79,10 @@ export default async function WatchlistPage() {
           {items.map((it) => {
             const b = it.baseline as WatchMetrics;
             const c = it.current;
-            const st = STATUS[it.status];
+            const ms = monitoring.get(it.product.id) ?? summarise([]);
+            const st = STATUS[ms.trend];
             return (
-              <Card key={it.id} className={cn("relative gap-3 overflow-hidden px-4 py-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[2px] sm:px-5", st.rail)} data-status={it.status}>
+              <Card key={it.id} className={cn("relative gap-3 overflow-hidden px-4 py-3.5 before:absolute before:inset-y-0 before:left-0 before:w-[2px] sm:px-5", st.rail)} data-status={ms.trend}>
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
                   <Link href={`/products/${it.product.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                     <div className="size-14 shrink-0">
@@ -104,6 +112,7 @@ export default async function WatchlistPage() {
                     <WatchlistRowActions productId={it.product.id} />
                   </div>
                 </div>
+                {!it.product.isDemo && <MonitoringSummaryView summary={ms}/>}
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10.5px] text-subtle">
                   <span>Saved {new Date(it.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</span>
                   {c.at ? <span>Last checked {new Date(c.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span> : null}

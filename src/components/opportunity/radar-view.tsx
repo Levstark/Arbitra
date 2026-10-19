@@ -64,6 +64,7 @@ function CandidateCard({ c, onAction, busy }: { c: RadarCandidate; onAction: (c:
           <div className="flex flex-wrap items-center gap-1.5">
             <VerdictChip verdict={OPPORTUNITY_LABELS[c.label]} tone={OPPORTUNITY_TONE[c.label]} size="md" data-testid="radar-label" />
             <span className="font-mono text-[10.5px] tracking-wide text-muted-foreground" data-testid="radar-decision">Decision: {DECISION_LABELS[c.decision]}</span>
+            {c.monitoring ? <Chip tone="info">{c.monitoring}</Chip> : null}
             {c.isDemo ? <Chip tone="warn">DEMO</Chip> : null}
           </div>
         </div>

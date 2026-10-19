@@ -352,7 +352,14 @@ export async function rescoreProduct(userId: string, productId: string, override
   const result = rerun(latest.result as AnalysisResult, ctx.settings, overrides, await loadPriceHistory(db, productId));
   await db.update(schema.products).set({ overrides, updatedAt: new Date() }).where(eq(schema.products.id, productId));
   await db.update(schema.productAnalysis).set(analysisColumns(result)).where(eq(schema.productAnalysis.id, latest.id));
-  await tryRecordProductObservation(db, { userId, productId, analysisId: latest.id, result, settings: ctx.settings });
+  // A changed cost assumption is a new observation; preserve the earlier monitoring snapshot.
+  const { recordImportObservation } = await import("./intelligence/observation-service");
+  try {
+    await recordImportObservation(db, { userId, productId, importId: null, settings: ctx.settings });
+  } catch {
+    // The saved analysis remains usable if auxiliary history cannot be recorded.
+    console.warn(JSON.stringify({ event: "monitoring-record-failed" }));
+  }
   return { analysisId: latest.id, result };
 }
 

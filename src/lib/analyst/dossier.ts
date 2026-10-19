@@ -26,6 +26,7 @@ export interface ScoreChangeLite {
 }
 
 export interface OwnListingBrief {
+  currency?: string;
   title: string | null;
   price: number | null;
   impressions: number | null;

@@ -138,6 +138,7 @@ export interface NextStep {
 }
 
 export interface RadarCandidate {
+  monitoring?: "GAINING MOMENTUM" | "LOSING MOMENTUM" | "NEW OPPORTUNITY" | null;
   id: string;
   keys: string[];
   title: string;

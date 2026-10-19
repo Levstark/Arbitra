@@ -241,6 +241,8 @@ export async function recordProductObservation(
 
   const prev = history.length ? history[history.length - 1] : null;
   const signals = await detectAndStoreSignals(db, { userId: args.userId, productId: args.productId, result: args.result, prev, observation, history, settings, now });
+  const { tryRecordMonitoring } = await import("../monitoring/service");
+  await tryRecordMonitoring(db, args.userId, args.productId, observation.id, now);
   return { observation, intel, signals };
 }
 
@@ -317,6 +319,8 @@ export async function recordImportObservation(
   observation.id = row?.id;
   const prev = history.length ? history[history.length - 1] : null;
   const signals = await detectAndStoreSignals(db, { userId: args.userId, productId: args.productId, result, prev, observation, history, settings, now });
+  const { tryRecordMonitoring } = await import("../monitoring/service");
+  await tryRecordMonitoring(db, args.userId, args.productId, observation.id, now);
   return { observation, intel, signals };
 }
 

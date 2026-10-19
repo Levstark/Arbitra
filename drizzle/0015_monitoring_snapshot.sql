@@ -1,0 +1,1 @@
+ALTER TABLE "product_observations" ADD COLUMN "monitoring" jsonb;
