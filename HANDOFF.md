@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint G, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H1, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -30,13 +30,13 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | # | Capability | Status | Evidence / what remains |
 |---|---|---|---|
 | 21 | Competitor discovery database | IMPLEMENTED (G) | `/competitors`: every seller seen on captured eBay pages, deduplicated case-insensitively, aggregated in SQL and paged 50 at a time. Shows listings seen, dated sales in 7D/30D/90D/custom, median sold price, price range, overlap with your products, first/last seen, profile and sold-items links. Listings without a seller name are never a seller. |
-| 22 | Bulk competitor research | IMPLEMENTED (G) | Select up to 25 → research from stored captures, 3 at a time → saved, reopenable session → CSV export. Sellers whose own pages aren't captured are told so, with their sold-items link. Pause/resume isn't needed: a job reads stored evidence and finishes in seconds. |
+| 22 | Bulk competitor research | PARTIAL (G) | Select up to 25 → research from stored captures, 3 at a time → saved, reopenable session → CSV export. Sellers whose own pages aren't captured are told so, with their sold-items link. Stored-data batches work; pause/resume/cancel and large queued jobs from the master specification are not implemented. |
 | 23 | Advanced product filtering | PARTIAL | Competitors: period, sort, name, minimum dated sales, overlap. Radar, Market Pulse and Product Sniper have their own filters; no single cross-screen filter builder. |
 | 24 | Product Sniper | IMPLEMENTED (F) | `/sniper`: product that sells → supplier offers compared attribute by attribute → delivered economics → competitive price within your minimums → listing draft. |
 | 25 | Product substitution | IMPLEMENTED (F) | Cheaper alternatives with saving, margin, differences and a "never advertise as the original" warning. An unknown delivered cost is never called cheaper. |
 | 26 | Supplier Finder / comparison | IMPLEMENTED (F); supplier APIs EXTERNAL | Ranks captured, imported and manually entered offers by identity, stock, delivered cost, delivery, MOQ, type and dropship. Wholesale CSV columns: EAN, Model, MPN, MOQ, Supplier type, Dropship, Material. Never "verified". The Amazon Creators API path (`/supplier-match`) needs the user's API access. |
 | 27 | AI product image studio | PARTIAL | Creative Studio scores photos and writes image prompts from real facts. Local editing (crop, resize, white background, enhance, export) comes in H. |
-| 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H completes target-margin price and the margin/markup/return-on-cost distinction on one screen. |
+| 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H1 adds editable target-margin/profit prices, revenue/deductions, and margin/markup/return-on-cost explanations on one screen. Return reserves remain a separate estimate. |
 | 29 | Marketplace / supplier action queues | PARTIAL | E derives PRICE / STOCK ACTION REQUIRED and RESEARCH REFRESH REQUIRED. A single queue with approvals and publish-ready listings comes in I. |
 | 30 | Cloud access | NOT STARTED | K: hosting must be chosen after checking current free, commercial-use terms. Creating the hosting account needs the user. |
 | 31 | Mobile / PWA | PARTIAL | 390/393/430 layouts verified by e2e. No web-app manifest or offline shell yet (K). |
@@ -44,6 +44,16 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
 Remaining plan: H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint H1 — Pricing targets and recovery audit (19 October 2026)
+
+Recovered committed work: `0320a6f` (F: Supplier Finder/Sniper/Substitution) and `f6b161f` (G: competitor database/bulk sessions), with clean working tree. No recovery reset or rewrite was needed. Both Supplier Match correctness repairs and request-local supplier data were already retained in F. The F/G focused suites passed **42/42**. The database audit confirms **46 tables, 17 migrations, 684 columns**, owner probes passed, no issues. Earlier F/G browser results above are historical reports, not reruns in this recovery pass.
+
+Profit Intelligence now exposes editable target net margin and target net profit using the existing `computeProfitIntelligence` / `solvePrice` engine. It shows the individual target prices and the price meeting both, includes configured fees/VAT/ad/payment costs, rejects invalid or unreachable targets, and withholds a complete target quote when supplier delivery or own postage is unknown. Null imported supplier delivery is retained in the input instead of becoming zero. Targets are temporary what-if inputs and do not mutate saved settings, verdicts or listings. Revenue, total deductions and return on cost are visible; markup is explained separately from net margin. Return reserves remain separately labelled risk-adjusted estimates, not included silently in the target.
+
+Validation: existing profit suites **39/39**, build/typecheck/lint passed. New `profit-targets-flow.mjs`: **10/10**, including missing costs, unreachable/invalid targets, settings unchanged after reload, and axe/no-overflow at 1440, 390, 393 and 430 pixels. The actual authenticated localhost calculator was used and visually inspected: £10 source, £2 own postage, £1 packaging, 20% target margin and £3 target profit produced £21.03 as the price meeting both. No real account settings were changed. Logs are in `/tmp/arbitra-completion/`; browser artifacts are in `/tmp/arbitra-checkpoint-e/profit-targets-flow/`.
+
+The final-spec matrix remains an acceptance checklist, not a stable-release claim. Bulk competitor research is corrected to PARTIAL: selecting 25 in-request jobs does not fulfil pause/resume/cancel and 500-profile queued research requirements. Next H work: verify Listing Studio scoring gaps and implement local image editing/export in Creative Studio. Then follow I–N; no `arbitra-stable-v2` tag is warranted yet.
 
 ## Checkpoint G — Competitor database and bulk competitor research (19 October 2026)
 

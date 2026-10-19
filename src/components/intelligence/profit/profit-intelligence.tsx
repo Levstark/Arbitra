@@ -28,7 +28,9 @@ type Field =
   | "returnCost"
   | "paymentCostPct"
   | "supplierChangePct"
-  | "customVolume";
+  | "customVolume"
+  | "targetMargin"
+  | "targetProfit";
 
 const num = (s: string): number | null => {
   if (s.trim() === "") return null;
@@ -54,7 +56,7 @@ export interface ProfitIntelligenceInitial {
 export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, initial }: { currency: string; fees: FeeSettings; minProfit: number; minMarginPct: number; initial: ProfitIntelligenceInitial }) {
   const [f, setF] = useState<Record<Field, string>>({
     supplierPrice: initial.supplierPrice?.toFixed(2) ?? "",
-    supplierShipping: (initial.supplierShipping ?? 0).toFixed(2),
+    supplierShipping: initial.supplierShipping?.toFixed(2) ?? "",
     salePrice: initial.salePrice?.toFixed(2) ?? "",
     postageCharged: "0.00",
     shippingCost: initial.shippingCost === null || initial.shippingCost === undefined ? "" : initial.shippingCost.toFixed(2),
@@ -66,6 +68,8 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
     paymentCostPct: "0",
     supplierChangePct: "0",
     customVolume: "20",
+    targetMargin: String(minMarginPct),
+    targetProfit: String(minProfit),
   });
   const set = (k: Field) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -91,6 +95,11 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
     [f, fees, minProfit, minMarginPct, currency],
   );
   const pi = useMemo(() => computeProfitIntelligence(input), [input]);
+  const targetMargin = num(f.targetMargin);
+  const targetProfit = num(f.targetProfit);
+  const validTargets = targetMargin !== null && targetMargin >= 0 && targetMargin < 100 && targetProfit !== null && targetProfit >= 0;
+  const target = useMemo(() => computeProfitIntelligence({ ...input, minMarginPct: targetMargin, minProfit: targetProfit }), [input, targetMargin, targetProfit]);
+  const targetReady = validTargets && target.excludes.length === 0 && target.inputs.supplierCost !== null;
   const custom = num(f.customVolume);
   const volumes = useMemo(() => volumeScenarios(pi, [...DEFAULT_VOLUMES, ...(custom && custom > 0 && !DEFAULT_VOLUMES.includes(custom) ? [custom] : [])]), [pi, custom]);
   const sens = useMemo(() => sensitivity(input), [input]);
@@ -121,7 +130,7 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
               <legend className="label-caps mb-2">Costs</legend>
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 {field("supplierPrice", "Supplier cost", { id: "pc-supplierPrice" })}
-                {field("supplierShipping", "Supplier delivery", { id: "pc-supplierShipping" })}
+                {field("supplierShipping", "Supplier delivery", { id: "pc-supplierShipping", hint: "Enter 0 only when delivery is confirmed free" })}
                 {field("packagingCost", "Packaging")}
                 {field("otherCosts", "Other costs per order", { id: "pc-otherCosts" })}
               </div>
@@ -160,7 +169,9 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
             <Result label="Estimated profit" value={m(pi.estimatedNetProfit)} tone={pi.estimatedNetProfit === null ? null : pi.estimatedNetProfit >= minProfit ? "good" : pi.estimatedNetProfit < 0 ? "bad" : "warn"} big />
             <Result label="Risk-adjusted profit" value={m(pi.riskAdjustedProfit)} big />
             <Result label="Margin" value={pi.marginPct === null ? "—" : `${pi.marginPct.toFixed(1)}%`} tone={pi.marginPct === null ? null : meetsMargin ? "good" : "warn"} />
-            <Result label="ROI" value={pi.roiPct === null ? "—" : `${pi.roiPct.toFixed(0)}%`} />
+            <Result label="Return on cost" value={pi.roiPct === null ? "—" : `${pi.roiPct.toFixed(0)}%`} />
+            <Result label="Total revenue" value={m(pi.saleRevenue)} />
+            <Result label="Total deductions" value={m(pi.saleRevenue !== null && pi.estimatedNetProfit !== null ? pi.saleRevenue - pi.estimatedNetProfit : null)} />
             <Result label="Gross profit" value={m(pi.grossProfit)} />
             <Result label="Total fees" value={m(pi.fees?.totalFees ?? null)} />
             <Result label="Break-even price" value={m(pi.breakEvenPrice)} />
@@ -169,6 +180,8 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
           <p className="mt-3 border-t border-border/60 pt-2 font-mono text-[10.5px] text-subtle">
             Your minimums: {formatMoney(minProfit, currency)} profit · {minMarginPct}% margin (Settings)
           </p>
+          <p className="mt-3 text-xs text-muted-foreground">Net profit is before income tax. Margin = net profit ÷ revenue. Return on cost = net profit ÷ product, delivery, postage, packaging and other costs. Markup is the price uplift over a cost basis; it is not margin. Total deductions include configured costs, fees and net VAT.</p>
+          {pi.excludes.length > 0 && <p role="status" className="mt-2 text-sm text-warn">Estimate excludes: {pi.excludes.join(', ')}. Enter the missing costs before relying on a target price.</p>}
           {pi.warnings.length ? (
             <ul className="mt-3 space-y-1 text-sm">
               {pi.warnings.map((w) => (
@@ -187,6 +200,20 @@ export function ProfitIntelligence({ currency, fees, minProfit, minMarginPct, in
           </details>
         </Panel>
       </div>
+
+      <Panel label="Pricing targets" title="Find a price for your target margin" data-testid="pricing-targets">
+        <p className="mb-3 text-xs text-muted-foreground">What-if targets for this calculation only — saved settings and live listings are unchanged. Prices use the same fee, VAT, advertising and extra payment costs as the calculation above. Return reserves are shown separately in risk-adjusted profit.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {field("targetMargin", "Target net margin %", {step:"0.1"})}
+          {field("targetProfit", "Target net profit before income tax")}
+        </div>
+        {!validTargets ? <p role="status" className="mt-3 text-sm text-warn">Enter a margin from 0 up to (but not including) 100%, and a non-negative target profit.</p> : !targetReady ? <p role="status" className="mt-3 text-sm text-warn">Enter supplier price, supplier delivery and your postage cost. Unknown costs are not free.</p> : target.minimumViablePrice === null ? <p role="status" className="mt-3 text-sm text-warn">This target is unreachable with the configured fees and VAT.</p> : <div className="mt-4 grid gap-3 sm:grid-cols-3" aria-live="polite">
+          <Result label="Price for target margin" value={m(target.priceForMinMargin)} />
+          <Result label="Price for target profit" value={m(target.priceForMinProfit)} />
+          <Result label="Price meeting both targets" value={m(target.minimumViablePrice)} />
+        </div>}
+        <p className="mt-3 text-xs text-muted-foreground">These are item prices; buyer postage is additional. A 20% markup on £10 gives a £12 price and a 16.7% margin before fees. A 20% margin before fees needs £12.50 — actual fee-inclusive targets are calculated above.</p>
+      </Panel>
 
       <Panel label="Scenarios" title="What-if: volume and sensitivity" icon={GitBranch}>
         <p className="mb-3 text-xs text-muted-foreground">{SCENARIO_LABEL}. Volumes are inputs you choose — Arbitra doesn&apos;t predict sales.</p>
