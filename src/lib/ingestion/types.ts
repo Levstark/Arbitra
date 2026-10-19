@@ -100,6 +100,10 @@ export interface OwnSaleRecord {
   currency: string;
   saleDate: string;
   variation: string | null;
+  /** "Sales record N" — the seller's own record number, to find the order in Seller Hub. Never the eBay order number or buyer details. */
+  orderRef?: string | null;
+  /** When the report says the order was dispatched (date only; tracking numbers are stripped). */
+  dispatchedAt?: string | null;
   provenance: Provenance;
 }
 

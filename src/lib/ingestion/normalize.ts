@@ -205,6 +205,8 @@ export function normalizeOrderRow(row: string[], rowNo: number, map: Record<stri
     currency,
     saleDate,
     variation: cleanText(get("variation"), 200),
+    orderRef: /^\d{1,9}$/.test((get("salesRecord") ?? "").trim()) ? `Sales record ${(get("salesRecord") ?? "").trim()}` : null,
+    dispatchedAt: dateOrIssue(get("dispatchedDate"), rowNo, "dispatch date", ctx, issues, false),
     provenance: provenance(ctx, rowNo, saleDate, known / 5),
   };
   return { record: rec, issues };

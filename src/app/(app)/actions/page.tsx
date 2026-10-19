@@ -25,8 +25,8 @@ export default async function ActionsPage() {
         <p className="flex items-center gap-1.5 font-semibold"><PlugZap className="size-4" aria-hidden /> EBAY WRITE: {view.write.state}</p>
         <p className="mt-1 text-muted-foreground">{view.write.reason}</p>
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="action-counts">
-        {([["To do", c.open], ["Approved, to apply", c.approved], ["Price", c.price], ["Stock", c.stock], ["Listings ready", c.listing]] as const).map(([k, v]) => (
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="action-counts">
+        {([["To do", c.open], ["Approved, to apply", c.approved], ["Orders", c.order], ["Price", c.price], ["Stock", c.stock], ["Listings ready", c.listing]] as const).map(([k, v]) => (
           <div key={k} className="surface-panel rounded-md px-3 py-2">
             <dt className="label-caps">{k}</dt>
             <dd className="font-mono text-xl font-semibold tabular">{v}</dd>

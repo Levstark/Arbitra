@@ -52,6 +52,8 @@ const ownSale = z.object({
   currency,
   saleDate: isoDate,
   variation: optText(200),
+  orderRef: optIdent(40),
+  dispatchedAt: optIsoDate,
   provenance: clientProvenance,
 });
 

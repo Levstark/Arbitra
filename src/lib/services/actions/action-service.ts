@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db } from "@/lib/db/client";
 import { realEvidence } from "@/lib/data-policy";
@@ -59,6 +59,26 @@ export async function getActionQueue(userId: string, opts: { db?: Db; now?: Date
     loadUserSettings(db, userId),
     getWriteStatus(userId),
   ]);
+  // orders sold in the last 14 days with no fulfilment recorded (and not dispatched per the report), or marked as an issue
+  const s = schema.ownSales;
+  const f = schema.orderFulfilments;
+  const orderRows = await db
+    .select({ saleId: s.id, title: s.title, saleDate: s.saleDate, orderRef: s.orderRef, quantity: s.quantity, dispatchedAt: s.dispatchedAt, state: f.state })
+    .from(s)
+    .leftJoin(f, and(eq(f.saleId, s.id), eq(f.userId, userId)))
+    .where(and(eq(s.userId, userId), gte(s.saleDate, new Date(now.getTime() - 14 * 86_400_000))))
+    .orderBy(desc(s.saleDate))
+    .limit(200);
+  const issueRows = await db
+    .select({ saleId: s.id, title: s.title, saleDate: s.saleDate, orderRef: s.orderRef, quantity: s.quantity })
+    .from(f)
+    .innerJoin(s, eq(f.saleId, s.id))
+    .where(and(eq(f.userId, userId), eq(f.state, "issue")))
+    .limit(100);
+  const orders = [
+    ...orderRows.filter((r) => r.state === null && r.dispatchedAt === null).map((r) => ({ saleId: r.saleId, title: r.title, saleDate: r.saleDate.toISOString(), orderRef: r.orderRef, quantity: r.quantity, state: "new" as const })),
+    ...issueRows.map((r) => ({ saleId: r.saleId, title: r.title, saleDate: r.saleDate.toISOString(), orderRef: r.orderRef, quantity: r.quantity, state: "issue" as const })),
+  ];
   const dossiers = new Map((bundle?.dossiers ?? []).map((d) => [d.productId, d]));
   const inputs: ActionProductInput[] = products.map((p) => {
     const d = dossiers.get(p.id);
@@ -80,6 +100,7 @@ export async function getActionQueue(userId: string, opts: { db?: Db; now?: Date
     drafts: drafts.map((r) => ({ id: r.id, title: r.edit.title, productId: r.source.productId, status: r.status, blocks: assessDraft(r.source, r.edit, settings.fees).blocks, updatedAt: r.updatedAt })),
     decisions: decisions.map((d) => ({ actionKey: d.actionKey, state: d.state as ActionDecision["state"], decidedAt: d.decidedAt.toISOString() })),
     now,
+    orders,
   });
   return { actions, counts: queueCounts(actions), write, productsConsidered: products.length, generatedAt: now.toISOString() };
 }

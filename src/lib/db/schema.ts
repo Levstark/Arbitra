@@ -555,6 +555,10 @@ export const ownSales = pgTable("own_sales", {
   currency: text("currency").notNull(),
   saleDate: ts("sale_date").notNull(),
   variation: text("variation"),
+  /** "Sales record N" from the orders report (Checkpoint J) — never the eBay order number or buyer details. */
+  orderRef: text("order_ref"),
+  /** Dispatch date shown in the orders report (tracking numbers are stripped on import). */
+  dispatchedAt: ts("dispatched_at"),
   provenance: jsonb("provenance").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [
@@ -1246,4 +1250,29 @@ export const marketplaceActions = pgTable("marketplace_actions", {
   index("marketplace_actions_user_time_idx").on(t.userId, t.decidedAt),
   check("marketplace_actions_state_check", sql`${t.state} in ('approved', 'dismissed', 'done')`),
   check("marketplace_actions_kind_check", sql`${t.kind} in ('price', 'stock', 'listing', 'research')`),
+]);
+
+/**
+ * Order fulfilment (Checkpoint J): the user's own progress on one order line from their Seller
+ * Hub orders report. Arbitra never places supplier orders or stores buyer details — the user
+ * orders from a wholesale supplier themselves and records it here.
+ */
+export const orderFulfilments = pgTable("order_fulfilments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  saleId: uuid("sale_id").notNull().references(() => ownSales.id, { onDelete: "cascade" }),
+  state: text("state").notNull(),
+  method: text("method"),
+  supplier: text("supplier"),
+  supplierRef: text("supplier_ref"),
+  supplierCost: money("supplier_cost"),
+  events: jsonb("events").notNull().default([]),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("order_fulfilments_user_sale").on(t.userId, t.saleId),
+  index("order_fulfilments_user_state_idx").on(t.userId, t.state),
+  check("order_fulfilments_state_check", sql`${t.state} in ('new', 'ordered', 'dispatched', 'delivered', 'issue', 'cancelled')`),
+  check("order_fulfilments_method_check", sql`${t.method} is null or ${t.method} in ('own_stock', 'supplier_to_buyer', 'supplier_to_me')`),
+  check("order_fulfilments_cost_check", sql`${t.supplierCost} is null or ${t.supplierCost} >= 0`),
 ]);

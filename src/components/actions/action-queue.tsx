@@ -11,8 +11,8 @@ import type { ActionKind, ActionState, QueueAction } from "@/lib/actions/queue";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-const FILTERS: Array<[string, string]> = [["open", "Active"], ["price", "Price"], ["stock", "Stock"], ["listing", "Listings"], ["research", "Research"], ["closed", "Done / dismissed"]];
-const TONE: Record<ActionKind, "bad" | "warn" | "good" | "secondary"> = { price: "warn", stock: "bad", listing: "good", research: "secondary" };
+const FILTERS: Array<[string, string]> = [["open", "Active"], ["order", "Orders"], ["price", "Price"], ["stock", "Stock"], ["listing", "Listings"], ["research", "Research"], ["closed", "Done / dismissed"]];
+const TONE: Record<ActionKind, "bad" | "warn" | "good" | "secondary"> = { price: "warn", stock: "bad", listing: "good", research: "secondary", order: "bad" };
 const STATE_LABEL: Record<ActionState, string> = { open: "To do", approved: "Approved — apply in Seller Hub", dismissed: "Dismissed", done: "Done (applied by you)" };
 
 function changeText(a: QueueAction, currency: string) {
@@ -92,7 +92,10 @@ export function ActionQueue({ initial, currency, writeReason }: { initial: Queue
                   </label>
                 ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {a.state === "open" && a.kind !== "research" ? (
+                  {a.kind === "order" ? (
+                    <Button size="sm" asChild data-testid="action-open-order"><Link href={a.href}>Open order</Link></Button>
+                  ) : null}
+                  {a.state === "open" && a.kind !== "research" && a.kind !== "order" ? (
                     <Button size="sm" disabled={Boolean(busy) || (a.destructive && !confirm[a.key])} onClick={() => decideOn(a, "approved")} data-testid="action-approve">
                       {busy === a.key + "approved" ? <Loader2 className="animate-spin" /> : <Check />} Approve
                     </Button>
@@ -102,7 +105,7 @@ export function ActionQueue({ initial, currency, writeReason }: { initial: Queue
                       <Check /> {a.kind === "research" ? "Refreshed" : "I've applied it"}
                     </Button>
                   ) : null}
-                  {a.state === "open" ? (
+                  {a.kind === "order" ? null : a.state === "open" ? (
                     <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => decideOn(a, "dismissed")} data-testid="action-dismiss">
                       <X /> Dismiss
                     </Button>

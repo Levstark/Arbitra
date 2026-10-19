@@ -90,7 +90,9 @@ await step("import my own eBay listing (Seller Hub listings report, custom label
   await page.getByTestId("import-file").setInputFiles(file);
   await page.getByTestId("import-preview").waitFor();
   await page.getByTestId("import-confirm").click();
-  await page.getByText(/imported|saved/i).first().waitFor();
+  // the preview closes only when the import has been stored
+  await page.getByTestId("import-preview").waitFor({ state: "detached", timeout: 60000 });
+  assert.equal(await page.getByTestId("import-error").count(), 0);
 });
 
 await step("Command Center shows the action queue at a glance", async () => {

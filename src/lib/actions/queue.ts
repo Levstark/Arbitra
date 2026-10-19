@@ -15,14 +15,25 @@ import type { MonitoringSummary } from "@/lib/monitoring/engine";
  * changed: without an authorised eBay write connection an approved action is applied by the user.
  */
 
-export type ActionKind = "price" | "stock" | "listing" | "research";
+export type ActionKind = "price" | "stock" | "listing" | "research" | "order";
 export type ActionState = "open" | "approved" | "dismissed" | "done";
 export const ACTION_LABEL: Record<ActionKind, string> = {
   price: "PRICE ACTION REQUIRED",
   stock: "STOCK ACTION REQUIRED",
   listing: "EXPORT READY",
   research: "RESEARCH REFRESH REQUIRED",
+  order: "ORDER ACTION REQUIRED",
 };
+
+/** An order line from the user's Seller Hub report that has no fulfilment progress yet (or an issue). */
+export interface ActionOrderInput {
+  saleId: string;
+  title: string;
+  saleDate: string;
+  orderRef: string | null;
+  quantity: number;
+  state: "new" | "issue";
+}
 
 export interface OwnListingState {
   itemId: string;
@@ -245,6 +256,27 @@ function researchAction(p: ActionProductInput): QueueAction | null {
   };
 }
 
+function orderAction(o: ActionOrderInput, now: Date): QueueAction {
+  const ageDays = Math.floor((now.getTime() - Date.parse(o.saleDate)) / DAY);
+  return {
+    key: `order:${o.saleId}:${o.state}`,
+    kind: "order",
+    label: ACTION_LABEL.order,
+    productId: null,
+    draftId: null,
+    title: o.title,
+    headline: o.state === "issue" ? "You marked a problem with this order." : `Sold ${ageDays <= 0 ? "today" : `${ageDays} day${ageDays === 1 ? "" : "s"} ago`} — no fulfilment recorded yet.`,
+    evidence: [`${o.quantity} × sold ${day(o.saleDate)}${o.orderRef ? ` · ${o.orderRef}` : ""} (Seller Hub orders report)`],
+    change: null,
+    destructive: false,
+    instruction: "Open Orders: choose a wholesale supplier or your own stock, order it yourself, then record it.",
+    priority: o.state === "issue" || ageDays >= 2 ? 1 : 2,
+    state: "open",
+    decidedAt: null,
+    href: `/orders#order-${o.saleId}`,
+  };
+}
+
 function listingAction(d: ActionDraftInput): QueueAction | null {
   if (d.status !== "approved" || d.blocks.length) return null;
   return {
@@ -267,7 +299,7 @@ function listingAction(d: ActionDraftInput): QueueAction | null {
 }
 
 /** Build the queue and merge the user's stored decisions (a decision applies to one exact proposal). */
-export function buildActionQueue(input: { products: ActionProductInput[]; drafts: ActionDraftInput[]; decisions: ActionDecision[]; now: Date }): QueueAction[] {
+export function buildActionQueue(input: { products: ActionProductInput[]; drafts: ActionDraftInput[]; decisions: ActionDecision[]; now: Date; orders?: ActionOrderInput[] }): QueueAction[] {
   const decided = new Map(input.decisions.map((d) => [d.actionKey, d]));
   const out: QueueAction[] = [];
   for (const p of input.products) {
@@ -277,11 +309,13 @@ export function buildActionQueue(input: { products: ActionProductInput[]; drafts
     const a = listingAction(d);
     if (a) out.push(a);
   }
+  // order progress is recorded in Orders, never as a queue decision
+  for (const o of input.orders ?? []) out.push(orderAction(o, input.now));
   const seen = new Set<string>();
   return out
     .filter((a) => (seen.has(a.key) ? false : (seen.add(a.key), true)))
     .map((a) => {
-      const d = decided.get(a.key);
+      const d = a.kind === "order" ? undefined : decided.get(a.key);
       return d ? { ...a, state: d.state, decidedAt: d.decidedAt } : a;
     })
     .sort((a, b) => Number(a.state !== "open") - Number(b.state !== "open") || a.priority - b.priority || a.kind.localeCompare(b.kind) || a.title.localeCompare(b.title));
@@ -296,12 +330,14 @@ export function queueCounts(actions: QueueAction[]) {
     stock: open.filter((a) => a.kind === "stock").length,
     listing: open.filter((a) => a.kind === "listing").length,
     research: open.filter((a) => a.kind === "research").length,
+    order: open.filter((a) => a.kind === "order").length,
     urgent: open.filter((a) => a.priority === 1).length,
   };
 }
 
 /** Allowed transitions. Destructive approvals need `confirmed`. */
 export function decide(action: QueueAction, to: ActionState, confirmed: boolean): { ok: true } | { ok: false; reason: string } {
+  if (action.kind === "order") return { ok: false, reason: "Record order progress in Orders." };
   if (to === "approved" && action.destructive && !confirmed) return { ok: false, reason: "This removes the item from sale — confirm before approving." };
   if (to === "done" && action.state !== "approved" && action.kind !== "research") return { ok: false, reason: "Approve the change before marking it done." };
   if (to === action.state) return { ok: false, reason: "Nothing to change." };

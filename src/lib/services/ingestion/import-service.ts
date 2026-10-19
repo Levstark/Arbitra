@@ -182,7 +182,7 @@ async function insertRecords(db: Db, ctx: Ctx, records: ValidatedRecord[], produ
   for (const c of chunks(sales)) {
     const rows = await db
       .insert(schema.ownSales)
-      .values(c.map((r) => ({ ...base(r), productId: productFor(r), itemId: r.itemId, sku: r.sku, title: r.title, quantity: r.quantity, unitPrice: r.unitPrice, postageCharged: r.postageCharged, totalPrice: r.totalPrice, ebayFees: r.ebayFees === null ? null : Math.abs(r.ebayFees), adFees: r.adFees === null ? null : Math.abs(r.adFees), soldViaPromoted: r.soldViaPromoted, currency: r.currency, saleDate: new Date(r.saleDate), variation: r.variation })))
+      .values(c.map((r) => ({ ...base(r), productId: productFor(r), itemId: r.itemId, sku: r.sku, title: r.title, quantity: r.quantity, unitPrice: r.unitPrice, postageCharged: r.postageCharged, totalPrice: r.totalPrice, ebayFees: r.ebayFees === null ? null : Math.abs(r.ebayFees), adFees: r.adFees === null ? null : Math.abs(r.adFees), soldViaPromoted: r.soldViaPromoted, currency: r.currency, saleDate: new Date(r.saleDate), variation: r.variation, orderRef: r.orderRef ?? null, dispatchedAt: r.dispatchedAt ? new Date(r.dispatchedAt) : null })))
       .onConflictDoNothing({ target: [schema.ownSales.userId, schema.ownSales.dedupeKey] })
       .returning({ id: schema.ownSales.id, productId: schema.ownSales.productId });
     out.push(...rows.map((x) => ({ ...x, kind: "own_sale" as const })));

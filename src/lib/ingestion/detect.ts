@@ -34,6 +34,10 @@ export const FIELD_ALIASES: Record<ImportKind, FieldAliases> = {
     promotedFee: ["promoted listings fee", "promoted listing fee", "ad fee", "ad fees"],
     currency: ["currency", "payout currency", "transaction currency"],
     orderNumber: ["order number", "order id", "legacy order id"],
+    dispatchedDate: ["dispatched on date", "despatched on date", "dispatch date", "shipped on date", "shipped date"],
+    // the seller's own sequential record number — used to find the order in Seller Hub. The eBay
+    // order number is NOT kept: it can be used to look up the buyer.
+    salesRecord: ["sales record number", "sales record no", "record number"],
   },
   seller_hub_listings: {
     itemId: ["item number", "item id", "listing id", "ebay item id"],
