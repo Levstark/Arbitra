@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint F, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint G, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -9,7 +9,7 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 1 | Product Hunter / Opportunity Radar | IMPLEMENTED (C, C2) | `/discover`. Discover → dedupe → filter → research step → rank → explain → promote. Inputs: eBay searches, sellers' pages, supplier pages, Amazon search / Best Sellers lists (C2), imports, your products. |
 | 2 | AI product research | IMPLEMENTED | Product case + market engine + AI Analyst use only Arbitra's evidence. No new work in C. |
 | 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
-| 4 | Competitor research | PARTIAL | Matched active listings, named-seller counts, price range, saturation and concentration exist. E records competing-seller count changes; individual competitor history remains limited. |
+| 4 | Competitor research | IMPLEMENTED (G) | Matched active listings, named-seller counts, price range, saturation and concentration exist. E records competing-seller count changes; individual competitor history remains limited. |
 | 5 | Seller analysis | PARTIAL | Checkpoint B plus fixes: public seller pages (API optional), product grouping, strongest products, demand and sold price. Seller-product momentum and history views still to come. |
 | 6–8 | AI listing / titles / descriptions | IMPLEMENTED (not re-verified in C) | Listing Studio builds from known facts only. Known issue: title scoring can rate a shortened title 100. |
 | 9 | One-click eBay listing | EXTERNAL BLOCKER | No legitimate eBay write provider. Fallback today: approved drafts plus export. Publish-ready queue and write-provider abstraction come in F. |
@@ -29,9 +29,9 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 
 | # | Capability | Status | Evidence / what remains |
 |---|---|---|---|
-| 21 | Competitor discovery database | PARTIAL | `/competitors` lists every competing and similar listing across analysed products; Seller Intelligence keeps known sellers. Remaining: a deduplicated, paginated competitor-profile database (G). |
-| 22 | Bulk competitor research | NOT STARTED | G: select many competitors → bounded research job with progress, sessions and export. |
-| 23 | Advanced product filtering | PARTIAL | Radar, Market Pulse and Competitors have filters; a shared advanced filter for research results comes with G. |
+| 21 | Competitor discovery database | IMPLEMENTED (G) | `/competitors`: every seller seen on captured eBay pages, deduplicated case-insensitively, aggregated in SQL and paged 50 at a time. Shows listings seen, dated sales in 7D/30D/90D/custom, median sold price, price range, overlap with your products, first/last seen, profile and sold-items links. Listings without a seller name are never a seller. |
+| 22 | Bulk competitor research | IMPLEMENTED (G) | Select up to 25 → research from stored captures, 3 at a time → saved, reopenable session → CSV export. Sellers whose own pages aren't captured are told so, with their sold-items link. Pause/resume isn't needed: a job reads stored evidence and finishes in seconds. |
+| 23 | Advanced product filtering | PARTIAL | Competitors: period, sort, name, minimum dated sales, overlap. Radar, Market Pulse and Product Sniper have their own filters; no single cross-screen filter builder. |
 | 24 | Product Sniper | IMPLEMENTED (F) | `/sniper`: product that sells → supplier offers compared attribute by attribute → delivered economics → competitive price within your minimums → listing draft. |
 | 25 | Product substitution | IMPLEMENTED (F) | Cheaper alternatives with saving, margin, differences and a "never advertise as the original" warning. An unknown delivered cost is never called cheaper. |
 | 26 | Supplier Finder / comparison | IMPLEMENTED (F); supplier APIs EXTERNAL | Ranks captured, imported and manually entered offers by identity, stock, delivered cost, delivery, MOQ, type and dropship. Wholesale CSV columns: EAN, Model, MPN, MOQ, Supplier type, Dropship, Material. Never "verified". The Amazon Creators API path (`/supplier-match`) needs the user's API access. |
@@ -43,7 +43,38 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 32 | Robots / watchers | NOT STARTED | L: bounded watchers calling the same monitoring, radar and sniper engines. |
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
-Remaining plan: G (advanced competitor research), H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+Remaining plan: H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint G — Competitor database and bulk competitor research (19 October 2026)
+
+### What the user gets — `/competitors`
+- **Competitor database.** Built from `market_observations`: the eBay rows on pages you captured (product searches, wider searches, sellers' own pages).
+  - Grouped by `lower(trim(seller))` in one SQL query. Rows with no seller name are excluded, never counted as one seller.
+  - Per seller:
+    - listings seen and active listings this week;
+    - dated sales in the period, deduplicated by item and sale day;
+    - median sold price, excluding "best offer accepted" (the real price isn't shown);
+    - price range and how many of your products they compete on;
+    - first/last seen, the public profile link and a sold-items link to capture.
+  - No revenue, no buyer data, no private seller data.
+- **Period and filters.** 7D / 30D / 90D chips, plus a custom period (1–365 days), sort (dated sales, listings, overlap, median price, recency, name), seller-name search, minimum dated sales and "competes on my products". Results are 50 per page with Previous/Next; hundreds of sellers never load at once.
+- **Bulk research.** Select up to 25 → `POST /api/competitors/research` runs Seller Intelligence on each, 3 at a time, from stored captures only.
+  - The result is saved as a session (`competitor_research_sessions`, migration 0016, RLS owner-select) and can be reopened from "Saved research sessions".
+  - Sellers whose own pages aren't captured say so and link to their sold items.
+- **CSV export.** The database page (`/api/competitors?format=csv`) and each session (`/api/competitors/sessions/:id?format=csv`). Cells are guarded against spreadsheet formula injection.
+- **API listings.** Listings returned by API analyses (the old table) are kept behind a disclosure. It is open when you filter by product, or when there are no captured competitors (demo mode).
+
+### Verification
+- vitest: 1,047/1,047 (74 files). `competitor-db` (6): aggregation and case-insensitive dedupe, period, overlap and search filters, paging, a bulk session with the capture link for an uncaptured seller, CSV formula guard, account isolation.
+- The `product-sniper-flow` e2e now includes the competitor database, bulk research → session, and the CSV export: 16/16.
+- ui-flow 94/94, mobile-flow 29/29, a11y 48 audits with 0 findings.
+- Browser audit of the seeded account at 1440 and 390/430:
+  - 8 sellers; CSV downloaded; a session was saved; the custom 14-day period rendered.
+  - One defect was fixed: the filter form was too tall on phones and now sits behind a disclosure, with the period chips kept visible.
+
+### Known limitations
+- Competitor data is limited to what your captured pages showed. Feedback scores appear only for API-sourced listings.
+- Pause/resume is not implemented because research jobs read stored data and finish within one request.
 
 ## Checkpoint F — Product Sniper, Supplier Finder and Product Substitution (19 October 2026)
 

@@ -139,6 +139,25 @@ await step("Create listing draft carries the product into Listing Studio", async
   await page.waitForURL(/studio\/listing\?product=/);
 });
 
+await step("Competitor database: sellers from the captured pages, deduplicated, with a 7D/30D/90D period", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/competitors?period=90`);
+  await page.getByTestId("competitor-database").waitFor();
+  assert((await page.getByTestId("competitor-row").count()) > 0);
+  const t = await page.locator("main").innerText();
+  assert(!/revenue[^\n]{0,20}£/i.test(t), "no seller revenue figures");
+});
+
+await step("bulk competitor research saves a reopenable session; CSV export downloads", async () => {
+  await page.getByTestId("competitor-row").nth(0).locator("input[type=checkbox]").check();
+  await page.getByTestId("competitor-research").click();
+  await page.waitForURL(/session=/);
+  await page.getByTestId("competitor-session").waitFor();
+  const r = await page.request.get(`${BASE}/api/competitors?period=90&format=csv`);
+  assert.equal(r.ok(), true);
+  assert(/Dated sales seen \(90 days\)/.test((await r.text()).split("\n")[0]));
+});
+
 for (const w of [390, 393, 430]) {
   await step(`${w}px phone: Product Sniper fits without sideways scrolling`, async () => {
     await page.setViewportSize({ width: w, height: 860 });
@@ -146,9 +165,12 @@ for (const w of [390, 393, 430]) {
     await page.getByTestId("sniper-result").waitFor();
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({ path: path.join(OUT, `sniper-${w}.png`) });
+    await page.goto(`${BASE}/competitors`);
+    await page.getByTestId("competitor-database").waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `competitors fit ${w}px`);
   });
 }
 
 await browser.close();
 assert.equal(problems.length, 0, problems.join("\n"));
-console.log(`\nPRODUCT SNIPER FLOW: ${checks.length} checks passed`);
+console.log(`\nPRODUCT SNIPER + COMPETITOR FLOW: ${checks.length} checks passed`);

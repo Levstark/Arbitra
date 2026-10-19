@@ -113,6 +113,13 @@
       "when": 1792371907333,
       "tag": "0015_monitoring_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1792413352246,
+      "tag": "0016_competitor_sessions",
+      "breakpoints": true
     }
   ]
 }

@@ -1201,3 +1201,24 @@ export const opportunityActions = pgTable("opportunity_actions", {
   index("opportunity_actions_user_state_idx").on(t.userId, t.state),
   check("opportunity_actions_state_check", sql`${t.state} in ('rejected', 'promoted')`),
 ]);
+
+// ---------------------------------------------------------------------------
+// Competitor research sessions (0016)
+// ---------------------------------------------------------------------------
+
+/**
+ * A saved bulk competitor research: which sellers the user selected, the period, and the summary
+ * computed from their own stored captures at that time (so a session can be reopened and exported).
+ */
+export const competitorResearchSessions = pgTable("competitor_research_sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  sellers: jsonb("sellers").notNull().default([]),
+  periodDays: integer("period_days").notNull(),
+  results: jsonb("results").notNull().default([]),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("competitor_sessions_user_time_idx").on(t.userId, t.createdAt),
+  check("competitor_sessions_period_check", sql`${t.periodDays} between 1 and 365`),
+]);
