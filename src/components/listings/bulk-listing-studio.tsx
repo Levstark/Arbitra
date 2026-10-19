@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Download, FilePlus2, Loader2, Save, Trash2 } from "lucide-react";
+import { Check, Download, Eye, FilePlus2, ListChecks, Loader2, RefreshCw, Save, Sparkles, Tags, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
 import { ResearchActions } from "@/components/product/research-actions";
-import { assessDraft, createDraft, type DraftEdit, type ListingDraftRecord } from "@/lib/listings/drafts";
+import { assessDraft, type DraftEdit, type ListingDraftRecord } from "@/lib/listings/drafts";
 import type { FeeSettings } from "@/lib/domain/settings";
 import { generateListing } from "@/lib/intelligence/listing-studio";
+import { categorySuggestions, EBAY_CONDITIONS, fillItemSpecifics, improveDescription, regenerateTitle, suggestKeywords } from "@/lib/listings/assist";
+import { ListingPreview } from "./listing-preview";
 import { formatMoney } from "@/lib/domain/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,10 +23,14 @@ const money = (n: number | null | undefined, currency: string) => n == null ? "U
 const selectClass = "min-h-11 w-full rounded-md border border-input bg-surface-2 px-3 text-sm";
 const costFields = [["supplierPrice", "Source price"], ["salePrice", "Proposed selling price"], ["supplierShipping", "Supplier postage"], ["shippingCost", "Fulfilment cost"], ["postageCharged", "Buyer postage"], ["otherCosts", "Other costs"]] as const;
 
-export function BulkListingStudio({ initial, products, fees, initialProduct, initialProducts = [] }: { initialProduct?: string; initialProducts?: string[]; initial: ListingDraftRecord[]; products: Array<{ productId: string; title: string }>; fees: FeeSettings }) {
+export function BulkListingStudio({ initial, products, fees, initialProduct, initialProducts = [], initialDraft }: { initialProduct?: string; initialProducts?: string[]; initialDraft?: string; initial: ListingDraftRecord[]; products: Array<{ productId: string; title: string }>; fees: FeeSettings }) {
   const [rows, setRows] = useState(initial);
   const [selected, setSelected] = useState<string[]>([]);
-  const [focus, setFocus] = useState<string | null>(initial[0]?.id ?? null);
+  const [focus, setFocus] = useState<string | null>(initial.some((r) => r.id === initialDraft) ? initialDraft! : initial[0]?.id ?? null);
+  const [preview, setPreview] = useState(false);
+  const [undo, setUndo] = useState<{ id: string; label: string; edit: DraftEdit } | null>(null);
+  const [assistNote, setAssistNote] = useState<string | null>(null);
+  const [keywordDraft, setKeywordDraft] = useState("");
   const [edits, setEdits] = useState<Record<string, DraftEdit>>({});
   const [references, setReferences] = useState("");
   const [chosen, setChosen] = useState(products.some((p) => p.productId === initialProduct) ? initialProduct! : "");
@@ -50,6 +56,31 @@ export function BulkListingStudio({ initial, products, fees, initialProduct, ini
   const generated = row && row.source.provenance !== "unavailable" ? generateListing(row.source.facts, row.source.market) : null;
   const patch = (id: string, value: Partial<DraftEdit>) => setEdits((all) => ({ ...all, [id]: { ...(all[id] ?? rows.find((r) => r.id === id)!.edit), ...value } }));
   const checked = (id: string, on: boolean) => setSelected((ids) => on ? [...new Set([...ids, id])] : ids.filter((i) => i !== id));
+  // GENERATE / REGENERATE TITLE / IMPROVE DESCRIPTION / FILL ITEM SPECIFICS — from the product facts only; one-step undo
+  function assist(action: "title" | "description" | "specifics" | "keywords") {
+    if (!row || !edit) return;
+    const before = edit;
+    if (action === "title") {
+      const t = regenerateTitle(row.source, edit.title);
+      if (!t) { toast.error("Capture the product facts first — a title is never invented."); return; }
+      patch(row.id, { title: t.title });
+      setAssistNote(`Title option ${t.position} of ${t.of} (${t.style}) · score ${t.score ?? "—"} — ${t.rationale}`);
+    } else if (action === "description") {
+      const d = improveDescription(row.source, edit);
+      if (!d.changed) { toast.error("Not enough product facts to write a description — capture or import them first."); return; }
+      patch(row.id, { description: d.description });
+      setAssistNote(d.toConfirm.length ? `Description rebuilt from the facts. Left out until you enter them: ${d.toConfirm.join(", ")}.` : "Description rebuilt from the facts and your postage, dispatch and returns details.");
+    } else if (action === "specifics") {
+      const f = fillItemSpecifics(row.source, edit);
+      patch(row.id, { itemSpecifics: f.itemSpecifics });
+      setAssistNote(`${f.added.length ? `Added ${f.added.join(", ")} from the product facts.` : "No new specifics in the product facts."}${f.stillMissing.length ? ` Not in the facts (left blank): ${f.stillMissing.join(", ")}.` : ""}`);
+    } else {
+      const k = suggestKeywords(row.source).map((x) => x.term);
+      patch(row.id, { keywords: [...new Set([...edit.keywords, ...k])].slice(0, 30) });
+      setAssistNote(k.length ? `Keywords from your facts and the competitor-title words they support: ${k.join(", ")}.` : "No supported keywords yet — capture eBay results for this product.");
+    }
+    setUndo({ id: row.id, label: action, edit: before });
+  }
 
   async function add(refs: string[]) {
     if (!refs.length) return;
@@ -91,11 +122,13 @@ export function BulkListingStudio({ initial, products, fees, initialProduct, ini
       toast.success("Approved drafts exported");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not export"); } finally { setBusy(false); }
   }
-  function bulk(action: "title" | "description" | "markup" | "category" | "shipping") {
+  function bulk(action: "title" | "description" | "specifics" | "markup" | "category" | "shipping") {
     if ((action === "markup" && (!markup.trim() || !Number.isFinite(Number(markup)) || Number(markup) < 0 || Number(markup) > 1000)) || (action === "shipping" && (!shipping.trim() || !Number.isFinite(Number(shipping)) || Number(shipping) < 0))) { toast.error("Enter a valid non-negative amount first."); return; }
     selected.forEach((id) => {
       const r = rows.find((r) => r.id === id)!; const e = edits[id] ?? r.edit;
-      if (action === "title" || action === "description") patch(id, { [action]: createDraft(r.source)[action] });
+      if (action === "title") { const t = regenerateTitle(r.source, e.title); if (t) patch(id, { title: t.title }); }
+      if (action === "description") { const d = improveDescription(r.source, e); if (d.changed) patch(id, { description: d.description }); }
+      if (action === "specifics") patch(id, { itemSpecifics: fillItemSpecifics(r.source, e).itemSpecifics });
       if (action === "markup" && e.supplierPrice !== null) patch(id, { salePrice: Math.round(e.supplierPrice * (1 + Number(markup) / 100) * 100) / 100 });
       if (action === "category") patch(id, { category });
       if (action === "shipping") patch(id, { shippingCost: Number(shipping) });
@@ -114,7 +147,7 @@ export function BulkListingStudio({ initial, products, fees, initialProduct, ini
     <div className="rounded-md border border-border bg-surface-1 p-3 text-xs leading-relaxed text-muted-foreground">EBAY PUBLISHING: <b className="text-warn">NOT CONFIGURED</b>. Export creates a portable CSV worksheet with copy-ready listing data. It is not an eBay upload template and does not post listings. Review it in Seller Hub. Supplier images are excluded until you confirm reuse rights.</div>
     {rows.length ? <>
       <Panel label="Bulk actions" meta={<span>{selected.length} selected · {Object.keys(edits).length} unsaved</span>}>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.length} onClick={() => bulk("title")}>Regenerate titles</Button><Button variant="outline" disabled={busy || !selected.length} onClick={() => bulk("description")}>Regenerate descriptions</Button><Button variant="outline" disabled={busy || !selected.length} onClick={() => save(selected)}><Save />Save selected</Button><Button disabled={busy || !selected.length} onClick={() => save(selected, true)}><Check />Approve selected</Button><Button variant="outline" disabled={busy || !selected.length} onClick={exportRows}><Download />Export CSV</Button><Button variant="ghost" disabled={busy || !selected.length} onClick={remove}><Trash2 />Remove selected</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !selected.length} onClick={() => bulk("title")}>Regenerate titles</Button><Button variant="outline" disabled={busy || !selected.length} onClick={() => bulk("description")}>Improve descriptions</Button><Button variant="outline" disabled={busy || !selected.length} onClick={() => bulk("specifics")}>Fill item specifics</Button><Button variant="outline" disabled={busy || !selected.length} onClick={() => save(selected)}><Save />Save selected</Button><Button disabled={busy || !selected.length} onClick={() => save(selected, true)}><Check />Approve selected</Button><Button variant="outline" disabled={busy || !selected.length} onClick={exportRows}><Download />Export CSV</Button><Button variant="ghost" disabled={busy || !selected.length} onClick={remove}><Trash2 />Remove selected</Button></div>
         <details className="mt-3"><summary className="cursor-pointer py-2 text-xs text-core">Pricing, category and shipping assumptions</summary><div className="mt-2 grid gap-3 md:grid-cols-3">{([["Markup %", markup, setMarkup, "markup"], ["Category", category, setCategory, "category"], ["Fulfilment cost", shipping, setShipping, "shipping"]] as const).map(([label, value, setter, action]) => <div key={action} className="space-y-1"><Label htmlFor={`bulk-${action}`}>{label}</Label><Input id={`bulk-${action}`} value={value} onChange={(e) => setter(e.target.value)} type={action === "category" ? "text" : "number"} min={0} /><Button variant="outline" disabled={busy || !selected.length || !value} onClick={() => bulk(action)}>Apply to selected</Button></div>)}</div></details>
       </Panel>
       <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -133,10 +166,25 @@ export function BulkListingStudio({ initial, products, fees, initialProduct, ini
             <p className="text-xs text-muted-foreground">{row.source.priceBasis && row.source.priceBasis !== "none" ? `Price reference: ${row.source.priceBasis.replaceAll("_", " ")} - review before selling.` : "MARKET EVIDENCE REQUIRED - import Product Research, Seller Hub or a captured listing."}</p>
             {row.source.imageUrl ? <a className="inline-flex min-h-11 items-center text-core underline" href={row.source.imageUrl} target="_blank" rel="noopener noreferrer">View source image reference (reuse permission required)</a> : null}
             <p className="break-words text-xs text-muted-foreground">Source: {row.source.provenance.replaceAll("_", " ").toUpperCase()} · {row.source.observedAt ? new Date(row.source.observedAt).toLocaleDateString("en-GB") : "time unavailable"} · draft edits are USER SUPPLIED. {row.source.url ? <a href={row.source.url} target="_blank" rel="noopener noreferrer" className="text-core underline">Inspect source</a> : null}</p>
+            <div className="space-y-2 rounded-md border border-core/30 bg-core/5 p-3" data-testid="listing-assistant">
+              <p className="label-caps text-core">Listing assistant · from your product facts only (free, no paid AI)</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => assist("title")} data-testid="assist-regenerate-title"><RefreshCw />Regenerate title</Button>
+                <Button size="sm" variant="outline" onClick={() => assist("description")} data-testid="assist-improve-description"><Sparkles />Improve description</Button>
+                <Button size="sm" variant="outline" onClick={() => assist("specifics")} data-testid="assist-fill-specifics"><ListChecks />Fill item specifics</Button>
+                <Button size="sm" variant="outline" onClick={() => assist("keywords")} data-testid="assist-keywords"><Tags />Suggest keywords</Button>
+                <Button size="sm" variant={preview ? "default" : "outline"} onClick={() => setPreview((v) => !v)} aria-pressed={preview} data-testid="assist-preview"><Eye />{preview ? "Back to editor" : "Preview"}</Button>
+                {undo && undo.id === row.id ? <Button size="sm" variant="ghost" onClick={() => { patch(row.id, undo.edit); setUndo(null); setAssistNote("Undone."); }}><Undo2 />Undo</Button> : null}
+              </div>
+              {assistNote ? <p className="text-xs text-muted-foreground" role="status" data-testid="assist-note">{assistNote}</p> : null}
+            </div>
+            {preview ? <ListingPreview edit={edit} currency={row.source.currency} /> : null}
             <div className="grid grid-cols-2 gap-3"><label className="text-xs text-muted-foreground">SKU<Input value={edit.sku} onChange={(e) => patch(row.id, { sku: e.target.value })} /></label><label className="text-xs text-muted-foreground">Quantity confirmed<Input type="number" min={0} value={edit.quantity ?? ""} onChange={(e) => patch(row.id, { quantity: e.target.value === "" ? null : Number(e.target.value) })} /></label><label className="text-xs text-muted-foreground">Handling days<Input type="number" min={0} value={edit.handlingDays ?? ""} onChange={(e) => patch(row.id, { handlingDays: e.target.value === "" ? null : Number(e.target.value) })} /></label><label className="text-xs text-muted-foreground">Your notes<Textarea value={edit.notes} onChange={(e) => patch(row.id, { notes: e.target.value })} /></label></div>
             <div><Label htmlFor="draft-title">Title · {edit.title.length}/80</Label><Input id="draft-title" value={edit.title} onChange={(e) => patch(row.id, { title: e.target.value })} /><p className="mt-1 text-xs text-muted-foreground">{assessment.titleScore.summary}</p></div>
             <div><Label htmlFor="draft-description">Factual description</Label><Textarea id="draft-description" className="min-h-48" value={edit.description} onChange={(e) => patch(row.id, { description: e.target.value })} /></div>
-            <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="draft-category">Category</Label><Input id="draft-category" value={edit.category} onChange={(e) => patch(row.id, { category: e.target.value })} /></div><div><Label htmlFor="draft-condition">Condition · verify yourself</Label><Input id="draft-condition" placeholder="Not confirmed" value={edit.condition} onChange={(e) => patch(row.id, { condition: e.target.value })} /></div></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="draft-category">Category</Label><Input id="draft-category" list="draft-category-options" value={edit.category} onChange={(e) => patch(row.id, { category: e.target.value })} /><datalist id="draft-category-options">{categorySuggestions(row.source).map((c) => <option key={c} value={c} />)}</datalist></div><div><Label htmlFor="draft-condition">Condition · verify yourself</Label><Input id="draft-condition" list="draft-condition-options" placeholder="Not confirmed" value={edit.condition} onChange={(e) => patch(row.id, { condition: e.target.value })} /><datalist id="draft-condition-options">{EBAY_CONDITIONS.map((c) => <option key={c} value={c} />)}</datalist></div></div>
+            <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="draft-shipping-service">Postage service</Label><Input id="draft-shipping-service" placeholder="e.g. Royal Mail Tracked 48" value={edit.shippingService} onChange={(e) => patch(row.id, { shippingService: e.target.value })} /></div><div><Label htmlFor="draft-returns">Returns policy</Label><Input id="draft-returns" placeholder="e.g. 30 days, buyer pays return postage" value={edit.returnsPolicy} onChange={(e) => patch(row.id, { returnsPolicy: e.target.value })} /></div></div>
+            <div data-testid="draft-keywords"><Label htmlFor="draft-keyword-input">Search keywords · {edit.keywords.length}/30 (for your title and item specifics; not published)</Label><div className="mt-1 flex flex-wrap gap-1.5">{edit.keywords.map((k) => <button key={k} type="button" className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border px-2.5 text-xs hover:border-bad hover:text-bad" onClick={() => patch(row.id, { keywords: edit.keywords.filter((x) => x !== k) })} aria-label={`Remove keyword ${k}`}>{k} ×</button>)}</div><form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); const k = keywordDraft.trim().toLowerCase(); if (k && !edit.keywords.includes(k) && edit.keywords.length < 30) patch(row.id, { keywords: [...edit.keywords, k.slice(0, 60)] }); setKeywordDraft(""); }}><Input id="draft-keyword-input" value={keywordDraft} onChange={(e) => setKeywordDraft(e.target.value)} placeholder="Add a keyword" /><Button type="submit" variant="outline">Add</Button></form></div>
             <details><summary className="cursor-pointer py-2 text-sm text-core">Item specifics · factual values only</summary><div className="space-y-2">{Object.entries(edit.itemSpecifics).map(([k,v]) => <label key={k} className="block text-xs">{k}<Input value={v} onChange={(e) => patch(row.id, { itemSpecifics: { ...edit.itemSpecifics, [k]: e.target.value } })} /></label>)}<form className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); const k = String(f.get("name") ?? "").trim(); if (k) patch(row.id, { itemSpecifics: { ...edit.itemSpecifics, [k]: String(f.get("value") ?? "") } }); e.currentTarget.reset(); }}><Input name="name" placeholder="Specific name" aria-label="New specific name" /><Input name="value" placeholder="Verified value" aria-label="New specific value" /><Button type="submit" variant="outline">Add</Button></form></div></details>
             <div><p className="label-caps mb-2">Price & costs · {row.source.currency} · editable assumptions</p><div className="grid grid-cols-2 gap-3">{costFields.map(([key,label]) => <label key={key} className="text-xs text-muted-foreground">{label}<Input aria-label={label} type="number" min={0} step="0.01" inputMode="decimal" value={edit[key] ?? ""} onChange={(e) => patch(row.id, { [key]: e.target.value === "" ? null : Number(e.target.value) })} /></label>)}</div><p className="mt-2 text-xs">{assessment.profit ? <>Profit (all costs entered): <b className="text-core">{money(assessment.profit.profit, row.source.currency)}</b> · margin {Math.round(assessment.profit.marginPct)}%</> : assessment.estimate ? <>Estimated profit: <b className="text-core">{money(assessment.estimate.profit, row.source.currency)}</b> <span className="label-caps">ESTIMATE</span> · margin {Math.round(assessment.estimate.marginPct)}% · excludes {assessment.estimate.excludes.join(", ")} — enter them above to confirm.</> : <>Estimated profit: <b className="text-core">UNAVAILABLE</b> — enter the supplier price and sale price.</>}</p><p className="mt-1 text-xs text-muted-foreground">Competitor asking prices: lowest {money(row.source.market?.lowestPrice, row.source.currency)} · median {money(row.source.market?.medianPrice, row.source.currency)}. Asking prices are not sold prices.</p></div>
             {edit.salePrice !== null ? <details><summary className="min-h-11 cursor-pointer py-3 text-sm text-core">Margin at alternative prices · what-if estimates</summary><div className="grid grid-cols-3 gap-2 text-xs">{[0.9, 1, 1.1].map((factor) => { const price = Math.round(edit.salePrice! * factor * 100) / 100; const a = assessDraft(row.source, { ...edit, salePrice: price }, fees); return <div key={factor} className="rounded border p-2"><b>{money(price, row.source.currency)}</b><p className="mt-1">Profit {a.profit ? money(a.profit.profit, row.source.currency) : a.estimate ? `${money(a.estimate.profit, row.source.currency)} (est.)` : "UNAVAILABLE"}</p><p>Margin {a.profit ? `${Math.round(a.profit.marginPct)}%` : a.estimate ? `${Math.round(a.estimate.marginPct)}% (est.)` : "UNAVAILABLE"}</p></div>; })}</div></details> : null}

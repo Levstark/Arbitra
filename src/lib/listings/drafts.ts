@@ -15,6 +15,10 @@ export const draftEditSchema = z.object({
   postageCharged: amount, otherCosts: amount,
   imageRights: z.enum(["unconfirmed", "owned_or_licensed", "no_images"]),
   imageUrls: z.array(z.url().max(2000).refine((u) => /^https?:\/\//i.test(u))).max(12),
+  // Checkpoint H — older drafts parse with these defaults
+  keywords: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
+  shippingService: z.string().max(120).default(""),
+  returnsPolicy: z.string().max(300).default(""),
 }).strict();
 export type DraftEdit = z.infer<typeof draftEditSchema>;
 export interface DraftSource {
@@ -56,6 +60,7 @@ export function createDraft(source: DraftSource, defaults: { postageCostPerOrder
     supplierPrice: source.supplierPrice, supplierShipping: source.supplierShipping,
     shippingCost: defaults.postageCostPerOrder ?? null, postageCharged: null, otherCosts: defaults.otherCostsPerOrder ?? null,
     imageRights: "unconfirmed", imageUrls: [],
+    keywords: [], shippingService: "", returnsPolicy: "",
   };
 }
 
@@ -80,6 +85,8 @@ export function assessDraft(source: DraftSource, edit: DraftEdit, fees: FeeSetti
   if (source.stock === "out_of_stock") blocks.push("Supplier is out of stock. Verify availability before approval.");
   else if (!source.stock || source.stock === "unknown") warnings.push("Supplier availability is unknown.");
   if (source.observedAt && Date.now() - Date.parse(source.observedAt) > 7 * 86400000) warnings.push("Source facts are older than seven days; recheck price and stock.");
+  if (!edit.shippingService.trim()) warnings.push("Postage service not set — buyers see it on the listing.");
+  if (!edit.returnsPolicy.trim()) warnings.push("Returns policy not set.");
   const own = `${source.facts.title} ${source.facts.brand ?? ""} ${source.facts.model ?? ""} ${source.facts.mpn ?? ""} ${source.facts.gtin ?? ""} ${source.facts.colour ?? ""} ${source.facts.size ?? ""} ${source.facts.material ?? ""} ${source.facts.features.join(" ")} ${Object.values(source.facts.specs).join(" ")}`.toLowerCase();
   const claims = /\b(genuine|authentic|guaranteed|waterproof|certified|medical[- ]grade|bestseller|best[- ]selling)\b/gi;
   const unsupported = [...(`${edit.title} ${edit.description}`).matchAll(claims)].map((m) => m[0]).filter((v) => !own.includes(v.toLowerCase()));
@@ -113,10 +120,10 @@ export function draftCsv(rows: ListingDraftRecord[], fees: FeeSettings): string 
     if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
     return `"${text.replaceAll('"', '""')}"`;
   };
-  const header = ["SKU", "Title", "Description", "Category", "Condition", "Currency", "Price", "Supplier price", "Supplier postage", "Fulfilment cost", "Buyer postage", "Other costs", "Estimated fees", "Estimated profit", "Estimated margin %", "Item specifics", "Permitted image URLs", "Source URL", "Source provenance", "Observed at", "Stock", "Status", "Warnings", "Quantity", "Handling days", "Notes", "Revision"];
+  const header = ["SKU", "Title", "Description", "Category", "Condition", "Currency", "Price", "Supplier price", "Supplier postage", "Fulfilment cost", "Buyer postage", "Other costs", "Estimated fees", "Estimated profit", "Estimated margin %", "Item specifics", "Permitted image URLs", "Source URL", "Source provenance", "Observed at", "Stock", "Status", "Warnings", "Quantity", "Handling days", "Notes", "Revision", "Keywords", "Postage service", "Returns policy"];
   const data = rows.map((r) => {
     const a = assessDraft(r.source, r.edit, fees);
-    return [r.edit.sku, r.edit.title, r.edit.description, r.edit.category, r.edit.condition, r.source.currency, r.edit.salePrice, r.edit.supplierPrice, r.edit.supplierShipping, r.edit.shippingCost, r.edit.postageCharged, r.edit.otherCosts, a.feeEstimate?.total, a.profit?.profit, a.profit?.marginPct, JSON.stringify(r.edit.itemSpecifics), r.edit.imageRights === "owned_or_licensed" ? r.edit.imageUrls.join(" | ") : "", r.source.url, `${r.source.provenance}; draft edits/price/costs: USER SUPPLIED`, r.source.observedAt, r.source.stock, r.status, [...a.blocks, ...a.warnings].join(" | "), r.edit.quantity, r.edit.handlingDays, r.edit.notes, r.revision];
+    return [r.edit.sku, r.edit.title, r.edit.description, r.edit.category, r.edit.condition, r.source.currency, r.edit.salePrice, r.edit.supplierPrice, r.edit.supplierShipping, r.edit.shippingCost, r.edit.postageCharged, r.edit.otherCosts, a.feeEstimate?.total, a.profit?.profit, a.profit?.marginPct, JSON.stringify(r.edit.itemSpecifics), r.edit.imageRights === "owned_or_licensed" ? r.edit.imageUrls.join(" | ") : "", r.source.url, `${r.source.provenance}; draft edits/price/costs: USER SUPPLIED`, r.source.observedAt, r.source.stock, r.status, [...a.blocks, ...a.warnings].join(" | "), r.edit.quantity, r.edit.handlingDays, r.edit.notes, r.revision, r.edit.keywords.join(" | "), r.edit.shippingService, r.edit.returnsPolicy];
   });
   return [header, ...data].map((r) => r.map(cell).join(",")).join("\r\n");
 }

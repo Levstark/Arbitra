@@ -1656,7 +1656,8 @@ export function generateListing(facts: ProductFacts, market: MarketContext | nul
 /** How strong competitors' listings look (title length use, clean titles, item specifics filled). Higher = harder to outperform. */
 export function competitorListingQuality(market: MarketContext): { score: number | null; reasons: Reason[]; summary: string; confidence: Confidence } {
   const titles = (market?.competitorTitles ?? []).filter((t) => typeof t === "string" && present(t));
-  if ((market?.competitorCount ?? 0) < 1 || titles.length < 1) {
+  // title quality needs titles only (captured result pages add titles without a priced analysis)
+  if (titles.length < 1) {
     return {
       score: null,
       reasons: [{ label: "Competitors", detail: "No matched competitor listings to assess", impact: "neutral" }],

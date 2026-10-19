@@ -5,7 +5,8 @@ import { getDb, schema, type Db } from "@/lib/db/client";
 import { AppError } from "@/lib/api/errors";
 import { buildDossiers } from "@/lib/services/analyst/dossier-service";
 import { loadUserSettings } from "@/lib/services/intelligence/observation-service";
-import { factsFromAnalysis, marketContextFromAnalysis } from "@/lib/intelligence/context";
+import { factsFromAnalysis, marketContextFromAnalysis, withCapturedCompetitors } from "@/lib/intelligence/context";
+import { loadMarketHistory } from "@/lib/services/market/market-intelligence-service";
 import { researchReference } from "@/lib/domain/research-reference";
 import { realEvidence, demoEnvironment } from "@/lib/data-policy";
 import { assessDraft, createDraft, draftEditSchema, draftCsv, type DraftSource, type ListingDraftRecord } from "@/lib/listings/drafts";
@@ -31,7 +32,8 @@ export async function addDrafts(userId: string, input: unknown, dbIn?: Db) {
     return { ref, parsed, p };
   });
   const ids = resolved.flatMap((r) => r.p ? [r.p.id] : []);
-  const bundle = ids.length ? await buildDossiers(db, userId, { productIds: ids, limit: 50, now: new Date() }) : null;
+  const now = new Date();
+  const [bundle, history] = ids.length ? await Promise.all([buildDossiers(db, userId, { productIds: ids, limit: 50, now }), loadMarketHistory(db, userId, ids, now).catch(() => null)]) : [null, null];
   const sources: DraftSource[] = resolved.map(({ ref, parsed, p }) => {
     const result = p && bundle?.results.get(p.id);
     const dossier = bundle?.dossiers.find((d) => d.productId === p?.id);
@@ -43,7 +45,7 @@ export async function addDrafts(userId: string, input: unknown, dbIn?: Db) {
       facts: factsFromAnalysis(result), supplierPrice: dossier?.profit.supplierPrice ?? result.product.price.value,
       supplierShipping: dossier?.evidence?.supplier?.postage ?? result.product.shipping.value,
       stock: dossier?.evidence?.supplier?.stockStatus ?? result.product.availability.value,
-      currency: result.product.currency, market: marketContextFromAnalysis(result, settings), imageUrl: result.product.imageUrl, isDemo: result.isDemo,
+      currency: result.product.currency, market: result.isDemo ? marketContextFromAnalysis(result, settings) : withCapturedCompetitors(marketContextFromAnalysis(result, settings), history?.get(p!.id)?.rows ?? [], now), imageUrl: result.product.imageUrl, isDemo: result.isDemo,
     };
     return { productId: null, url: parsed!.canonicalUrl, reference: ref, supplier: new URL(parsed!.canonicalUrl).hostname,
       provenance: "unavailable", observedAt: null, facts: { title: "", brand: null, model: null, mpn: null, gtin: null, category: null, colour: null, size: null, material: null, specs: {}, features: [], source: "unavailable" },

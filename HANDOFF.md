@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H3, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H4, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -11,9 +11,9 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 3 | Winning product finder ("What should I sell?") | IMPLEMENTED (C) | AI Analyst TOP_OPPORTUNITIES answers from your products plus radar candidates. |
 | 4 | Competitor research | IMPLEMENTED (G) | Matched active listings, named-seller counts, price range, saturation and concentration exist. E records competing-seller count changes; individual competitor history remains limited. |
 | 5 | Seller analysis | PARTIAL | Checkpoint B plus fixes: public seller pages (API optional), product grouping, strongest products, demand and sold price. Seller-product momentum and history views still to come. |
-| 6–8 | AI listing / titles / descriptions | IMPLEMENTED (H3 fixed title scoring) | Listing Studio builds from known facts only. H3: every score is for the title currently in the editor (an empty title is unscored, never shown the generated title's score), and generated titles keep counts with their compound word ("4 Way", "2 Gang"). |
+| 6–8 | AI listing / titles / descriptions | IMPLEMENTED (H3, H4) | Listing Studio builds from known facts only and now also uses the user's captured same-product eBay titles. Every score is for the title in the editor. Draft editor: REGENERATE TITLE, IMPROVE DESCRIPTION, FILL ITEM SPECIFICS, SUGGEST KEYWORDS (facts only, one-step undo), PREVIEW, SAVE DRAFT; fields for title, description, item specifics, keywords, category, condition (eBay list), price, postage charged + service, returns, quantity, handling, SKU. Free deterministic generation — no paid AI.
 | 9 | One-click eBay listing | EXTERNAL BLOCKER | No legitimate eBay write provider. Fallback today: approved drafts plus export. Publish-ready queue and write-provider abstraction come in F. |
-| 10 | Bulk listing | IMPLEMENTED (publish: EXTERNAL BLOCKER) | Bulk Listing Studio: drafts, save, reload, edit, validation, export. |
+| 10 | Bulk listing | IMPLEMENTED (publish: EXTERNAL BLOCKER) | Bulk Listing Studio: drafts, save, reopen by link (`/studio/bulk?draft=`), edit, validation, bulk regenerate titles / improve descriptions / fill item specifics / markup / category / fulfilment cost, approve, CSV export (now with keywords, postage service, returns). |
 | 11 | Price monitoring | IMPLEMENTED (E) | Write-once canonical snapshots, source/sold/asking/own-listing prices and noise-aware changes. Captures/imports/analysis drive recording; no scheduled collection. |
 | 12 | Stock monitoring | IMPLEMENTED (E) | Explicit observed stock transitions, unknown/not measured/stale states and advisory actions. |
 | 13 | Automatic price updates | NOT STARTED (write: EXTERNAL BLOCKER) | F: UPDATE REQUIRED queue with the exact proposed price. |
@@ -45,6 +45,21 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 
 Remaining plan: H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
 
+## Checkpoint H4 — Listing system completed (19 October 2026)
+
+Gaps closed against the listing-system acceptance criteria (title, description, specs, keywords, category, price, shipping, item specifics, quantity, condition, SKU, editor, preview, save/reopen, bulk, export; GENERATE / REGENERATE TITLE / IMPROVE DESCRIPTION / FILL ITEM SPECIFICS / PREVIEW / SAVE DRAFT):
+
+- `src/lib/listings/assist.ts` (pure): `regenerateTitle` cycles the distinct fact-based title options; `improveDescription` builds a buyer-facing description (overview, key features, specifications, box contents, care) from the facts plus the seller's own condition / dispatch / postage service / returns — unknown seller details are listed as "to confirm", never written as placeholders or guessed; `fillItemSpecifics` adds only stated facts, fills blanks, never overwrites a seller value and lists category specifics the facts don't state; `suggestKeywords` uses competitor-title words only when the facts support them; `EBAY_CONDITIONS`; `categorySuggestions`.
+- Draft schema gains `keywords`, `shippingService`, `returnsPolicy` with defaults, so every older stored draft still parses (no migration — the draft `edit` column is JSONB). Missing postage service / returns are warnings, not approval blocks. CSV export adds Keywords, Postage service, Returns policy.
+- Bulk Listing Studio editor: listing-assistant bar (Regenerate title, Improve description, Fill item specifics, Suggest keywords, Preview, one-step Undo, explanation of what changed), condition and category suggestion lists, postage service, returns, keyword chips; buyer PREVIEW (`listing-preview.tsx`) that shows "Not set" for anything missing and only images with confirmed reuse rights. Bulk actions: Improve descriptions and Fill item specifics. `?draft=<id>` reopens a saved draft.
+- Listing Studio: SAVE DRAFT creates a stored draft from the product's facts, carries the chosen title (and price), and opens it in the editor.
+- Integration: Listing Studio and new drafts now add the user's **captured** same-product eBay titles (EXACT/STRONG matches, last 90 days, deduplicated) to the listing market context (`withCapturedCompetitors`). Before, a product with captured eBay results still showed "SEARCH RELEVANCE — no competitor titles". The priced competitor count and median stay the analysis values (asking prices are never sold prices). Competitor listing quality now needs titles only.
+- Terminology: the product-page calculator's "Desired markup % (profit as % of cost)" was actually a return-on-cost target; it is now labelled "Desired return on cost %", and its ROI tile "Return on cost", matching Profit Intelligence's definitions (H1).
+
+Validation: full unit suite **76 files / 1,061 tests** (two halves, 2 workers); typecheck and full lint clean; production build passed. Browser (Chromium, real app, real-evidence mode, Companion fixtures): new `listing-system-flow.mjs` **15/15** (captured titles measured, save from Listing Studio and reopen by link, regenerate + undo, fill specifics refills a cleared Brand only, keywords, improve description with and without seller details, condition list, preview, persistence after reload, approve, CSV columns, bulk buttons, axe, 390/393/430 px); `listing-title-score-flow.mjs` 8/8; `product-sniper-flow.mjs` 16/16; existing `product-pipeline.mjs` **40/40** with 24 accessibility audits clear. Screenshots of the preview (1440) and the editor at 390 px were inspected; the phone preview image box was then capped at 10 rem.
+
+Not included (by design): eBay publish (EXTERNAL BLOCKER → I), generative AI copy (no paid AI is activated; deterministic and grounded).
+
 ## Checkpoint H3 — Listing Studio scores the current title (19 October 2026)
 
 Reproduced in the real app (production build, real-evidence mode, STATUS fixture captured through the real Companion script): with the title field **emptied**, the TITLE SCORE card still showed **94/100 "Strong title"** — the score of the generated balanced title — while the live checker under the field said "Enter a title to score it". Cause: `generateListing(facts, market, draft)` fell back to the generated title whenever the draft title was blank (`draftTitle || balanced.text`), for the title, search-relevance and readability scores. The underlying `scoreTitle` already penalised short titles (a 4-character title scored 31), so no scoring weights were changed.
@@ -55,7 +70,7 @@ Second defect found during the same browser pass: every generated title read **"
 
 Validation: `studio-intelligence` + UI render **30/30** (2 new regression tests: current-title scoring incl. empty/short/edited/no-draft, and count compounds); listing/market/agent/radar/sniper suites that use generated titles **158/158**; typecheck and lint clean; production build passed. New `tests/e2e/listing-title-score-flow.mjs` **8/8** in Chromium against the real app: generated title keeps "4 Way" and the card matches the editor's score, empty title shows "—", "Lead" scores below 50 and an edited title is rescored, choosing a title option scores that option, 390/430 px without sideways scrolling, axe no serious violations. Screenshots before/after were inspected (`2-empty.png`: 94/100 before, —/100 after).
 
-Next: the remaining listing-generator gaps (save/reopen from Listing Studio, regenerate/improve/fill actions, keywords, postage/returns fields, buyer preview), then I (eBay read/write boundary and action queue).
+Next (done in H4): the remaining listing-generator gaps.
 
 ## Checkpoint H2 — Local product-photo editing (19 October 2026)
 

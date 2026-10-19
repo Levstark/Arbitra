@@ -142,7 +142,7 @@ export function ProfitCalculator({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {field("desiredProfit", "Desired profit")}
             {field("desiredMargin", "Desired margin %")}
-            {field("desiredMarkup", "Desired markup %", "Profit as % of cost")}
+            {field("desiredMarkup", "Desired return on cost %", "Net profit as % of total cost")}
           </div>
           {productId ? (
             <Button variant="outline" size="sm" onClick={save} disabled={saving || num(f.supplierPrice) === null}>
@@ -174,14 +174,14 @@ export function ProfitCalculator({
               <div className="grid grid-cols-3 gap-3">
                 <Big label="Estimated profit" value={r ? formatMoney(r.profit, currency) : "—"} tone={r ? (r.profit >= minProfit ? "good" : r.profit >= 0 ? "ok" : "bad") : undefined} />
                 <Big label="Margin" value={r ? `${r.marginPct.toFixed(1)}%` : "—"} tone={r ? (r.marginPct >= minMarginPct ? "good" : r.marginPct >= 0 ? "ok" : "bad") : undefined} />
-                <Big label="ROI" value={r ? `${r.roiPct.toFixed(0)}%` : "—"} />
+                <Big label="Return on cost" value={r ? `${r.roiPct.toFixed(0)}%` : "—"} />
               </div>
               <Separator />
               <div className="space-y-1.5 text-sm">
                 <Row label="Break-even price" value={formatMoney(calc.breakEven, currency)} strong />
                 <Row label={`Price for ${formatMoney(num(f.desiredProfit), currency)} profit`} value={formatMoney(calc.forProfit, currency)} />
                 <Row label={`Price for ${num(f.desiredMargin) ?? "—"}% margin`} value={calc.forMargin === null ? "Not reachable" : formatMoney(calc.forMargin, currency)} />
-                <Row label={`Price for ${num(f.desiredMarkup) ?? "—"}% markup`} value={formatMoney(calc.forMarkup, currency)} />
+                <Row label={`Price for ${num(f.desiredMarkup) ?? "—"}% return on cost`} value={formatMoney(calc.forMarkup, currency)} />
               </div>
               <p className="text-[11px] text-muted-foreground">Estimates only — check your actual eBay category fee and any promotions before pricing.</p>
             </>

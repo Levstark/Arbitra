@@ -118,7 +118,8 @@ export function calculateProfit(input: ProfitInput): ProfitResult {
  * Solve the sale price that achieves a target.
  *  - { profit: X }   → price where profit = X
  *  - { marginPct: m } → price where profit = m% of gross revenue
- *  - { markupPct: k } → price where profit = k% of total cost
+ *  - { markupPct: k } → price where net profit = k% of total cost (a RETURN-ON-COST target;
+ *                       the field keeps its historical name)
  * Returns null when the target is unreachable (e.g. margin ≥ 100% − fee rate).
  */
 export function solvePrice(

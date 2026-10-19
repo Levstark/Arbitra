@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ExplainedScoreView, Note, ReasonList } from "@/components/intelligence/shared";
 import { BehaviouralPanel } from "@/components/intelligence/behavioural/behavioural-panel";
 import { ReviewIntelligencePanel } from "@/components/intelligence/reviews/review-panel";
+import { SaveListingDraft } from "@/components/listings/save-listing-draft";
 
 const num = (s: string): number | null => {
   if (s.trim() === "") return null;
@@ -38,7 +39,7 @@ function copy(text: string) {
  * data, a live title checker, UK trust guidance, plus the Psychology and Reviews tabs that
  * work on the same draft.
  */
-export function ListingStudio({ facts, market, currency }: { facts: ProductFacts; market: MarketContext | null; currency: string }) {
+export function ListingStudio({ facts, market, currency, productId }: { facts: ProductFacts; market: MarketContext | null; currency: string; productId?: string }) {
   const generated = useMemo(() => generateListing(facts, market), [facts, market]);
   const [draft, setDraft] = useState<ListingDraft>(() => ({ ...draftFromGenerated(generated, facts, market), currency }));
   const out = useMemo(() => generateListing(facts, market, draft), [facts, market, draft]);
@@ -103,6 +104,12 @@ export function ListingStudio({ facts, market, currency }: { facts: ProductFacts
             <summary className="cursor-pointer font-mono text-[10.5px] tracking-[0.08em] text-core uppercase select-none">Why this title score</summary>
             <ReasonList reasons={yourTitle.reasons} className="mt-2" />
           </details>
+          {productId ? (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <SaveListingDraft productId={productId} title={draft.title} price={draft.price ?? null} />
+              <span className="text-xs text-muted-foreground">Saves this title{draft.price ? " and price" : ""} as a listing draft you can reopen, edit (description, item specifics, keywords, condition, postage, quantity, SKU), preview and export.</span>
+            </div>
+          ) : null}
         </section>
 
         {out.warnings.length ? (

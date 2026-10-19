@@ -6,7 +6,8 @@ import type { AnalysisResult } from "@/lib/domain/analysis";
 import type { ResearchSettings } from "@/lib/domain/settings";
 import { isUuid } from "@/lib/validation/ids";
 import type { MarketContext, ProductFacts } from "@/lib/intelligence/core";
-import { factsFromAnalysis, marketContextFromAnalysis } from "@/lib/intelligence/context";
+import { factsFromAnalysis, marketContextFromAnalysis, withCapturedCompetitors } from "@/lib/intelligence/context";
+import { loadMarketHistory } from "../market/market-intelligence-service";
 import { getUserContext } from "../settings-service";
 
 /**
@@ -83,8 +84,10 @@ export async function getProductContext(userId: string, productId: string | null
     .orderBy(desc(schema.productAnalysis.calculatedAt))
     .limit(1);
   if (!analysis) return null;
-  const ctx = await getUserContext(userId);
+  const now = new Date();
+  const [ctx, history] = await Promise.all([getUserContext(userId), loadMarketHistory(db, userId, [productId], now).catch(() => null)]);
   const result = analysis.result as AnalysisResult;
+  const baseMarket = marketContextFromAnalysis(result, ctx.settings);
   return {
     productId,
     analysisId: analysis.id,
@@ -92,7 +95,8 @@ export async function getProductContext(userId: string, productId: string | null
     imageUrl: product.imageUrl,
     result,
     facts: factsFromAnalysis(result),
-    market: marketContextFromAnalysis(result, ctx.settings),
+    // the user's captured eBay results for this product add competitor vocabulary
+    market: result.isDemo ? baseMarket : withCapturedCompetitors(baseMarket, history?.get(productId)?.rows ?? [], now),
     settings: ctx.settings,
     overrides: (product.overrides ?? {}) as ProductContext["overrides"],
     isDemo: result.isDemo,
