@@ -1,4 +1,5 @@
 import { MonitoringOverview } from "@/components/monitoring/streams";
+import { ActionQueueSummary } from "@/components/actions/action-summary";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Activity, ArrowDownRight, ArrowUpRight, CalendarDays, Crosshair, Database, Gauge, History, Radar, ScanSearch, ShieldAlert, Sparkles, Store, Users, Workflow, Zap } from "lucide-react";
@@ -71,6 +72,8 @@ export default async function CommandCenterPage() {
       </div>
 
       <TodaysPriorities cc={cc} userId={user.id} now={now} />
+
+      <Suspense fallback={<LoadingRows rows={1} label="Loading the action queue…" />}><ActionQueueSummary userId={user.id} /></Suspense>
 
       {/* The CORE is the first instrument on phones; radar and market sit beside it on desktop. */}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.83fr)_minmax(0,1.17fr)]">

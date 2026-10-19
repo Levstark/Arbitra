@@ -9,6 +9,7 @@ import {
   History,
   Image,
   Inbox,
+  ListTodo,
   MousePointerClick,
   PenLine,
   Radar,
@@ -89,6 +90,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "tracking",
     label: "Tracking",
     items: [
+      { href: "/actions", label: "Action Queue", icon: ListTodo, keywords: "price action stock action update queue approve export ready publish" },
       { href: "/watchlist", label: "Watchlist", icon: Bookmark, keywords: "saved watched" },
       { href: "/alerts", label: "Alerts", icon: AlarmClock, keywords: "rules notifications" },
       { href: "/history", label: "History", icon: History, keywords: "past analyses" },

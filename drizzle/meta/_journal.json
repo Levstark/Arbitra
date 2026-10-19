@@ -120,6 +120,13 @@
       "when": 1792413352246,
       "tag": "0016_competitor_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1792431009471,
+      "tag": "0017_marketplace_actions",
+      "breakpoints": true
     }
   ]
 }

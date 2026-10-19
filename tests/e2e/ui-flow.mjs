@@ -925,6 +925,7 @@ const PAGES = [
   ["/settings", "Settings"],
   ["/supplier-match", "Supplier Match"],
   ["/sniper", "Product Sniper"],
+  ["/actions", "Action Queue"],
   ["/studio/listing", "Listing Studio"],
   ["/studio/creative", "Creative Studio"],
   ["/autopsy", "Product Autopsy"],

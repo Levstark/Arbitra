@@ -52,6 +52,7 @@ const PAGES = [
   `/calculator?product=${pid}`,
   "/supplier-match",
   "/sniper",
+  "/actions",
   "/data",
   "/companion",
   "/watchlist",

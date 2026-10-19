@@ -1222,3 +1222,28 @@ export const competitorResearchSessions = pgTable("competitor_research_sessions"
   index("competitor_sessions_user_time_idx").on(t.userId, t.createdAt),
   check("competitor_sessions_period_check", sql`${t.periodDays} between 1 and 365`),
 ]);
+
+/**
+ * Action queue decisions (Checkpoint I). Actions themselves are DERIVED from the monitoring,
+ * profit and draft engines on every read; this table stores only the user's decision for one
+ * exact proposal (`action_key` = kind + product + proposal fingerprint) so a new proposal for
+ * the same product is a new action. Nothing here means a marketplace was changed: without an
+ * authorised eBay write connection an APPROVED action is applied by the user in Seller Hub and
+ * marked DONE by them.
+ */
+export const marketplaceActions = pgTable("marketplace_actions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  actionKey: text("action_key").notNull(),
+  kind: text("kind").notNull(),
+  productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+  state: text("state").notNull(),
+  proposal: jsonb("proposal").notNull().default({}),
+  decidedAt: ts("decided_at").notNull().defaultNow(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("marketplace_actions_user_key").on(t.userId, t.actionKey),
+  index("marketplace_actions_user_time_idx").on(t.userId, t.decidedAt),
+  check("marketplace_actions_state_check", sql`${t.state} in ('approved', 'dismissed', 'done')`),
+  check("marketplace_actions_kind_check", sql`${t.kind} in ('price', 'stock', 'listing', 'research')`),
+]);
