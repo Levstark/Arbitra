@@ -1,3 +1,4 @@
+import { ImageEditor } from "@/components/intelligence/creative/image-editor";
 import { Camera, ImagePlus } from "lucide-react";
 import { requireUser } from "@/lib/auth/session";
 import { creativePrompts } from "@/lib/intelligence/creative";
@@ -25,6 +26,7 @@ export default async function CreativeStudioPage({ searchParams }: { searchParam
         description="Image prompts built only from your product's real details, and an IMAGE QUALITY SCORE for your own photos — visibility, crop, clutter, lighting, background, scale, resolution and policy risk."
       />
       {products.length ? <SubjectBar products={products} value={ctx?.productId ?? null} /> : null}
+      <Panel label="Local photo editing" title="Edit and export product photos" icon={ImagePlus}><ImageEditor /></Panel>
       <div className="grid gap-4 xl:grid-cols-[1.35fr_1fr]">
         <Panel label="Image prompts" title={ctx ? ctx.title : "Hero, lifestyle, close-up, scale and use-case shots"} icon={Camera} meta={ctx ? <span className="font-mono tabular">{prompts.length} prompts</span> : null}>
           <p className="mb-3 text-sm text-muted-foreground">Hero, lifestyle, close-up, scale-reference, use-case and clean ecommerce shots. No added text, logos, badges or flags.</p>

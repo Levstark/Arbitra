@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H1, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint H2, 19 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -35,7 +35,7 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 24 | Product Sniper | IMPLEMENTED (F) | `/sniper`: product that sells → supplier offers compared attribute by attribute → delivered economics → competitive price within your minimums → listing draft. |
 | 25 | Product substitution | IMPLEMENTED (F) | Cheaper alternatives with saving, margin, differences and a "never advertise as the original" warning. An unknown delivered cost is never called cheaper. |
 | 26 | Supplier Finder / comparison | IMPLEMENTED (F); supplier APIs EXTERNAL | Ranks captured, imported and manually entered offers by identity, stock, delivered cost, delivery, MOQ, type and dropship. Wholesale CSV columns: EAN, Model, MPN, MOQ, Supplier type, Dropship, Material. Never "verified". The Amazon Creators API path (`/supplier-match`) needs the user's API access. |
-| 27 | AI product image studio | PARTIAL | Creative Studio scores photos and writes image prompts from real facts. Local editing (crop, resize, white background, enhance, export) comes in H. |
+| 27 | AI product image studio | PARTIAL | Creative Studio scores photos and writes image prompts from real facts. H2 adds local crop, proportional resize, brightness, sharpening, edge-connected plain-background removal, white fill, original comparison/reset and PNG export. Generative/lifestyle image rendering and saved editing projects remain absent. |
 | 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H1 adds editable target-margin/profit prices, revenue/deductions, and margin/markup/return-on-cost explanations on one screen. Return reserves remain a separate estimate. |
 | 29 | Marketplace / supplier action queues | PARTIAL | E derives PRICE / STOCK ACTION REQUIRED and RESEARCH REFRESH REQUIRED. A single queue with approvals and publish-ready listings comes in I. |
 | 30 | Cloud access | NOT STARTED | K: hosting must be chosen after checking current free, commercial-use terms. Creating the hosting account needs the user. |
@@ -44,6 +44,18 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
 Remaining plan: H (profit, listing system, image studio), I (eBay read/write boundary and action queue), J (orders and supplier workflow), K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint H2 — Local product-photo editing (19 October 2026)
+
+Creative Studio now edits JPEG/PNG/WebP photos locally using canvas and pure bounded pixel operations. Inputs are limited to 20 MB / 20 megapixels; output longest side is 64–2048 px. Crop preserves the resulting aspect ratio; brightness and sharpening are explicit controls. Plain-background removal flood-fills from image edges and preserves enclosed matching-colour details. Optional white fill and PNG export support transparent or white backgrounds. Original download preserves the input bytes; reset removes edits. No upload, model, paid service, database mutation or changes to verified product evidence are involved.
+
+This is **not AI segmentation or generative imagery**. Similar-coloured product edges may be removed; the UI tells users to inspect the preview. Upscaling does not recover detail. Editing projects live only in the current tab and must be downloaded to save. The broader image-studio capability remains PARTIAL.
+
+Validation: **4/4** image-operation unit tests; typecheck, lint and production build passed. `image-editor-flow.mjs` passed **9/9** checks: byte-identical original, actual resize dimensions, transparent edge / opaque subject, square PNG crop/white fill, reset, no POST upload, and axe/no horizontal overflow at desktop 1440 and phones 390×844, 393×852, 430×932. Browser verification discovered and fixed a crop validation bug caused by inspecting unrelated editor options; regression coverage now checks the actual options-object shape. The authenticated real app at localhost:3000 was also exercised with the generated red-square test photo; original and transparent-background preview were visually inspected. No real product/account data changed. Logs: `/tmp/arbitra-completion/image-*`; browser screenshots: `/tmp/arbitra-checkpoint-e/image-editor-flow/`. Earlier full-suite results remain historical; expensive unrelated suites were not repeated for this isolated client feature.
+
+Redacted secret scan passed: 2,023 files and 1,483 history blobs, no findings; `.env.local` remains ignored.
+
+Next exact step: verify the documented short-title scoring issue in Listing Studio against its existing evidence-aware scoring engine; fix only a reproduced defect and validate the real draft workflow. Then complete the remaining acceptance-matrix gaps. No stable-release claim or tag.
 
 ## Checkpoint H1 — Pricing targets and recovery audit (19 October 2026)
 
