@@ -1,0 +1,11 @@
+# Repository-based Next.js deployment. Netlify auto-detects its OpenNext adapter.
+# Do not drag/drop this repository or publish public/ as a static site.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+# Credentials belong in Netlify environment settings, never in this file.
+# Do not add an SPA /* -> /index.html rewrite: the adapter owns Next.js routing.

@@ -13,3 +13,4 @@ npm-debug.log*
 coverage/
 .e2e/
 _transfer/
+.netlify/
