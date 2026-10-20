@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint K1, 20 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint K2, 20 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -38,12 +38,22 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 27 | AI product image studio | PARTIAL | Creative Studio scores photos and writes image prompts from real facts. H2 adds local crop, proportional resize, brightness, sharpening, edge-connected plain-background removal, white fill, original comparison/reset and PNG export. Generative/lifestyle image rendering and saved editing projects remain absent. |
 | 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H1 adds editable target-margin/profit prices, revenue/deductions, and margin/markup/return-on-cost explanations on one screen. Return reserves remain a separate estimate. |
 | 29 | Marketplace / supplier action queues | IMPLEMENTED (I) | One queue (`/actions`, Command Center summary, nav): price, stock, EXPORT READY listings, research refresh. Decisions per exact proposal (`marketplace_actions`, migration 0017 + RLS); a changed proposal is a new action. Supplier-order actions come with J. |
-| 30 | Cloud access | NOT STARTED | K: hosting must be chosen after checking current free, commercial-use terms. Creating the hosting account needs the user. |
+| 30 | Cloud access | PARTIAL — deployment/account pending | K2: redacted cloud preflight and deployment/acceptance checklist prepared. No public host is deployed or verified. Provider/account choice pending; native phone installation also remains unverified. |
 | 31 | Mobile / PWA | PARTIAL | K1: standalone manifest, 192/512 icons, production service worker, public-only offline notice and Settings installation guidance. Desktop/390/393/430 verified. Native phone installation and deployed HTTPS validation remain pending; no private offline data or queued writes. |
 | 32 | Robots / watchers | NOT STARTED | L: bounded watchers calling the same monitoring, radar and sniper engines. |
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
 Remaining plan (H, I and J done): K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint K2 — Cloud readiness, no deployment (20 October 2026)
+
+`node scripts/cloud-preflight.mjs` checks the target environment without loading local secret files, contacting providers or changing any state. Fixed findings cover public HTTPS origin, persistent hosted Postgres, unsafe database TLS modes, encryption-key format, auth configuration, production/data mode, public credential leakage and selected job-runner credentials. Warnings explain local-only Obsidian/Ollama, inline-job limitations, and the need for deployed QA. No environment values are printed. A pass means static configuration readiness only, not connectivity, ownership, RLS or production safety certification.
+
+`docs/CLOUD-READINESS.md` records deployment commands, key preservation, migration/backup/auth requirements, local integration limits, and the full deployed acceptance gate. Provider constraints checked against official documentation: Vercel Hobby is non-commercial only; Render free services sleep and have ephemeral storage. Neither has been selected or deployed. The user has been asked for an existing host/domain; no answer has arrived at this checkpoint.
+
+Validation: **5/5** preflight tests (valid optional-provider setup, missing storage/config, unsafe modes/TLS/public keys, output redaction, Inngest configuration), typecheck and lint PASS. This is a CLI/documentation-only checkpoint; the K1 production build and 11 browser checks remain the latest app-build verification. No application runtime/database changes in K2. Cloud configuration was tested with synthetic values only; no claim that the Mac environment is deployment-ready. Logs: `/tmp/arbitra-completion/cloud-*`.
+
+Next exact step: when host information arrives, prepare and verify that target without exposing credentials; until then continue L with bounded watcher orchestration reusing the existing read/monitoring services and no remote marketplace writes. Review remaining PARTIAL capabilities in the matrix before final QA. No stable-release tag.
 
 ## Checkpoint K1 — PWA shell and recovery verification (20 October 2026)
 
