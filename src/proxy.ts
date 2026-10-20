@@ -10,7 +10,7 @@ import { createServerClient } from "@supabase/ssr";
 // /api/ebay/account-deletion is called by eBay itself and authenticates with a signed header instead.
 // /api/companion/capture and /api/companion/session authenticate with a personal capture token (Bearer) or the
 // session, inside the route itself (see src/lib/api/companion-handler.ts).
-const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/api/auth", "/api/health", "/api/inngest", "/api/ebay/account-deletion", "/api/companion/capture", "/api/companion/session"];
+const PUBLIC_PATHS = ["/manifest.webmanifest", "/sw.js", "/offline.html", "/login", "/signup", "/auth", "/api/auth", "/api/health", "/api/inngest", "/api/ebay/account-deletion", "/api/companion/capture", "/api/companion/session"];
 const SESSION_COOKIE = "arbitra_session";
 
 function isPublic(pathname: string) {

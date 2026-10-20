@@ -32,6 +32,7 @@ export default async function SettingsPage() {
             ["#scoring", "Scoring"],
             ["#fees", "Fees & VAT"],
             ["#csv", "CSV import"],
+            ["#mobile-app", "Mobile app"],
           ].map(([href, label]) => (
             <li key={href}>
               <a href={href} className="rounded px-2.5 py-1 font-mono text-[11px] tracking-[0.06em] text-muted-foreground uppercase hover:bg-surface-2 hover:text-foreground">
@@ -41,6 +42,11 @@ export default async function SettingsPage() {
           ))}
         </ul>
       </nav>
+      <section id="mobile-app" className="scroll-mt-28 space-y-2 rounded-lg border border-border p-4">
+        <h2 className="text-lg font-semibold">Install Arbitra</h2>
+        <p className="text-sm text-muted-foreground">On a supported browser, use its Install app or Add to Home Screen menu. On iPhone or iPad, open Arbitra in Safari and use Share → Add to Home Screen.</p>
+        <p className="text-sm text-muted-foreground">Installation needs HTTPS (localhost works for testing). Your server must remain reachable. Production builds provide an offline notice; research, edits and actions still need a connection. Account data is not saved in the offline cache.</p>
+      </section>
       <DataSources activeMode={data.activeMode} modeReason={data.modeReason} dataMode={data.dataMode} integrations={data.integrations} connections={data.connections} />
       <ExternalIntelligenceSettings initial={external} nowIso={new Date().toISOString()} />
       <OpenAIReasoning initial={openai} />

@@ -1,6 +1,6 @@
 # HANDOFF — Arbitra (product research app)
 
-## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint J, 19 October 2026)
+## LOCKED FINAL PRODUCT SCOPE — status (updated at Checkpoint K1, 20 October 2026)
 
 Arbitra is an ecommerce intelligence, research, listing, monitoring and automation system — not a training or community platform (dropshipping training, private community, support portal and live meetings are excluded). It is not production-ready until every capability below is IMPLEMENTED, or is blocked by an external provider/marketplace limit with the best safe fallback built and documented.
 
@@ -39,11 +39,21 @@ Arbitra is an ecommerce intelligence, research, listing, monitoring and automati
 | 28 | Advanced UK profit calculator | PARTIAL | Profit Intelligence: VAT modes, fee profile, ad rate, other costs, break-even, risk-adjusted, scenarios. H1 adds editable target-margin/profit prices, revenue/deductions, and margin/markup/return-on-cost explanations on one screen. Return reserves remain a separate estimate. |
 | 29 | Marketplace / supplier action queues | IMPLEMENTED (I) | One queue (`/actions`, Command Center summary, nav): price, stock, EXPORT READY listings, research refresh. Decisions per exact proposal (`marketplace_actions`, migration 0017 + RLS); a changed proposal is a new action. Supplier-order actions come with J. |
 | 30 | Cloud access | NOT STARTED | K: hosting must be chosen after checking current free, commercial-use terms. Creating the hosting account needs the user. |
-| 31 | Mobile / PWA | PARTIAL | 390/393/430 layouts verified by e2e. No web-app manifest or offline shell yet (K). |
+| 31 | Mobile / PWA | PARTIAL | K1: standalone manifest, 192/512 icons, production service worker, public-only offline notice and Settings installation guidance. Desktop/390/393/430 verified. Native phone installation and deployed HTTPS validation remain pending; no private offline data or queued writes. |
 | 32 | Robots / watchers | NOT STARTED | L: bounded watchers calling the same monitoring, radar and sniper engines. |
 | 33 | Hostile QA / stable release | NOT STARTED | N. |
 
 Remaining plan (H, I and J done): K (cloud, PWA), L (robots), M (business dashboard), N (hostile QA, stable release). Robots (Opportunity Scout, Market / Price / Stock / Competition Watchers, Seasonal Scout, Listing Assistant, fulfilment assistant) must reuse the same services. `getOpportunityRadar(userId)` is a pure read model that a scheduled scout can call.
+
+## Checkpoint K1 — PWA shell and recovery verification (20 October 2026)
+
+The authoritative Mac repository advanced from `f3371c3` to clean `1b9c390`: preserved H3 `9f83b08`, H4 `8f060b0`, I `4e184d9`, J `1b9c390`. H3's current-title fix was verified in the authenticated real localhost application using STATUS: the generated 49-character title scored 87; clearing it made both title/search cards unscored; entering “Status” produced 37 in both title displays. These temporary edits were not saved. No H3–J functionality was rebuilt. Their full-suite and database results above are historical evidence, not fresh reruns.
+
+K1 adds `manifest.webmanifest`, 192/512 PNG icons, production-only service-worker registration, and a standalone public offline notice. Only `/offline.html` is cached. No authenticated page, API response, token or pending mutation is cached/replayed. Navigation remains network-first; a network failure receives the generic offline notice. Updates remove only older Arbitra offline caches. The worker is served with no-store headers and automatic updates wait for existing clients to close. No forced reload interrupts an open draft. Settings explains installation, HTTPS and continued server/connectivity requirements. The service worker is deliberately inactive in dev builds.
+
+Validation: **30/30** targeted tests (PWA and current Listing Studio suite), typecheck/lint/build PASS. `pwa-flow.mjs`: **11/11**, including unauthenticated manifest/icon access, worker headers/registration/control, online auth, exact cache contents, offline fallback, reconnection, and axe/no overflow at 1440, 390×844, 393×852 and 430×932. Real authenticated Settings and offline document were visually inspected. Logs `/tmp/arbitra-completion/pwa-*`; screenshots `/tmp/arbitra-checkpoint-e/pwa-flow/`. No database/schema changes. Redacted secret scan: 2,148 files and 1,559 history blobs; no findings; `.env.local` ignored.
+
+Limits: this is an installable web shell, not offline research/editing. Native iOS/Android installation and deployed HTTPS remain unverified. Cloud provider/account selection is pending user input; no deployment or public exposure was performed. K remains partial until deployed verification. Next: cloud readiness and provider decision, then L watchers and remaining matrix gaps. No stable tag.
 
 ## Checkpoint J — Orders and supplier fulfilment (19 October 2026)
 

@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
   // http://192.168.x.y:3000) load dev assets + HMR, so pages hydrate and sign-in works there.
   allowedDevOrigins: lanDevOrigins(),
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [{ source: "/:path*", headers: securityHeaders }, { source: "/sw.js", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }, { key: "Service-Worker-Allowed", value: "/" }] }];
   },
 };
 

@@ -1,3 +1,4 @@
+import { RegisterPwa } from "@/components/pwa/register";
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en-GB" className={`dark ${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <body className="min-h-screen font-sans">
+        <RegisterPwa />
         <TooltipProvider>{children}</TooltipProvider>
         <Toaster theme="dark" position="bottom-right" richColors closeButton />
       </body>
