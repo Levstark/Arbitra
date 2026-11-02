@@ -9,3 +9,21 @@
 
 # Credentials belong in Netlify environment settings, never in this file.
 # Do not add an SPA /* -> /index.html rewrite: the adapter owns Next.js routing.
+
+# Files in public/ are served straight from Netlify's CDN, which does not apply next.config.ts
+# headers. The service worker must never be HTTP-cached (updates must reach installed phones),
+# and the offline page gets the same framing/sniffing protection as app pages.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache, no-store, must-revalidate"
+    Service-Worker-Allowed = "/"
+    X-Content-Type-Options = "nosniff"
+
+[[headers]]
+  for = "/offline.html"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=()"
